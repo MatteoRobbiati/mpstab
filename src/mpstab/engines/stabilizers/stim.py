@@ -159,7 +159,7 @@ class StimEngine(StabilizersEngine):
         Returns:
             ``(pauli_string, sign)`` for ``U^dag . O . U``, with ``U`` the circuit.
         """
-        return self.backpropagate_many([observable], clifford_circuit)[0]
+        return self._tableau_many([observable], clifford_circuit)[0]
 
     def backpropagate_many(self, observables, clifford_circuit: Circuit) -> list:
         """
@@ -167,8 +167,17 @@ class StimEngine(StabilizersEngine):
 
         The circuit's ``U^dag`` tableau is built once and cached, so a whole
         Hamiltonian costs one stim simulation plus one tableau lookup per term,
-        and repeated calls on an unchanged circuit skip the simulation too.
+        and repeated calls on an unchanged circuit skip the simulation too. A
+        circuit of one-qubit gates goes qubit by qubit instead
+        (:meth:`~mpstab.engines.StabilizersEngine.local_frames`).
         """
+        frames = self.local_frames(clifford_circuit)
+        if frames is not None:
+            return frames.backpropagate_many(list(observables))
+        return self._tableau_many(observables, clifford_circuit)
+
+    def _tableau_many(self, observables, clifford_circuit: Circuit) -> list:
+        """:meth:`backpropagate_many` through the circuit's cached stim tableau."""
         observables = list(observables)
         if not observables:
             return []
@@ -192,7 +201,8 @@ class StimEngine(StabilizersEngine):
         The circuit is simulated once, a segment at a time in breakpoint order,
         and each observable is conjugated by the inverse tableau of its prefix,
         so the cost is one pass over the circuit plus one conjugation per
-        observable.
+        observable. A circuit of one-qubit gates goes qubit by qubit instead
+        (:meth:`~mpstab.engines.StabilizersEngine.local_frames`).
 
         Raises:
             ValueError: on a breakpoint outside ``[0, len(clifford_circuit.queue)]``.
@@ -200,6 +210,9 @@ class StimEngine(StabilizersEngine):
         observables = list(observables)
         if not observables:
             return []
+        frames = self.local_frames(clifford_circuit)
+        if frames is not None:
+            return frames.backpropagate_at(observables, list(breakpoints))
         instructions = self.instructions(clifford_circuit)
         width = max(clifford_circuit.nqubits, *map(len, observables))
         simulator = stim.TableauSimulator()
