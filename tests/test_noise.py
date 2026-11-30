@@ -243,9 +243,12 @@ def test_zero_noise_reproduces_expectation(make_ansatz):
     compiled = compile_noise(hsmpo, events)
 
     result = noisy_expectation(compiled, "ZZIII", n_samples=100, seed=0)
-    # Bit-exact without the light cone; with it, fewer rotations round differently.
+    # Equal up to roundoff: the noise chain applies one rotation at a time (it
+    # checkpoints each), the noiseless MPS fuses neighbouring ones into gates.
     unrestricted = noisy_expectation(compiled, "ZZIII", n_samples=0, light_cone=False)
-    assert unrestricted.mean == hsmpo.expectation("ZZIII", light_cone=False)
+    assert unrestricted.mean == pytest.approx(
+        hsmpo.expectation("ZZIII", light_cone=False), abs=1e-14
+    )
     assert result.mean == pytest.approx(hsmpo.expectation("ZZIII"), abs=1e-14)
     assert result.stratum_weights == (1.0, 0.0, 0.0)
     assert result.n_patterns == 1

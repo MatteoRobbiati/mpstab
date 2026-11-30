@@ -415,27 +415,44 @@ class TensorNetworkEngine(ABC):
         self, state_circuit: Any, rotations: Iterable, max_bond_dimension: int | None
     ):
         """
-        Apply the ``(generator, angle)`` rotations in order, in place: the
-        same state as one :meth:`pauli_rot` each.
+        Apply the ``(generator, angle)`` rotations in order, in place.
 
         With a site view the whole batch runs on one view, read and written
         back once, so a rotation costs only the sites it touches; that is what
         makes long chains of rotations on many qubits cheap, and spares a GPU
-        engine a synchronisation per rotation. Without one it is a loop over
-        :meth:`pauli_rot`. An engine whose :meth:`pauli_rot` runs its own
-        algorithm on a site view overrides this too.
+        engine a synchronisation per rotation. Rotations on one site or two
+        neighbouring ones are first fused into dense gates
+        (:func:`~._mps_kernels.fuse_local_rotations`): without truncation the
+        state is the one a :meth:`pauli_rot` each gives, and with it each gate
+        is compressed once instead of once per rotation. Without a site view it
+        is a loop over :meth:`pauli_rot`. An engine whose :meth:`pauli_rot`
+        runs its own algorithm on a site view overrides this too.
         """
         if not self.has_site_view:
             for generator, angle in rotations:
                 self.pauli_rot(state_circuit, generator, angle, max_bond_dimension)
             return
+        ops = kernels.fuse_local_rotations(
+            [(generator.upper(), float(angle)) for generator, angle in rotations]
+        )
         view = self.state_sites(state_circuit)
-        for generator, angle in rotations:
+        for kind, first, second in ops:
+            if kind == "gate":
+                view.center = kernels.apply_gate(
+                    view,
+                    view.center,
+                    first,
+                    second,
+                    max_bond_dimension,
+                    self.truncation_cutoff,
+                    self.linalg,
+                )
+                continue
             view.center = kernels.pauli_rotation(
                 view,
                 view.center,
-                generator.upper(),
-                float(angle),
+                first,
+                second,
                 max_bond=max_bond_dimension,
                 cutoff=self.truncation_cutoff,
                 linalg=self.linalg,

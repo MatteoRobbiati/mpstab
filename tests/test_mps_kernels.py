@@ -243,23 +243,48 @@ def test_shared_prefix_expectations_match_one_by_one(budget):
 
 
 def test_batched_rotations_match_one_at_a_time():
+    """Without truncation, fusing neighbouring rotations into gates is exact."""
     rng = np.random.default_rng(5)
-    engine = QuimbEngine()
+    engine = QuimbEngine(svd_cutoff=0.0)
     rotations = []
-    for _ in range(25):
+    for _ in range(60):
         letters = ["I"] * 6
-        for q in rng.choice(6, size=int(rng.integers(1, 4)), replace=False):
-            letters[q] = rng.choice(list("XYZ"))
+        kind = rng.integers(3)
+        if kind == 0:
+            letters[rng.integers(6)] = rng.choice(list("XYZ"))
+        elif kind == 1:
+            a = rng.integers(5)
+            letters[a], letters[a + 1] = rng.choice(list("XYZ"), 2)
+        else:
+            for q in rng.choice(6, size=3, replace=False):
+                letters[q] = rng.choice(list("XYZ"))
         rotations.append(("".join(letters), float(rng.uniform(-3, 3))))
-    batched = engine.build_circuit_mps(6, Circuit(6), 4)
-    single = engine.build_circuit_mps(6, Circuit(6), 4)
-    engine.pauli_rots(batched, rotations, 4)
+    assert len(kernels.fuse_local_rotations(rotations)) < len(rotations)
+    batched = engine.build_circuit_mps(6, Circuit(6), None)
+    single = engine.build_circuit_mps(6, Circuit(6), None)
+    engine.pauli_rots(batched, rotations, None)
     for generator, angle in rotations:
-        engine.pauli_rot(single, generator, angle, 4)
+        engine.pauli_rot(single, generator, angle, None)
     probes = ["ZIIIII", "XYIIZI", "IIIZZZ", "YIXIZX"]
     np.testing.assert_allclose(
         engine.pauli_expvals(batched, probes),
         engine.pauli_expvals(single, probes),
         atol=1e-12,
     )
-    assert engine.squared_norm(batched) == pytest.approx(engine.squared_norm(single))
+
+
+def test_fused_gates_truncate_like_one_rotation_each_on_a_single_rotation():
+    """A lone two-site rotation becomes a gate truncated by the same rule."""
+    engine = QuimbEngine()
+    for generator in ("XZII", "IIYY"):
+        prepared = [("XIIX", 0.7), ("IYYI", 1.1), ("ZIZI", 0.4)]
+        gate = engine.build_circuit_mps(4, Circuit(4), 2)
+        rotation = engine.build_circuit_mps(4, Circuit(4), 2)
+        for generator_, angle in prepared:
+            engine.pauli_rot(gate, generator_, angle, 2)
+            engine.pauli_rot(rotation, generator_, angle, 2)
+        engine.pauli_rots(gate, [(generator, 0.9)], 2)
+        engine.pauli_rot(rotation, generator, 0.9, 2)
+        assert engine.squared_norm(gate) == pytest.approx(
+            engine.squared_norm(rotation), abs=1e-12
+        )

@@ -511,6 +511,116 @@ def _windowed_rotation(
     return b
 
 
+_PAULI_2X2 = {
+    "X": np.array([[0, 1], [1, 0]], dtype=complex),
+    "Y": np.array([[0, -1j], [1j, 0]], dtype=complex),
+    "Z": np.array([[1, 0], [0, -1]], dtype=complex),
+}
+
+
+def _rotation_matrix(letters: str, angle: float) -> np.ndarray:
+    """``exp(-i angle/2 P)`` for the Pauli string ``letters`` on its own sites."""
+    pauli = np.ones((1, 1), dtype=complex)
+    for letter in letters:
+        pauli = np.kron(pauli, _PAULI_2X2[letter] if letter != "I" else np.eye(2))
+    eye = np.eye(len(pauli), dtype=complex)
+    return np.cos(angle / 2) * eye - 1j * np.sin(angle / 2) * pauli
+
+
+def fuse_local_rotations(rotations) -> list:
+    """
+    The rotation chain as operations to apply in order: ``("rot", generator,
+    angle)`` for a rotation left as it is, and ``("gate", site, matrix)`` for a
+    dense gate on ``site`` (a ``2x2`` matrix) or on ``site, site + 1`` (a
+    ``4x4`` matrix, ``site`` the most significant qubit).
+
+    A rotation whose letters lie on one site or two neighbouring ones joins
+    the last operation touching those sites, when that one is a gate and both
+    together still fit on one pair: no operation in between touches the
+    sites, so moving it there is exact. Only non-identity letters count as
+    touching. Without truncation the result is the chain's own state; with
+    it, each gate is compressed once rather than once per rotation.
+    """
+    ops = []
+    last = {}  # site -> index in ops of the last operation acting on it
+    for generator, angle in rotations:
+        window = bounds(generator)
+        sites = (
+            []
+            if window is None
+            else [j for j in range(window[0], window[1] + 1) if generator[j] != "I"]
+        )
+        if window is None or window[1] - window[0] > 1:
+            for j in sites:
+                last[j] = len(ops)
+            ops.append(("rot", generator, angle))
+            continue
+        a, b = window
+        target = max((last.get(j, -1) for j in sites), default=-1)
+        if target >= 0 and ops[target][0] == "gate":
+            _, start, matrix = ops[target]
+            width = int(np.log2(len(matrix)))
+            lo, hi = min(start, a), max(start + width - 1, b)
+            if hi - lo <= 1:
+                ops[target] = (
+                    "gate",
+                    lo,
+                    _compose(
+                        matrix, start, width, generator[a : b + 1], a, angle, lo, hi
+                    ),
+                )
+                for j in range(lo, hi + 1):
+                    last[j] = target
+                continue
+        matrix = _rotation_matrix(generator[a : b + 1], angle)
+        for j in range(a, b + 1):
+            last[j] = len(ops)
+        ops.append(("gate", a, matrix))
+    return ops
+
+
+def _compose(matrix, start, width, letters, a, angle, lo, hi) -> np.ndarray:
+    """``R @ matrix`` on sites ``lo..hi``, ``matrix`` on ``start`` (``width``
+    sites) and ``R`` the rotation ``letters`` from site ``a``."""
+    if hi - lo + 1 > width:  # widen the earlier gate to the pair
+        matrix = (
+            np.kron(matrix, np.eye(2)) if start == lo else np.kron(np.eye(2), matrix)
+        )
+    rotation = _rotation_matrix(letters, angle)
+    if len(letters) < hi - lo + 1:
+        rotation = (
+            np.kron(rotation, np.eye(2)) if a == lo else np.kron(np.eye(2), rotation)
+        )
+    return rotation @ matrix
+
+
+def apply_gate(
+    A, center: int, site: int, matrix, max_bond, cutoff, linalg: Linalg = NUMPY
+) -> int:
+    """
+    Apply a dense gate in place: a ``2x2`` matrix on ``site``, which needs no
+    truncation, or a ``4x4`` one on ``site, site + 1``, contracted with the two
+    sites around the orthogonality center and split back with the truncation
+    rule of :func:`n_kept`. Returns the new orthogonality center.
+    """
+    xp = linalg.xp
+    # In the state's own precision: a complex128 gate would promote complex64.
+    dtype = np.result_type(A[site].dtype, np.complex64)
+    gate = linalg.asarray(np.asarray(matrix, dtype=dtype))
+    if len(matrix) == 2:
+        A[site] = xp.einsum("pq,lqr->lpr", gate, A[site])
+        return center
+    center = move_center(A, center, site, linalg)
+    left, right = A[site].shape[0], A[site + 1].shape[2]
+    theta = xp.tensordot(A[site], A[site + 1], axes=(2, 0))  # (l, p, q, r)
+    theta = xp.tensordot(gate.reshape(2, 2, 2, 2), theta, axes=([2, 3], [1, 2]))
+    theta = theta.transpose(2, 0, 1, 3).reshape(left * 2, 2 * right)
+    iso, rest = linalg.split_left_isometry(theta, cutoff, max_bond)
+    A[site] = iso.reshape(left, 2, -1)
+    A[site + 1] = rest.reshape(-1, 2, right)
+    return site + 1
+
+
 def pauli_expectation(A, center: int, pauli: str, linalg: Linalg = NUMPY) -> complex:
     """
     Unnormalized ``<psi|P|psi>``, contracting only from the support's ends to
