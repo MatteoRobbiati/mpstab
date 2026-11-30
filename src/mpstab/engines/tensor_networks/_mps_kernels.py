@@ -22,6 +22,8 @@ factorizations), and every kernel runs unchanged on its arrays.
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import scipy.linalg
 
@@ -527,6 +529,58 @@ def pauli_expectation(A, center: int, pauli: str, linalg: Linalg = NUMPY) -> com
             ket = xp.tensordot(env, ket, axes=(1, 0))
         env = xp.tensordot(A[j].conj(), ket, axes=([0, 1], [0, 1]))
     return complex(xp.trace(env))
+
+
+#: Bytes of left environments :func:`pauli_expectations_from` keeps for reuse.
+ENVIRONMENT_BUDGET = 256 * 2**20
+
+
+def pauli_expectations_from(
+    A,
+    center: int,
+    paulis: list,
+    linalg: Linalg = NUMPY,
+    budget: int = ENVIRONMENT_BUDGET,
+) -> np.ndarray:
+    """
+    Unnormalized ``<psi|P|psi>`` for Pauli strings whose support starts at the
+    orthogonality center or later, each as :func:`pauli_expectation` gives it.
+
+    The left environment after a site depends only on the letters up to it,
+    so the strings are taken in lexicographic order and each reuses the
+    environments of the longest prefix it shares with the one before: strings
+    such as ``XZ``, ``XZZ``, ``XZZZ`` cost their total length once, not each.
+    At most ``budget`` bytes of environments are kept (:data:`ENVIRONMENT_BUDGET`
+    by default); past that, a string recomputes from the deepest kept one.
+    """
+    xp = linalg.xp
+    values = np.empty(len(paulis), dtype=complex)
+    stack, kept_bytes = [], 0  # stack[m]: environment after site center + m
+    previous = None
+    for k in sorted(range(len(paulis)), key=paulis.__getitem__):
+        pauli = paulis[k]
+        window = bounds(pauli)
+        if window is None:
+            values[k] = complex(xp.vdot(A[center], A[center]))
+            continue
+        hi = max(window[1], center)
+        shared = 0
+        if previous is not None:
+            shared = len(os.path.commonprefix([previous[center:], pauli[center:]]))
+        while len(stack) > min(shared, hi - center + 1):
+            kept_bytes -= stack.pop().nbytes
+        env = stack[-1] if stack else None
+        for j in range(center + len(stack), hi + 1):
+            ket = apply_pauli(A[j], pauli[j], xp)
+            if env is not None:
+                ket = xp.tensordot(env, ket, axes=(1, 0))
+            env = xp.tensordot(A[j].conj(), ket, axes=([0, 1], [0, 1]))
+            if len(stack) == j - center and kept_bytes + env.nbytes <= budget:
+                stack.append(env)
+                kept_bytes += env.nbytes
+        values[k] = complex(xp.trace(env))
+        previous = pauli
+    return values
 
 
 def squared_norm(A, center: int, linalg: Linalg = NUMPY) -> float:

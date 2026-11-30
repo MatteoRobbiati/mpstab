@@ -287,11 +287,13 @@ class TensorNetworkEngine(ABC):
         order, as a real array. An engine without a site view gets one
         :meth:`expval` per string.
 
-        The strings are visited in order of their first non-identity site, with
-        the orthogonality center moved to each in turn, so a whole Hamiltonian
-        costs one sweep of the chain plus each term's own support rather than a
-        full contraction per term. Moving the center is a pure gauge change
-        that leaves the state itself untouched.
+        The strings are grouped by their first non-identity site, with the
+        orthogonality center moved to each group in turn, and the strings of a
+        group share the environments of their common prefixes
+        (:func:`~._mps_kernels.pauli_expectations_from`): a whole Hamiltonian
+        costs one sweep of the chain plus each string past the prefix it
+        shares, rather than a full contraction per term. Moving the center is
+        a pure gauge change that leaves the state itself untouched.
         """
         paulis = list(paulis)
         if not self.has_site_view:
@@ -304,16 +306,17 @@ class TensorNetworkEngine(ABC):
         norm = kernels.squared_norm(view, view.center, linalg)
         values = np.empty(len(paulis))
 
-        windows = [kernels.bounds(pauli) for pauli in paulis]
-        for k in sorted(
-            range(len(paulis)),
-            key=lambda k: view.center if windows[k] is None else windows[k][0],
-        ):
-            window = windows[k]
-            if window is not None and not window[0] <= view.center <= window[1]:
-                view.center = kernels.move_center(view, view.center, window[0], linalg)
-            values[k] = kernels.pauli_expectation(
-                view, view.center, paulis[k], linalg
+        groups = {}
+        for k, pauli in enumerate(paulis):
+            window = kernels.bounds(pauli)
+            groups.setdefault(None if window is None else window[0], []).append(k)
+        if None in groups:
+            values[groups.pop(None)] = norm
+        for start in sorted(groups):
+            view.center = kernels.move_center(view, view.center, start, linalg)
+            members = groups[start]
+            values[members] = kernels.pauli_expectations_from(
+                view, view.center, [paulis[k] for k in members], linalg
             ).real
         view.commit()
         return values / norm
@@ -406,6 +409,37 @@ class TensorNetworkEngine(ABC):
             cutoff=self.truncation_cutoff,
             linalg=self.linalg,
         )
+        view.commit()
+
+    def pauli_rots(
+        self, state_circuit: Any, rotations: Iterable, max_bond_dimension: int | None
+    ):
+        """
+        Apply the ``(generator, angle)`` rotations in order, in place: the
+        same state as one :meth:`pauli_rot` each.
+
+        With a site view the whole batch runs on one view, read and written
+        back once, so a rotation costs only the sites it touches; that is what
+        makes long chains of rotations on many qubits cheap, and spares a GPU
+        engine a synchronisation per rotation. Without one it is a loop over
+        :meth:`pauli_rot`. An engine whose :meth:`pauli_rot` runs its own
+        algorithm on a site view overrides this too.
+        """
+        if not self.has_site_view:
+            for generator, angle in rotations:
+                self.pauli_rot(state_circuit, generator, angle, max_bond_dimension)
+            return
+        view = self.state_sites(state_circuit)
+        for generator, angle in rotations:
+            view.center = kernels.pauli_rotation(
+                view,
+                view.center,
+                generator.upper(),
+                float(angle),
+                max_bond=max_bond_dimension,
+                cutoff=self.truncation_cutoff,
+                linalg=self.linalg,
+            )
         view.commit()
 
     def rotation_operator(self, generator: str, angle: float):
