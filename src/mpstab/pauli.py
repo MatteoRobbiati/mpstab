@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from functools import reduce
 
 import numpy as np
+from scipy import sparse
 
 #: Pauli labels, in the order used as the physical index of Pauli-basis tensors.
 PAULI_LABELS = "IXYZ"
@@ -241,8 +242,8 @@ def pauli_light_cone(
     """
     x, z = _symplectic(generators, nqubits)
     observable_x, observable_z = _symplectic(observables, nqubits)
-    kept = np.zeros(len(x), dtype=bool)
-    for stop in range(len(x), 0, -_LIGHT_CONE_BLOCK):
+    kept = np.zeros(x.shape[0], dtype=bool)
+    for stop in range(x.shape[0], 0, -_LIGHT_CONE_BLOCK):
         start = max(0, stop - _LIGHT_CONE_BLOCK)
         block_x, block_z = x[start:stop], z[start:stop]
         # Whether each rotation in the block reaches past it on its own...
@@ -259,21 +260,35 @@ def pauli_light_cone(
     return np.flatnonzero(kept)
 
 
+#: Below this fraction of non-identity letters, and from this many qubits on,
+#: :func:`_symplectic` returns sparse matrices.
+_SPARSE_DENSITY = 0.05
+_SPARSE_MIN_QUBITS = 64
+
+
 def _symplectic(paulis: Sequence[str], nqubits: int):
     """
     The ``(x, z)`` bit matrices of some Pauli strings, as floats so their
-    products run through BLAS; counts up to ``2**53`` are exact.
+    products run through BLAS; counts up to ``2**53`` are exact. Mostly-identity
+    strings on many qubits give sparse CSR matrices instead.
     """
-    labels = np.array([list(p) for p in paulis], dtype="<U1").reshape(-1, nqubits)
-    x = np.isin(labels, ("X", "Y")).astype(np.float64)
-    z = np.isin(labels, ("Z", "Y")).astype(np.float64)
-    return x, z
+    codes = np.frombuffer("".join(paulis).encode("ascii"), dtype=np.uint8)
+    codes = codes.reshape(-1, nqubits)
+    x = (codes == ord("X")) | (codes == ord("Y"))
+    z = (codes == ord("Z")) | (codes == ord("Y"))
+    if nqubits >= _SPARSE_MIN_QUBITS and x.size and (x | z).mean() < _SPARSE_DENSITY:
+        return sparse.csr_matrix(x, dtype=np.float64), sparse.csr_matrix(
+            z, dtype=np.float64
+        )
+    return x.astype(np.float64), z.astype(np.float64)
 
 
 def _anticommuting(left_x, left_z, right_x, right_z) -> np.ndarray:
-    """Anticommutation matrix from symplectic bit matrices."""
+    """Anticommutation matrix from symplectic bit matrices, dense or sparse."""
     # Some BLAS builds (Apple Accelerate) raise spurious floating-point flags
     # on these 0/1 products; the integer-valued results are exact regardless.
     with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
         products = left_x @ right_z.T + left_z @ right_x.T
+    if sparse.issparse(products):
+        products = products.toarray()
     return (products % 2).astype(bool)
