@@ -243,7 +243,8 @@ class HSMPO:
         ``(expval, mps, frame)`` of ``observable``, evolving only the dressed
         rotations in its light cone, in the best of ``frames`` (:meth:`_frames`).
 
-        With two frames, a frame whose bond dimension :func:`_bond_bound` keeps
+        With two frames, a frame whose bond dimension
+        :meth:`~mpstab.engines.TensorNetworkEngine.bond_bound` keeps
         within ``max_bond_dimension`` is exact, so it wins with no trial: the
         one with the lower bound if both are. Otherwise both are evolved at the
         trial bond dimension, the second stopped once its fidelity falls below
@@ -272,15 +273,18 @@ class HSMPO:
                 rotations = [rotations[k] for k in kept]
             prepared[frame] = (backpropagated, rotations)
 
-        bounds = {
-            frame: _bond_bound([generator for generator, _ in rotations])
-            for frame, (_, rotations) in prepared.items()
-        }
-        cap = self.max_bond_dimension or np.inf
-        exact_frames = [frame for frame in prepared if 2 ** bounds[frame][0] <= cap]
-        if len(prepared) == 1 or exact_frames:
+        if len(prepared) == 1:
+            exact_frames, bounds = list(prepared), {}
+        else:
+            bounds = {
+                frame: self.tn_engine.bond_bound(rotations)
+                for frame, (_, rotations) in prepared.items()
+            }
+            cap = self.max_bond_dimension or np.inf
+            exact_frames = [f for f in prepared if 2 ** bounds[f][0] <= cap]
+        if exact_frames:
             frame = min(
-                exact_frames or prepared, key=lambda f: (bounds[f], f != "full")
+                exact_frames, key=lambda f: (bounds.get(f, (0, 0)), f != "full")
             )
             backpropagated, rotations = prepared[frame]
             mps = self.initial_mps()
@@ -786,32 +790,6 @@ _EXACT_TOLERANCE = 1e-12
 _RACE_STEPS = 64
 
 
-def _bond_bound(generators) -> Tuple[int, int]:
-    """
-    ``(max, sum)`` over the cuts of an MPS of ``log2`` of the bond dimension the
-    Pauli rotations ``generators`` can reach from a product state.
-
-    ``exp(-i theta/2 P) = cos(theta/2) - i sin(theta/2) P`` is an MPO of bond
-    dimension 2 over the span of ``P``, so each rotation at most doubles the
-    bond dimension of every cut inside its span, and a cut with ``k`` sites on
-    one side never exceeds ``2**k``.
-    """
-    if not generators:
-        return 0, 0
-    nqubits = len(generators[0])
-    crossings = np.zeros(nqubits, dtype=int)
-    for pauli in generators:
-        first = nqubits - len(pauli.lstrip("I"))
-        last = len(pauli.rstrip("I")) - 1
-        if last > first:
-            crossings[first] += 1  # cuts first .. last - 1, after site k
-            crossings[last] -= 1
-    cuts = np.cumsum(crossings)[: nqubits - 1]
-    sides = np.minimum(np.arange(1, nqubits), np.arange(nqubits - 1, 0, -1))
-    logs = np.minimum(cuts, sides)
-    return (int(logs.max()), int(logs.sum())) if len(logs) else (0, 0)
-
-
 def _localize_cliffords(magic_gates, clifford_circuit):
     """
     Move the two-qubit Clifford gates of a partition out of the tableau.
@@ -840,6 +818,7 @@ def _localize_cliffords(magic_gates, clifford_circuit):
     queue = clifford_circuit.queue
     new_clifford = Circuit(clifford_circuit.nqubits)
     new_magic = []
+    made = {}  # (kind, qubits) -> gate: identical fixed gates are built once
     k = 0
     for index in range(len(queue) + 1):
         while k < len(magic_gates) and magic_gates[k][0] == index:
@@ -847,7 +826,7 @@ def _localize_cliffords(magic_gates, clifford_circuit):
             k += 1
         if index == len(queue):
             break
-        for gate in _local_form(queue[index]):
+        for gate in _local_form(queue[index], made):
             if gate.name == "rzz":
                 new_magic.append((len(new_clifford.queue), gate))
             else:
@@ -857,26 +836,38 @@ def _localize_cliffords(magic_gates, clifford_circuit):
     return new_magic, new_clifford
 
 
-def _local_form(gate) -> list:
+def _local_form(gate, made: dict) -> list:
     """``gate`` as one-qubit Clifford gates and ``RZZ(-pi/2)`` rotations, up to a
-    global phase, if it is a CZ, CNOT, CY or SWAP; ``[gate]`` otherwise."""
-    if gate.name == "cz":
-        a, b = gate.qubits
-        return [gates.S(a), gates.S(b), gates.RZZ(a, b, -np.pi / 2, trainable=False)]
-    if gate.name == "cx":
-        a, b = gate.qubits
-        return [gates.H(b), *_local_form(gates.CZ(a, b)), gates.H(b)]
-    if gate.name == "cy":
-        a, b = gate.qubits
-        return [gates.SDG(b), *_local_form(gates.CNOT(a, b)), gates.S(b)]
-    if gate.name == "swap":
-        a, b = gate.qubits
-        return [
-            *_local_form(gates.CNOT(a, b)),
-            *_local_form(gates.CNOT(b, a)),
-            *_local_form(gates.CNOT(a, b)),
-        ]
-    return [gate]
+    global phase, if it is a CZ, CNOT, CY or SWAP; ``[gate]`` otherwise. The
+    new gates hold no parameter to train, so one object per kind and qubits,
+    kept in ``made``, serves every occurrence."""
+    if gate.name not in ("cz", "cx", "cy", "swap"):
+        return [gate]
+    return _local_gates(gate.name, *gate.qubits, made)
+
+
+def _local_gates(name: str, a: int, b: int, made: dict) -> list:
+    def one(kind, *qubits):
+        key = (kind, qubits)
+        if key not in made:
+            made[key] = (
+                gates.RZZ(*qubits, -np.pi / 2, trainable=False)
+                if kind == "rzz"
+                else getattr(gates, kind)(*qubits)
+            )
+        return made[key]
+
+    if name == "cz":
+        return [one("S", a), one("S", b), one("rzz", a, b)]
+    if name == "cx":
+        return [one("H", b), *_local_gates("cz", a, b, made), one("H", b)]
+    if name == "cy":
+        return [one("SDG", b), *_local_gates("cx", a, b, made), one("S", b)]
+    return [  # swap
+        *_local_gates("cx", a, b, made),
+        *_local_gates("cx", b, a, made),
+        *_local_gates("cx", a, b, made),
+    ]
 
 
 def _engine(engine, base: type, default: type):

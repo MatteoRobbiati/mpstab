@@ -459,6 +459,25 @@ class TensorNetworkEngine(ABC):
             )
         view.commit()
 
+    def bond_bound(self, rotations) -> tuple[int, int]:
+        """
+        ``(max, sum)`` over the cuts of ``log2`` of the bond dimension the
+        ``(generator, angle)`` rotations can reach from a product state, exact
+        for the state whatever the engine: a chain whose bound stays within a
+        cap is never truncated by it. Rotations on neighbouring sites count as
+        the gates :meth:`pauli_rots` fuses them into, by operator Schmidt rank
+        (:func:`~._mps_kernels.bond_bound`).
+        """
+        rotations = [
+            (generator.upper(), _concrete_angle(angle))
+            for generator, angle in rotations
+        ]
+        if not rotations:
+            return 0, 0
+        return kernels.bond_bound(
+            kernels.fuse_local_rotations(rotations), len(rotations[0][0])
+        )
+
     def rotation_operator(self, generator: str, angle: float):
         """
         Build ``exp(-i angle/2 generator)`` once, in a form
@@ -594,3 +613,16 @@ class TensorNetworkEngine(ABC):
         as a plain MPS capped at ``max_bond_dimension``.
         """
         raise self._unsupported("plain-MPS circuit simulation", "QuimbEngine does")
+
+
+#: Stand-in for an angle with no concrete value (a traced autodiff variable):
+#: a generic angle gives a gate its largest Schmidt rank, so bounds stay bounds.
+_GENERIC_ANGLE = 0.7853981633974483 + 0.1234
+
+
+def _concrete_angle(angle) -> float:
+    """``angle`` as a float, or :data:`_GENERIC_ANGLE` if it has no value yet."""
+    try:
+        return float(angle)
+    except Exception:  # noqa: BLE001 - jax/torch tracers raise their own types
+        return _GENERIC_ANGLE

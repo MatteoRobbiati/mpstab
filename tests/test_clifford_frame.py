@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 from qibo import Circuit, gates
 
-from mpstab.evolutors.hsmpo import HSMPO, _bond_bound, _localize_cliffords
+from mpstab.engines import QuimbEngine
+from mpstab.evolutors.hsmpo import HSMPO, _localize_cliffords
 from mpstab.models.noise import NoiseModel
 
 PAULIS = {
@@ -158,9 +159,22 @@ def test_construction_builds_no_mps_until_needed():
 
 def test_bond_bound_counts_crossing_rotations():
     # Cuts after sites 0, 1, 2 are crossed twice each; the outer ones hold 2**1.
-    assert _bond_bound(["ZZII", "IZZI", "IIZZ", "XIIX"]) == (2, 4)
-    assert _bond_bound(["IIZI"]) == (0, 0)
-    assert _bond_bound(["XXXXXX"] * 10) == (3, 9)
+    bound = QuimbEngine().bond_bound
+    assert bound([(p, 0.3) for p in ["ZZII", "IZZI", "IIZZ", "XIIX"]]) == (2, 4)
+    assert bound([("IIZI", 0.3)]) == (0, 0)
+    assert bound([("XXXXXX", 0.3)] * 10) == (3, 9)
+
+
+def test_bond_bound_counts_a_fused_gate_by_its_schmidt_rank():
+    # Rotations on one pair fuse into one gate: commuting ZZ rotations keep
+    # operator Schmidt rank 2 (one bit) however many there are; generic
+    # non-commuting ones reach rank 4 (two bits). Six qubits, so the cut
+    # after site 2 can hold up to 2**3 and the side cap does not bind.
+    bound = QuimbEngine().bond_bound
+    assert bound([("IIZZII", 0.3)] * 5) == (1, 1)
+    generic = [("IIZZII", 0.4), ("IIXXII", 0.7), ("IIYZII", 0.2), ("IIZIII", 0.1)]
+    assert bound(generic) == (2, 2)
+    assert bound([("IIZZII", 0.0)]) == (0, 0)
 
 
 def test_auto_skips_the_trial_when_a_frame_is_surely_exact(monkeypatch):
@@ -176,3 +190,14 @@ def test_auto_skips_the_trial_when_a_frame_is_surely_exact(monkeypatch):
         assert hsmpo.expectation(zbar) == pytest.approx(
             sum(c * exact_expectation(circuit, p) for p, c in zbar.items()), abs=1e-10
         )
+
+
+def test_bond_bound_takes_angles_without_a_value():
+    """A traced autodiff angle counts as generic: the bound stays a bound."""
+
+    class Traced:
+        def __float__(self):
+            raise TypeError("no concrete value while tracing")
+
+    bound = QuimbEngine().bond_bound
+    assert bound([("IIZZII", Traced())]) == bound([("IIZZII", 0.3)])

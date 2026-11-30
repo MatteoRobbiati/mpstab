@@ -594,6 +594,40 @@ def _compose(matrix, start, width, letters, a, angle, lo, hi) -> np.ndarray:
     return rotation @ matrix
 
 
+def bond_bound(ops: list, nqubits: int) -> tuple[int, int]:
+    """
+    ``(max, sum)`` over the cuts of ``log2`` of the bond dimension the
+    operations of :func:`fuse_local_rotations` can reach from a product state.
+
+    A rotation is an operator of bond dimension 2 across its span, so it at
+    most doubles every cut inside; a two-site gate multiplies its cut by at
+    most its operator Schmidt rank (2 for one rotation or a CNOT-S-CNOT
+    block, up to 4); a one-site gate changes nothing. A cut with ``k`` sites
+    on one side never exceeds ``2**k``.
+    """
+    if nqubits < 2:
+        return 0, 0
+    crossings = np.zeros(nqubits, dtype=int)  # differences over the cuts
+    for kind, first, second in ops:
+        if kind == "rot":
+            window = bounds(first)
+            if window is not None and window[1] > window[0]:
+                crossings[window[0]] += 1
+                crossings[window[1]] -= 1
+        elif len(second) == 4:
+            values = np.linalg.svd(
+                second.reshape(2, 2, 2, 2).transpose(0, 2, 1, 3).reshape(4, 4),
+                compute_uv=False,
+            )
+            bits = int(np.ceil(np.log2(np.count_nonzero(values > 1e-12 * values[0]))))
+            crossings[first] += bits
+            crossings[first + 1] -= bits
+    cuts = np.cumsum(crossings)[: nqubits - 1]
+    sides = np.minimum(np.arange(1, nqubits), np.arange(nqubits - 1, 0, -1))
+    logs = np.minimum(cuts, sides)
+    return int(logs.max()), int(logs.sum())
+
+
 def apply_gate(
     A, center: int, site: int, matrix, max_bond, cutoff, linalg: Linalg = NUMPY
 ) -> int:

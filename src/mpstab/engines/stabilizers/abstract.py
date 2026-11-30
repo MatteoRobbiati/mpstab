@@ -70,7 +70,7 @@ class StabilizersEngine(ABC):
 
     def _gate_table(self, gate) -> GateTable:
         """How a one-qubit Clifford gate maps each letter, cached per gate kind."""
-        key = (gate.name, tuple(np.round(gate.parameters, 12)))
+        key = (gate.name, gate.parameters)
         tables = self.__dict__.setdefault("_gate_tables", {})
         if key not in tables:
             single = Circuit(1)
