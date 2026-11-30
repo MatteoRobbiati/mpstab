@@ -76,7 +76,7 @@ def minimize_expectation_dmrg(
         verbosity=verbosity,
     )
     energy_history = [e + constant for e in result["energy_history"]]
-    hsmpo.original_circuit_mps = result["state"]
+    hsmpo._replace_state(result["state"])
 
     return {
         "ground_state": result["state"],

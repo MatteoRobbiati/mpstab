@@ -245,7 +245,7 @@ def test_zero_noise_reproduces_expectation(make_ansatz):
     result = noisy_expectation(compiled, "ZZIII", n_samples=100, seed=0)
     # Bit-exact without the light cone; with it, fewer rotations round differently.
     unrestricted = noisy_expectation(compiled, "ZZIII", n_samples=0, light_cone=False)
-    assert unrestricted.mean == hsmpo.expectation("ZZIII")
+    assert unrestricted.mean == hsmpo.expectation("ZZIII", light_cone=False)
     assert result.mean == pytest.approx(hsmpo.expectation("ZZIII"), abs=1e-14)
     assert result.stratum_weights == (1.0, 0.0, 0.0)
     assert result.n_patterns == 1

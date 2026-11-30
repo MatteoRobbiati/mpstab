@@ -147,13 +147,13 @@ def test_expectation_from_partition_light_cone_is_exact(observable):
 
 
 def test_progress_bar_shows_and_can_be_disabled(capsys):
-    rotations = [("ZI", 0.1), ("IX", 0.2)]
+    rotations = [("ZI", 0.1), ("IX", 0.2), ("XX", 0.3)]
     for enabled in (True, False):
         # delay=0 draws the bar at once instead of after a second.
-        bar = hsmpo_module._progress_bar(
+        chunks = hsmpo_module._progress_chunks(
             rotations, lambda: 2, "building MPS", enabled=enabled, delay=0
         )
-        assert list(bar) == rotations
+        assert [r for chunk in chunks for r in chunk] == rotations
         output = capsys.readouterr().err
         assert ("building MPS" in output) is enabled
         assert ("chi=2" in output) is enabled
