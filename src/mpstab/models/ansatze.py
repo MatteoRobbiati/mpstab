@@ -13,6 +13,7 @@ from qibo.models import QFT as qibo_qft
 
 from mpstab.models.utils import (
     DEFAULT_NATIVE_GATES,
+    copy_circuit,
     hardware_compatible_circuit,
     replace_non_clifford_gate,
 )
@@ -712,7 +713,7 @@ class CircuitAnsatz(Ansatz):
     def __post_init__(self):
         self.nqubits = self.qibo_circuit.nqubits
         super().__post_init__()
-        self._circuit = deepcopy(self.qibo_circuit)
+        self._circuit = copy_circuit(self.qibo_circuit)
 
 
 # ---------------------------------------------------------------------------

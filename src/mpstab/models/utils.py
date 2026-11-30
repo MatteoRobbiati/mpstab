@@ -1,5 +1,6 @@
 """Circuit transpilation and Clifford-replacement helpers."""
 
+import copy
 import random
 from copy import deepcopy
 from typing import List, Optional
@@ -19,6 +20,57 @@ DEFAULT_NATIVE_GATES = (gates.GPI2, gates.RZ, gates.Z, gates.CZ)
 _PAULI_ROTATIONS = ("rx", "ry", "rz", "rxx", "ryy", "rzz")
 _ROTATION_CLIFFORD_ANGLES = np.arange(-2, 3) * np.pi / 2.0
 _GPI2_CLIFFORD_ANGLES = np.arange(4) * np.pi / 2.0
+
+
+#: Attribute values a gate copy may share with the original: immutable.
+_IMMUTABLE = (str, bytes, bool, int, float, complex, type(None), type)
+
+
+def _plain(value) -> bool:
+    """Whether ``value`` is immutable all the way down, or one container deep."""
+    if isinstance(value, _IMMUTABLE):
+        return True
+    if isinstance(value, tuple):
+        return all(isinstance(v, _IMMUTABLE) for v in value)
+    if isinstance(value, (list, set, frozenset)):
+        return all(_plain(v) for v in value)
+    if isinstance(value, dict):
+        return all(_plain(k) and _plain(v) for k, v in value.items())
+    return False
+
+
+def copy_circuit(circuit: Circuit) -> Circuit:
+    """
+    An independent copy of ``circuit``, the same as ``deepcopy`` would give,
+    including a gate queued twice staying one gate.
+
+    Gates holding only scalars, tuples and small containers of them (every
+    standard gate) are copied with their containers duplicated, far faster
+    than ``deepcopy``; a circuit with anything else (matrix gates,
+    measurements, a cached state) is deep-copied.
+    """
+    plain_circuit = (
+        not circuit.measurements
+        and circuit.accelerators is None
+        and circuit.compiled is None
+        and circuit._final_state is None
+        and all(_plain(v) for v in circuit.init_kwargs.values())
+    )
+    if not plain_circuit or not all(
+        all(_plain(v) for v in vars(gate).values()) for gate in circuit.queue
+    ):
+        return deepcopy(circuit)
+    new = circuit.__class__(**circuit.init_kwargs)
+    copies = {}
+    for gate in circuit.queue:
+        if id(gate) not in copies:
+            twin = copy.copy(gate)
+            for name, value in vars(gate).items():
+                if isinstance(value, (list, set, dict)):
+                    setattr(twin, name, copy.copy(value))
+            copies[id(gate)] = twin
+        new.add(copies[id(gate)])
+    return new
 
 
 def hardware_compatible_circuit(
