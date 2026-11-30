@@ -1220,6 +1220,17 @@ entropy of the state an HSMPO represents</p></li>
 <span id="additional-utilities"></span><h2>Additional Utilities<a class="headerlink" href="#module-mpstab.models.utils" title="Link to this heading">¶</a></h2>
 <p>Circuit transpilation and Clifford-replacement helpers.</p>
 <dl class="py function">
+<dt class="sig sig-object py" id="mpstab.models.utils.copy_circuit">
+<span class="sig-prename descclassname"><span class="pre">mpstab.models.utils.</span></span><span class="sig-name descname"><span class="pre">copy_circuit</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">circuit</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Circuit</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Circuit</span></span></span><a class="reference internal" href="../_modules/mpstab/models/utils.html#copy_circuit"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.utils.copy_circuit" title="Link to this definition">¶</a></dt>
+<dd><p>An independent copy of <code class="docutils literal notranslate"><span class="pre">circuit</span></code>, the same as <code class="docutils literal notranslate"><span class="pre">deepcopy</span></code> would give,
+including a gate queued twice staying one gate.</p>
+<p>Gates holding only scalars, tuples and small containers of them (every
+standard gate) are copied with their containers duplicated, far faster
+than <code class="docutils literal notranslate"><span class="pre">deepcopy</span></code>; a circuit with anything else (matrix gates,
+measurements, a cached state) is deep-copied.</p>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="mpstab.models.utils.get_closest_angle">
 <span class="sig-prename descclassname"><span class="pre">mpstab.models.utils.</span></span><span class="sig-name descname"><span class="pre">get_closest_angle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">old_angle</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">candidates</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/utils.html#get_closest_angle"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.utils.get_closest_angle" title="Link to this definition">¶</a></dt>
 <dd><p>Return the closest angle to <cite>old_angle</cite> among some <cite>candidates</cite>.</p>
@@ -1499,6 +1510,7 @@ state</p></td>
 </ul>
 </li>
 <li><a class="reference internal" href="#module-mpstab.models.utils">Additional Utilities</a><ul>
+<li><a class="reference internal" href="#mpstab.models.utils.copy_circuit"><code class="docutils literal notranslate"><span class="pre">copy_circuit()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.utils.get_closest_angle"><code class="docutils literal notranslate"><span class="pre">get_closest_angle()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.utils.hardware_compatible_circuit"><code class="docutils literal notranslate"><span class="pre">hardware_compatible_circuit()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.utils.replace_non_clifford_gate"><code class="docutils literal notranslate"><span class="pre">replace_non_clifford_gate()</span></code></a></li>
