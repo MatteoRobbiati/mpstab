@@ -308,37 +308,55 @@
 <span class="n">DEFAULT_SVD_CUTOFF</span> <span class="o">=</span> <span class="mf">1e-10</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">n_kept</span><span class="p">(</span><span class="n">s</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    How many singular values survive truncation.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">n_kept</span><span class="p">(</span><span class="n">singular_values</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Count how many singular values survive truncation.</span>
 
 <span class="sd">    Mirrors quimb&#39;s ``&quot;rsum2&quot;`` mode: drop the smallest values for as long as</span>
 <span class="sd">    their summed squares stay within ``cutoff`` times the total, then cap at</span>
-<span class="sd">    ``max_bond``. At least one value is always kept.</span>
+<span class="sd">    ``max_bond``. The discarded squared weight is the squared Frobenius error</span>
+<span class="sd">    of the truncation, so ``cutoff`` bounds the relative error. At least one</span>
+<span class="sd">    value is always kept.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        singular_values: singular values in descending order, as a numpy array.</span>
+<span class="sd">        cutoff: relative squared-weight threshold; ``0`` disables it.</span>
+<span class="sd">        max_bond: largest number of values kept, or ``None`` (or ``0``) for no</span>
+<span class="sd">            cap.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The number of leading singular values to keep, at least 1.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">keep</span> <span class="o">=</span> <span class="n">s</span><span class="o">.</span><span class="n">size</span>
-    <span class="k">if</span> <span class="n">cutoff</span> <span class="o">&gt;</span> <span class="mf">0.0</span> <span class="ow">and</span> <span class="n">keep</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-        <span class="n">tail</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">cumsum</span><span class="p">((</span><span class="n">s</span> <span class="o">*</span> <span class="n">s</span><span class="p">)[::</span><span class="o">-</span><span class="mi">1</span><span class="p">])[::</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
-        <span class="n">keep</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">count_nonzero</span><span class="p">(</span><span class="n">tail</span> <span class="o">&gt;</span> <span class="n">cutoff</span> <span class="o">*</span> <span class="n">tail</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
+    <span class="n">n_keep</span> <span class="o">=</span> <span class="n">singular_values</span><span class="o">.</span><span class="n">size</span>
+    <span class="k">if</span> <span class="n">cutoff</span> <span class="o">&gt;</span> <span class="mf">0.0</span> <span class="ow">and</span> <span class="n">n_keep</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="c1"># tail_weights[i]: sum of squares of the values from index i to the end.</span>
+        <span class="n">tail_weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">cumsum</span><span class="p">((</span><span class="n">singular_values</span> <span class="o">*</span> <span class="n">singular_values</span><span class="p">)[::</span><span class="o">-</span><span class="mi">1</span><span class="p">])[::</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+        <span class="n">n_keep</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">count_nonzero</span><span class="p">(</span><span class="n">tail_weights</span> <span class="o">&gt;</span> <span class="n">cutoff</span> <span class="o">*</span> <span class="n">tail_weights</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
     <span class="k">if</span> <span class="n">max_bond</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">max_bond</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="n">keep</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">keep</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">)</span>
-    <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">keep</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="n">n_keep</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">n_keep</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">n_keep</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_numerical_rank</span><span class="p">(</span><span class="n">singular_values</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    How many singular values (descending) stand above roundoff: the squared</span>
-<span class="sd">    ones above ``order * eps`` of the largest, the threshold of the NumPy</span>
-<span class="sd">    backend&#39;s Gram-matrix truncation, with ``eps`` of the values&#39; own</span>
-<span class="sd">    precision. At least one.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Count the singular values that stand above roundoff.</span>
+
+<span class="sd">    A value counts when its square exceeds ``order * eps`` times the largest</span>
+<span class="sd">    square, the threshold of the NumPy backend&#39;s Gram-matrix truncation, with</span>
+<span class="sd">    ``eps`` of the values&#39; own precision. Using the same threshold keeps the</span>
+<span class="sd">    bonds of every backend identical.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        singular_values: singular values in descending order, as a numpy array.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The numerical rank, at least 1.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">squares</span> <span class="o">=</span> <span class="n">singular_values</span> <span class="o">*</span> <span class="n">singular_values</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">squares</span><span class="o">.</span><span class="n">size</span><span class="p">:</span>
         <span class="k">return</span> <span class="mi">1</span>
     <span class="c1"># The precision of the values themselves: float32 for complex64 sites.</span>
-    <span class="n">eps</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">result_type</span><span class="p">(</span><span class="n">singular_values</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">))</span><span class="o">.</span><span class="n">eps</span>
-    <span class="n">noise</span> <span class="o">=</span> <span class="n">squares</span><span class="o">.</span><span class="n">size</span> <span class="o">*</span> <span class="n">eps</span> <span class="o">*</span> <span class="n">squares</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">count_nonzero</span><span class="p">(</span><span class="n">squares</span> <span class="o">&gt;</span> <span class="n">noise</span><span class="p">)),</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">machine_epsilon</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">result_type</span><span class="p">(</span><span class="n">singular_values</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">))</span><span class="o">.</span><span class="n">eps</span>
+    <span class="n">noise_floor</span> <span class="o">=</span> <span class="n">squares</span><span class="o">.</span><span class="n">size</span> <span class="o">*</span> <span class="n">machine_epsilon</span> <span class="o">*</span> <span class="n">squares</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">count_nonzero</span><span class="p">(</span><span class="n">squares</span> <span class="o">&gt;</span> <span class="n">noise_floor</span><span class="p">)),</span> <span class="mi">1</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="Linalg">
@@ -349,7 +367,8 @@
 
 <span class="sd">    Subclasses provide :meth:`qr` and :meth:`svd`; the truncated splits are</span>
 <span class="sd">    built on them with the ``&quot;rsum2&quot;`` rule of :func:`n_kept`, so every backend</span>
-<span class="sd">    truncates exactly alike.</span>
+<span class="sd">    truncates exactly alike. A backend may override the splits with a faster</span>
+<span class="sd">    route to the same result.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="c1">#: The array module (numpy, cupy, ...): creation, concatenation and</span>
@@ -359,14 +378,28 @@
 <div class="viewcode-block" id="Linalg.asarray">
 <a class="viewcode-back" href="../../../../../../api/engines.html#mpstab.engines.Linalg.asarray">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">asarray</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">array</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;``array`` on this backend.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Convert ``array`` to an array of this backend.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            array: any array-like, typically a numpy array.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The array on this backend&#39;s array module.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">array</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Linalg.to_numpy">
 <a class="viewcode-back" href="../../../../../../api/engines.html#mpstab.engines.Linalg.to_numpy">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">to_numpy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">array</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;A host (numpy) copy of a backend array.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Copy a backend array to the host.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            array: array of this backend.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The array as a numpy array.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">array</span><span class="p">)</span></div>
 
 
@@ -374,38 +407,81 @@
 <a class="viewcode-back" href="../../../../../../api/engines.html#mpstab.engines.Linalg.qr">[docs]</a>
     <span class="nd">@abstractmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">qr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">matrix</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Thin QR ``matrix = q @ r``, ``q`` with orthonormal columns.&quot;&quot;&quot;</span></div>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Compute the thin QR decomposition ``matrix = matrix_q @ matrix_r``.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            matrix: 2d array of shape ``(rows, columns)``.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``(matrix_q, matrix_r)``: ``matrix_q`` of shape ``(rows, k)`` with</span>
+<span class="sd">            orthonormal columns and ``matrix_r`` of shape ``(k, columns)``,</span>
+<span class="sd">            ``k = min(rows, columns)``.</span>
+<span class="sd">        &quot;&quot;&quot;</span></div>
 
 
 <div class="viewcode-block" id="Linalg.svd">
 <a class="viewcode-back" href="../../../../../../api/engines.html#mpstab.engines.Linalg.svd">[docs]</a>
     <span class="nd">@abstractmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">svd</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">matrix</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Thin SVD ``(u, s, vh)``, singular values descending.&quot;&quot;&quot;</span></div>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Compute the thin SVD ``matrix = matrix_u @ diag(s) @ matrix_vh``.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            matrix: 2d array of shape ``(rows, columns)``.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``(matrix_u, singular_values, matrix_vh)``, singular values in</span>
+<span class="sd">            descending order.</span>
+<span class="sd">        &quot;&quot;&quot;</span></div>
 
 
 <div class="viewcode-block" id="Linalg.split_left_isometry">
 <a class="viewcode-back" href="../../../../../../api/engines.html#mpstab.engines.Linalg.split_left_isometry">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">split_left_isometry</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">matrix</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        Truncated ``matrix ~ iso @ rest`` with ``iso`` orthonormal columns: the</span>
-<span class="sd">        rank-``k`` SVD truncation ``U_k (S_k V_k^H)``, ``k`` from :func:`n_kept`.</span>
-<span class="sd">        Singular values within roundoff of zero are dropped even at</span>
-<span class="sd">        ``cutoff=0``, as the NumPy backend&#39;s Gram-matrix truncation does, so</span>
-<span class="sd">        both paths keep the same bonds.</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Truncated factorization ``matrix ~ isometry @ remainder``.</span>
+
+<span class="sd">        ``isometry`` has orthonormal columns: it is the rank-``k`` SVD</span>
+<span class="sd">        truncation ``U_k (S_k V_k^H)``, ``k`` from :func:`n_kept`, the best</span>
+<span class="sd">        rank-``k`` approximation in the Frobenius norm. Singular values within</span>
+<span class="sd">        roundoff of zero are dropped even at ``cutoff=0``, as the NumPy</span>
+<span class="sd">        backend&#39;s Gram-matrix truncation does, so both paths keep the same</span>
+<span class="sd">        bonds.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            matrix: 2d array to split.</span>
+<span class="sd">            cutoff: ``&quot;rsum2&quot;`` truncation cutoff.</span>
+<span class="sd">            max_bond: largest kept rank, or ``None`` for no cap.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``(isometry, remainder)`` of shapes ``(rows, k)`` and</span>
+<span class="sd">            ``(k, columns)``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">u</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">vh</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">svd</span><span class="p">(</span><span class="n">matrix</span><span class="p">)</span>
-        <span class="n">values</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
-        <span class="n">k</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">n_kept</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">),</span> <span class="n">_numerical_rank</span><span class="p">(</span><span class="n">values</span><span class="p">))</span>
-        <span class="k">return</span> <span class="n">u</span><span class="p">[:,</span> <span class="p">:</span><span class="n">k</span><span class="p">],</span> <span class="n">s</span><span class="p">[:</span><span class="n">k</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">vh</span><span class="p">[:</span><span class="n">k</span><span class="p">]</span></div>
+        <span class="n">matrix_u</span><span class="p">,</span> <span class="n">singular_values</span><span class="p">,</span> <span class="n">matrix_vh</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">svd</span><span class="p">(</span><span class="n">matrix</span><span class="p">)</span>
+        <span class="n">host_values</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">singular_values</span><span class="p">)</span>
+        <span class="n">rank</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">n_kept</span><span class="p">(</span><span class="n">host_values</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">),</span> <span class="n">_numerical_rank</span><span class="p">(</span><span class="n">host_values</span><span class="p">))</span>
+        <span class="k">return</span> <span class="n">matrix_u</span><span class="p">[:,</span> <span class="p">:</span><span class="n">rank</span><span class="p">],</span> <span class="n">singular_values</span><span class="p">[:</span><span class="n">rank</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">matrix_vh</span><span class="p">[:</span><span class="n">rank</span><span class="p">]</span></div>
 
 
 <div class="viewcode-block" id="Linalg.split_right_isometry">
 <a class="viewcode-back" href="../../../../../../api/engines.html#mpstab.engines.Linalg.split_right_isometry">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">split_right_isometry</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">matrix</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Truncated ``matrix ~ rest @ iso`` with ``iso`` orthonormal rows.&quot;&quot;&quot;</span>
-        <span class="n">iso</span><span class="p">,</span> <span class="n">rest</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">split_left_isometry</span><span class="p">(</span><span class="n">matrix</span><span class="o">.</span><span class="n">conj</span><span class="p">()</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">rest</span><span class="o">.</span><span class="n">conj</span><span class="p">()</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="n">iso</span><span class="o">.</span><span class="n">conj</span><span class="p">()</span><span class="o">.</span><span class="n">T</span></div>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Truncated factorization ``matrix ~ remainder @ isometry``.</span>
+
+<span class="sd">        ``isometry`` has orthonormal rows. It is computed as the left split of</span>
+<span class="sd">        ``matrix^H``, conjugate-transposed back.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            matrix: 2d array to split.</span>
+<span class="sd">            cutoff: ``&quot;rsum2&quot;`` truncation cutoff.</span>
+<span class="sd">            max_bond: largest kept rank, or ``None`` for no cap.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``(remainder, isometry)`` of shapes ``(rows, k)`` and</span>
+<span class="sd">            ``(k, columns)``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">isometry</span><span class="p">,</span> <span class="n">remainder</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">split_left_isometry</span><span class="p">(</span>
+            <span class="n">matrix</span><span class="o">.</span><span class="n">conj</span><span class="p">()</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">,</span> <span class="n">max_bond</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">remainder</span><span class="o">.</span><span class="n">conj</span><span class="p">()</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="n">isometry</span><span class="o">.</span><span class="n">conj</span><span class="p">()</span><span class="o">.</span><span class="n">T</span></div>
 </div>
 
 </pre></div>

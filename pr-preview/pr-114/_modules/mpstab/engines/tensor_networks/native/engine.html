@@ -335,6 +335,19 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Build a :class:`CircuitMPS` in the product state a qibo circuit of</span>
 <span class="sd">        one-qubit gates prepares, simulating each qubit on its own.</span>
+
+<span class="sd">        Because the preparation circuit has no entangling gates, its state is a</span>
+<span class="sd">        product of one-qubit states: the light cone of each qubit is a tiny</span>
+<span class="sd">        one-qubit circuit whose state vector is that qubit&#39;s amplitudes.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            n: number of qubits.</span>
+<span class="sd">            initial_state_circuit: qibo circuit of one-qubit gates.</span>
+<span class="sd">            max_bond_dimension: bond cap the returned state applies at every</span>
+<span class="sd">                SVD, or ``None`` for no cap.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The :class:`CircuitMPS` of the prepared product state.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">amplitudes</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">qubit</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
@@ -350,14 +363,32 @@
 <div class="viewcode-block" id="NativeTensorNetworkEngine.pauli_mpo">
 <a class="viewcode-back" href="../../../../../api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.pauli_mpo">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">pauli_mpo</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pauli_string</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">object</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Build the :class:`PauliMPO` for a Pauli string.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Build the :class:`PauliMPO` for a Pauli string.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            pauli_string: the Pauli string, as text (e.g. ``&quot;XZI&quot;``) or a</span>
+<span class="sd">                :class:`~mpstab.engines.stabilizers.native.pauli_string.Pauli`.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The bond-dimension-1 MPO of the string.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">PauliMPO</span><span class="p">(</span><span class="n">pauli_string</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="NativeTensorNetworkEngine.expval">
 <a class="viewcode-back" href="../../../../../api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.expval">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">expval</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">CircuitMPS</span><span class="p">,</span> <span class="n">operator</span><span class="p">:</span> <span class="n">PauliMPO</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Expectation value of ``operator`` on ``state_circuit``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Expectation value of ``operator`` on ``state_circuit``.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: the state.</span>
+<span class="sd">            operator: the observable, as an MPO over every qubit.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The real expectation value ``&lt;psi| operator |psi&gt;``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">expval</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span></div>
 
 
@@ -375,6 +406,15 @@
 
 <span class="sd">        The bond cap comes from the :class:`CircuitMPS` itself, set at</span>
 <span class="sd">        construction, so ``max_bond_dimension`` is ignored here.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: the state, updated in place.</span>
+<span class="sd">            generator: the Pauli string generating the rotation.</span>
+<span class="sd">            angle: the rotation angle.</span>
+<span class="sd">            max_bond_dimension: ignored; see above.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``None``; the state is modified in place.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">pauli_rot</span><span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">)</span></div>
 
@@ -382,7 +422,15 @@
 <div class="viewcode-block" id="NativeTensorNetworkEngine.squared_norm">
 <a class="viewcode-back" href="../../../../../api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.squared_norm">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">squared_norm</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">CircuitMPS</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;``&lt;psi|psi&gt;``, the expectation value of the identity.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        ``&lt;psi|psi&gt;``, the expectation value of the identity.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: the state.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The squared norm, as a float.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">identity</span> <span class="o">=</span> <span class="n">PauliMPO</span><span class="p">(</span><span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">n_qubits</span><span class="p">)</span>
         <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">state_circuit</span><span class="o">.</span><span class="n">expval</span><span class="p">(</span><span class="n">identity</span><span class="p">)))</span></div>
 </div>
