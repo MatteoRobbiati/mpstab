@@ -295,11 +295,12 @@
           <h1>Source code for mpstab.evolutors.hsmpo</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;The hybrid stabilizer-MPO surrogate of a quantum circuit.&quot;&quot;&quot;</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">MISSING</span><span class="p">,</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">fields</span><span class="p">,</span> <span class="n">replace</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span><span class="p">,</span> <span class="n">gates</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">tqdm.auto</span><span class="w"> </span><span class="kn">import</span> <span class="n">tqdm</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -341,6 +342,23 @@
 <span class="sd">            longer than about a second, so quick builds stay silent.</span>
 <span class="sd">        stab_engine: stabilizers engine, ``StimEngine`` if ``None``.</span>
 <span class="sd">        tn_engine: tensor-network engine, ``QuimbEngine`` if ``None``.</span>
+<span class="sd">        clifford_frame: which Clifford gates the tableau absorbs.</span>
+<span class="sd">            ``&quot;full&quot;`` (default) absorbs them all, so the MPS holds only the</span>
+<span class="sd">            magic, as rotations dressed by every Clifford gate before them.</span>
+<span class="sd">            ``&quot;local&quot;`` absorbs only the one-qubit Clifford gates and applies</span>
+<span class="sd">            CZ, CNOT, CY and SWAP to the MPS as two-site rotations, so the MPS</span>
+<span class="sd">            stays as entangled as the plain circuit&#39;s state, up to one-qubit</span>
+<span class="sd">            gates. The full frame wins when the entanglement comes from the</span>
+<span class="sd">            Clifford gates, the local one when absorbing them spreads the</span>
+<span class="sd">            dressed rotations over many sites. ``&quot;auto&quot;`` chooses at every</span>
+<span class="sd">            :meth:`expectation` and :meth:`expectation_from_partition`, on the</span>
+<span class="sd">            rotations in the observable&#39;s light cone: it evolves them in both</span>
+<span class="sd">            frames at a small bond dimension (:data:`_FRAME_TRIAL_BOND`, or</span>
+<span class="sd">            ``max_bond_dimension`` if lower) and keeps the frame with the</span>
+<span class="sd">            higher truncation fidelity, or the lower bond dimension when both</span>
+<span class="sd">            are exact. A trial that stays exact is the result itself. The</span>
+<span class="sd">            choice is in :attr:`last_frame`; the other methods use the full</span>
+<span class="sd">            frame.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">ansatz</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Ansatz</span><span class="p">,</span> <span class="n">Circuit</span><span class="p">]</span>
@@ -349,10 +367,12 @@
     <span class="n">progress</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
     <span class="n">stab_engine</span><span class="p">:</span> <span class="n">StabilizersEngine</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">tn_engine</span><span class="p">:</span> <span class="n">TensorNetworkEngine</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">clifford_frame</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;full&quot;</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_setup</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">original_circuit_mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_evolve_original</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_partition</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stale_mps</span> <span class="o">=</span> <span class="kc">True</span>  <span class="c1"># the full-circuit MPS is built on first use</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_setup</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Normalise the inputs and install the engines; no MPS is built.&quot;&quot;&quot;</span>
@@ -362,6 +382,19 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">initial_state</span> <span class="o">=</span> <span class="n">Circuit</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span> <span class="o">=</span> <span class="n">_engine</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="p">,</span> <span class="n">StabilizersEngine</span><span class="p">,</span> <span class="n">StimEngine</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span> <span class="o">=</span> <span class="n">_engine</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="p">,</span> <span class="n">TensorNetworkEngine</span><span class="p">,</span> <span class="n">QuimbEngine</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_frame</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;full&quot;</span><span class="p">,</span> <span class="s2">&quot;local&quot;</span><span class="p">,</span> <span class="s2">&quot;auto&quot;</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Unknown clifford_frame </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">clifford_frame</span><span class="si">!r}</span><span class="s2">, expected &quot;</span>
+                <span class="s2">&quot;&#39;full&#39;, &#39;local&#39; or &#39;auto&#39;.&quot;</span>
+            <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">=</span> <span class="s2">&quot;local&quot;</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_frame</span> <span class="o">==</span> <span class="s2">&quot;local&quot;</span> <span class="k">else</span> <span class="s2">&quot;full&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">last_frame</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_state</span><span class="o">.</span><span class="n">queue</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="s2">&quot;The initial-state circuit must be made of one-qubit gates &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;only, but it has </span><span class="si">{</span><span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> on qubits </span><span class="si">{</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="si">}</span><span class="s2">.&quot;</span>
+                <span class="p">)</span>
 
 <div class="viewcode-block" id="HSMPO.rotations_only">
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.rotations_only">[docs]</a>
@@ -371,6 +404,7 @@
         <span class="n">ansatz</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Ansatz</span><span class="p">,</span> <span class="n">Circuit</span><span class="p">],</span>
         <span class="n">stab_engine</span><span class="p">:</span> <span class="n">StabilizersEngine</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">tn_engine</span><span class="p">:</span> <span class="n">TensorNetworkEngine</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">clifford_frame</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;full&quot;</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Build an instance without evolving the MPS, for the dressed-rotation and</span>
@@ -379,18 +413,22 @@
 <span class="sd">        Sets up only the ansatz, initial state, engines, ``magic_gates`` and</span>
 <span class="sd">        ``clifford_circuit``, so construction stays cheap and never touches the</span>
 <span class="sd">        (generally exponentially large) exact state. Anything needing</span>
-<span class="sd">        ``original_circuit_mps``, :meth:`expectation` included, raises</span>
-<span class="sd">        ``AttributeError``; call :meth:`set_engines` to upgrade to a full instance.</span>
+<span class="sd">        ``original_circuit_mps``, such as :meth:`expectation` without the light</span>
+<span class="sd">        cone, raises ``AttributeError``; call :meth:`set_engines` to upgrade to a</span>
+<span class="sd">        full instance.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            ansatz: the circuit to surrogate.</span>
 <span class="sd">            stab_engine: stabilizers engine, ``StimEngine`` if ``None``.</span>
 <span class="sd">            tn_engine: tensor-network engine, ``QuimbEngine`` if ``None``.</span>
+<span class="sd">            clifford_frame: ``&quot;full&quot;``, ``&quot;local&quot;`` or ``&quot;auto&quot;``, see</span>
+<span class="sd">                :class:`HSMPO`.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="fm">__new__</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
             <span class="nb">setattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">f</span><span class="o">.</span><span class="n">default</span> <span class="ow">is</span> <span class="n">MISSING</span> <span class="k">else</span> <span class="n">f</span><span class="o">.</span><span class="n">default</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span> <span class="o">=</span> <span class="n">ansatz</span><span class="p">,</span> <span class="n">stab_engine</span><span class="p">,</span> <span class="n">tn_engine</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">clifford_frame</span> <span class="o">=</span> <span class="n">clifford_frame</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_setup</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_partition</span><span class="p">()</span>
         <span class="k">return</span> <span class="bp">self</span></div>
@@ -421,7 +459,9 @@
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span> <span class="o">=</span> <span class="n">_engine</span><span class="p">(</span><span class="n">stab_engine</span><span class="p">,</span> <span class="n">StabilizersEngine</span><span class="p">,</span> <span class="n">StimEngine</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span> <span class="o">=</span> <span class="n">_engine</span><span class="p">(</span><span class="n">tn_engine</span><span class="p">,</span> <span class="n">TensorNetworkEngine</span><span class="p">,</span> <span class="n">QuimbEngine</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">original_circuit_mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_evolve_original</span><span class="p">()</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">&quot;original_circuit_mps&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stale_mps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state_replaced</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">False</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_partition</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="HSMPO.initial_mps">
@@ -432,15 +472,9 @@
 <span class="sd">        ``max_bond_dimension``. It belongs to the caller: evolving it leaves this</span>
 <span class="sd">        instance untouched.</span>
 
-<span class="sd">        Raises:</span>
-<span class="sd">            ValueError: if ``initial_state`` entangles any pair of qubits.</span>
+<span class="sd">        The initial state is checked to be a product state on construction</span>
+<span class="sd">        (:meth:`_setup`).</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_state</span><span class="o">.</span><span class="n">queue</span><span class="p">:</span>
-            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="s2">&quot;The initial-state circuit must be made of one-qubit gates &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;only, but it has </span><span class="si">{</span><span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> on qubits </span><span class="si">{</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="si">}</span><span class="s2">.&quot;</span>
-                <span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">build_circuit_mps</span><span class="p">(</span>
             <span class="n">n</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span>
             <span class="n">initial_state_circuit</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">initial_state</span><span class="p">,</span>
@@ -453,10 +487,178 @@
 <span class="sd">        Cache the circuit&#39;s magic gates and Clifford part, nothing replaced, and</span>
 <span class="sd">        drop the dressed rotations derived from the previous ones.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">_</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">partitionate_circuit</span><span class="p">()</span>
-        <span class="p">)</span>
+        <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_dressed</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_local</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_split</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">replacement_probability</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">replacement_method</span><span class="o">=</span><span class="s2">&quot;closest&quot;</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        :meth:`~mpstab.models.ansatze.Ansatz.partitionate_circuit` in the</span>
+<span class="sd">        Clifford frame :attr:`frame`.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">full_circuit</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">partitionate_circuit</span><span class="p">(</span>
+                <span class="n">replacement_probability</span><span class="o">=</span><span class="n">replacement_probability</span><span class="p">,</span>
+                <span class="n">replacement_method</span><span class="o">=</span><span class="n">replacement_method</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">==</span> <span class="s2">&quot;local&quot;</span><span class="p">:</span>
+            <span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span> <span class="o">=</span> <span class="n">_localize_cliffords</span><span class="p">(</span>
+                <span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">full_circuit</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_frames</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">,</span> <span class="n">dressed</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        ``{frame: (magic_gates, clifford_circuit, dressed rotations or None)}``</span>
+<span class="sd">        for every frame ``clifford_frame`` lets :meth:`_light_cone_expectation`</span>
+<span class="sd">        choose from, given the partition in :attr:`frame`.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">frames</span> <span class="o">=</span> <span class="p">{</span><span class="bp">self</span><span class="o">.</span><span class="n">frame</span><span class="p">:</span> <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">,</span> <span class="n">dressed</span><span class="p">)}</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_frame</span> <span class="o">==</span> <span class="s2">&quot;auto&quot;</span><span class="p">:</span>
+            <span class="n">local</span> <span class="o">=</span> <span class="n">_localize_cliffords</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">)</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">local</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">):</span>
+                <span class="n">frames</span><span class="p">[</span><span class="s2">&quot;local&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="o">*</span><span class="n">local</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">frames</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_cached_frames</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;:meth:`_frames` of the cached partition, with its dressed rotations.&quot;&quot;&quot;</span>
+        <span class="n">frames</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">frame</span><span class="p">:</span> <span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">(),</span>
+            <span class="p">)</span>
+        <span class="p">}</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_frame</span> <span class="o">==</span> <span class="s2">&quot;auto&quot;</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_local</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">magic</span><span class="p">,</span> <span class="n">clifford</span> <span class="o">=</span> <span class="n">_localize_cliffords</span><span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span>
+                <span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_local</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="p">(</span><span class="n">magic</span><span class="p">,</span> <span class="n">clifford</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_dress</span><span class="p">(</span><span class="n">magic</span><span class="p">,</span> <span class="n">clifford</span><span class="p">)))</span>
+                    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">magic</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">)</span>
+                    <span class="k">else</span> <span class="p">()</span>
+                <span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_local</span><span class="p">:</span>
+                <span class="n">frames</span><span class="p">[</span><span class="s2">&quot;local&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_local</span>
+        <span class="k">return</span> <span class="n">frames</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_light_cone_expectation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">frames</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">light_cone</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        ``(expval, mps, frame)`` of ``observable``, evolving only the dressed</span>
+<span class="sd">        rotations in its light cone, in the best of ``frames`` (:meth:`_frames`).</span>
+
+<span class="sd">        With two frames, a frame whose bond dimension</span>
+<span class="sd">        :meth:`~mpstab.engines.TensorNetworkEngine.bond_bound` keeps</span>
+<span class="sd">        within ``max_bond_dimension`` is exact, so it wins with no trial: the</span>
+<span class="sd">        one with the lower bound if both are. Otherwise both are evolved at the</span>
+<span class="sd">        trial bond dimension, the second stopped once its fidelity falls below</span>
+<span class="sd">        the first&#39;s. The higher fidelity wins, then the lower bond dimension,</span>
+<span class="sd">        then the full frame. If the winner&#39;s trial never reached the trial cap,</span>
+<span class="sd">        or the trial cap is ``max_bond_dimension`` itself, its MPS is the</span>
+<span class="sd">        result.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+        <span class="n">prepared</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">frame</span><span class="p">,</span> <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">,</span> <span class="n">dressed</span><span class="p">)</span> <span class="ow">in</span> <span class="n">frames</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">backpropagated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span>
+                <span class="n">terms</span><span class="p">,</span> <span class="n">clifford_circuit</span>
+            <span class="p">)</span>
+            <span class="n">rotations</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="nb">list</span><span class="p">(</span><span class="n">dressed</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">dressed</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+                <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dress</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="k">if</span> <span class="n">light_cone</span><span class="p">:</span>
+                <span class="n">kept</span> <span class="o">=</span> <span class="n">pauli_light_cone</span><span class="p">(</span>
+                    <span class="p">[</span><span class="n">generator</span> <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">],</span>
+                    <span class="p">[</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">backpropagated</span><span class="p">],</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span>
+                <span class="p">)</span>
+                <span class="n">rotations</span> <span class="o">=</span> <span class="p">[</span><span class="n">rotations</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">]</span>
+            <span class="n">prepared</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">backpropagated</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">prepared</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">exact_frames</span><span class="p">,</span> <span class="n">bounds</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">prepared</span><span class="p">),</span> <span class="p">{}</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">bounds</span> <span class="o">=</span> <span class="p">{</span>
+                <span class="n">frame</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">bond_bound</span><span class="p">(</span><span class="n">rotations</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">frame</span><span class="p">,</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span> <span class="ow">in</span> <span class="n">prepared</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+            <span class="p">}</span>
+            <span class="n">cap</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+            <span class="n">exact_frames</span> <span class="o">=</span> <span class="p">[</span><span class="n">f</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">prepared</span> <span class="k">if</span> <span class="mi">2</span> <span class="o">**</span> <span class="n">bounds</span><span class="p">[</span><span class="n">f</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">cap</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">exact_frames</span><span class="p">:</span>
+            <span class="n">frame</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span>
+                <span class="n">exact_frames</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">f</span><span class="p">:</span> <span class="p">(</span><span class="n">bounds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)),</span> <span class="n">f</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="n">backpropagated</span><span class="p">,</span> <span class="n">rotations</span> <span class="o">=</span> <span class="n">prepared</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span>
+            <span class="n">mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_apply_rotations</span><span class="p">(</span><span class="n">mps</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">bond</span> <span class="o">=</span> <span class="n">_FRAME_TRIAL_BOND</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">bond</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">bond</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="p">)</span>
+            <span class="n">trials</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_race</span><span class="p">({</span><span class="n">f</span><span class="p">:</span> <span class="n">r</span> <span class="k">for</span> <span class="n">f</span><span class="p">,</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">r</span><span class="p">)</span> <span class="ow">in</span> <span class="n">prepared</span><span class="o">.</span><span class="n">items</span><span class="p">()},</span> <span class="n">bond</span><span class="p">)</span>
+            <span class="n">full</span><span class="p">,</span> <span class="n">local</span> <span class="o">=</span> <span class="n">trials</span><span class="p">[</span><span class="s2">&quot;full&quot;</span><span class="p">],</span> <span class="n">trials</span><span class="p">[</span><span class="s2">&quot;local&quot;</span><span class="p">]</span>
+            <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">full</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="n">local</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="o">&gt;</span> <span class="n">_FRAME_TOLERANCE</span><span class="p">:</span>
+                <span class="n">frame</span> <span class="o">=</span> <span class="s2">&quot;full&quot;</span> <span class="k">if</span> <span class="n">full</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">local</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">else</span> <span class="s2">&quot;local&quot;</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">frame</span> <span class="o">=</span> <span class="s2">&quot;local&quot;</span> <span class="k">if</span> <span class="n">local</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">full</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">else</span> <span class="s2">&quot;full&quot;</span>
+            <span class="n">fidelity</span><span class="p">,</span> <span class="n">chi</span><span class="p">,</span> <span class="n">mps</span> <span class="o">=</span> <span class="n">trials</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span>
+            <span class="n">backpropagated</span><span class="p">,</span> <span class="n">rotations</span> <span class="o">=</span> <span class="n">prepared</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span>
+            <span class="c1"># A trial that discarded no more weight than the SVD cutoff would is</span>
+            <span class="c1"># the result a larger cap gives.</span>
+            <span class="n">exact</span> <span class="o">=</span> <span class="n">fidelity</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">_EXACT_TOLERANCE</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">exact</span> <span class="ow">or</span> <span class="n">bond</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="p">):</span>
+                <span class="n">mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">()</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_apply_rotations</span><span class="p">(</span><span class="n">mps</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">last_frame</span> <span class="o">=</span> <span class="n">frame</span>
+        <span class="n">expval</span> <span class="o">=</span> <span class="n">constant</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_evaluate_terms</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">,</span> <span class="n">mps</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">expval</span><span class="p">,</span> <span class="n">mps</span><span class="p">,</span> <span class="n">frame</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_race</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rotations</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">bond</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        ``{frame: (fidelity, bond dimension, mps)}`` of the MPS of each frame&#39;s</span>
+<span class="sd">        ``rotations``, capped at ``bond``.</span>
+
+<span class="sd">        The frames share the time: the one that has run the least so far</span>
+<span class="sd">        advances next, by a ``1/_RACE_STEPS`` of its rotations. Once one has</span>
+<span class="sd">        finished, another is stopped as soon as its fidelity, which can only</span>
+<span class="sd">        go down, falls more than ``_FRAME_TOLERANCE`` below the finished one&#39;s:</span>
+<span class="sd">        it is then ``(fidelity, inf, None)``. A race costs at most about twice</span>
+<span class="sd">        the frame that finishes first.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">runs</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">frame</span><span class="p">,</span> <span class="n">chain</span> <span class="ow">in</span> <span class="n">rotations</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">build_circuit_mps</span><span class="p">(</span>
+                <span class="n">n</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span>
+                <span class="n">initial_state_circuit</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">initial_state</span><span class="p">,</span>
+                <span class="n">max_bond_dimension</span><span class="o">=</span><span class="n">bond</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="n">runs</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;chain&quot;</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="n">chain</span><span class="p">),</span> <span class="s2">&quot;position&quot;</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">&quot;mps&quot;</span><span class="p">:</span> <span class="n">mps</span><span class="p">,</span> <span class="s2">&quot;time&quot;</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">}</span>
+        <span class="n">results</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">while</span> <span class="nb">len</span><span class="p">(</span><span class="n">results</span><span class="p">)</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">runs</span><span class="p">):</span>
+            <span class="n">frame</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span>
+                <span class="p">(</span><span class="n">f</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">runs</span> <span class="k">if</span> <span class="n">f</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">results</span><span class="p">),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">f</span><span class="p">:</span> <span class="n">runs</span><span class="p">[</span><span class="n">f</span><span class="p">][</span><span class="s2">&quot;time&quot;</span><span class="p">]</span>
+            <span class="p">)</span>
+            <span class="n">run</span> <span class="o">=</span> <span class="n">runs</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span>
+            <span class="n">chain</span><span class="p">,</span> <span class="n">mps</span> <span class="o">=</span> <span class="n">run</span><span class="p">[</span><span class="s2">&quot;chain&quot;</span><span class="p">],</span> <span class="n">run</span><span class="p">[</span><span class="s2">&quot;mps&quot;</span><span class="p">]</span>
+            <span class="n">step</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="p">(</span><span class="o">-</span><span class="nb">len</span><span class="p">(</span><span class="n">chain</span><span class="p">)</span> <span class="o">//</span> <span class="n">_RACE_STEPS</span><span class="p">))</span>
+            <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">pauli_rots</span><span class="p">(</span>
+                <span class="n">mps</span><span class="p">,</span> <span class="n">chain</span><span class="p">[</span><span class="n">run</span><span class="p">[</span><span class="s2">&quot;position&quot;</span><span class="p">]</span> <span class="p">:</span> <span class="n">run</span><span class="p">[</span><span class="s2">&quot;position&quot;</span><span class="p">]</span> <span class="o">+</span> <span class="n">step</span><span class="p">],</span> <span class="n">bond</span>
+            <span class="p">)</span>
+            <span class="n">fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">mps</span><span class="p">)))</span>
+            <span class="n">run</span><span class="p">[</span><span class="s2">&quot;time&quot;</span><span class="p">]</span> <span class="o">+=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span>
+            <span class="n">run</span><span class="p">[</span><span class="s2">&quot;position&quot;</span><span class="p">]</span> <span class="o">+=</span> <span class="n">step</span>
+            <span class="n">best</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">r</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">results</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">run</span><span class="p">[</span><span class="s2">&quot;position&quot;</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="nb">len</span><span class="p">(</span><span class="n">chain</span><span class="p">):</span>
+                <span class="n">results</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">fidelity</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">bond_dimension</span><span class="p">(</span><span class="n">mps</span><span class="p">),</span> <span class="n">mps</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="n">best</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">fidelity</span> <span class="o">&lt;</span> <span class="n">best</span> <span class="o">-</span> <span class="n">_FRAME_TOLERANCE</span><span class="p">:</span>
+                <span class="n">results</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">fidelity</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">results</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_dressed_rotations</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">],</span> <span class="o">...</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
@@ -491,7 +693,9 @@
 <span class="sd">        ``breakpoint`` gates of ``clifford_circuit`` is ``sign * generator``.</span>
 
 <span class="sd">        The stabilizers engine does the dressing</span>
-<span class="sd">        (:meth:`~mpstab.engines.StabilizersEngine.backpropagate_at`).</span>
+<span class="sd">        (:meth:`~mpstab.engines.StabilizersEngine.backpropagate_at`); in the</span>
+<span class="sd">        local frame its Clifford part has one-qubit gates only, which every</span>
+<span class="sd">        engine dresses qubit by qubit.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_at</span><span class="p">(</span>
             <span class="p">[</span><span class="n">gate_generator</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">magic_gates</span><span class="p">],</span>
@@ -499,29 +703,39 @@
             <span class="n">clifford_circuit</span><span class="p">,</span>
         <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_evolve_original</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        Partition the unmodified circuit and evolve a fresh MPS through all its</span>
-<span class="sd">        dressed rotations.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_partition</span><span class="p">()</span>
-        <span class="n">mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_apply_rotations</span><span class="p">(</span><span class="n">mps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">(),</span> <span class="s2">&quot;building MPS&quot;</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">mps</span>
-
 <div class="viewcode-block" id="HSMPO.expectation">
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.expectation">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">expectation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">return_fidelity</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">expectation</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
+        <span class="n">return_fidelity</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        Expectation value of ``observable`` on the full circuit, with no</span>
-<span class="sd">        magic-gate replacement.</span>
+<span class="sd">        Expectation value of ``observable`` on the simulator&#39;s state: the full</span>
+<span class="sd">        circuit, with no magic-gate replacement, or the state</span>
+<span class="sd">        :meth:`minimize_expectation` left once it has run.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            observable: a Pauli string or any other format</span>
 <span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
 <span class="sd">            return_fidelity: also return the MPS&#39;s squared norm, which truncation</span>
 <span class="sd">                pushes below 1.</span>
+<span class="sd">            light_cone: on the circuit&#39;s state, evolve a fresh MPS through only</span>
+<span class="sd">                the dressed rotations that can affect the observable</span>
+<span class="sd">                (:func:`~mpstab.pauli.pauli_light_cone`), in the Clifford frame</span>
+<span class="sd">                ``clifford_frame`` picks. This is exact, and with a bond cap</span>
+<span class="sd">                also spares the other rotations&#39; truncation error. Without it,</span>
+<span class="sd">                or once :meth:`minimize_expectation` has replaced the state,</span>
+<span class="sd">                the cached MPS is measured.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">light_cone</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;_state_replaced&quot;</span><span class="p">):</span>
+            <span class="n">expval</span><span class="p">,</span> <span class="n">mps</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_light_cone_expectation</span><span class="p">(</span>
+                <span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_frames</span><span class="p">()</span>
+            <span class="p">)</span>
+            <span class="k">if</span> <span class="n">return_fidelity</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">expval</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">mps</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">expval</span>
         <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
         <span class="n">backpropagated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span>
             <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span>
@@ -645,6 +859,11 @@
 <span class="sd">            :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``</span>
 <span class="sd">            and its standard error in ``stderr``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">&quot;noisy_expectation places the noise on the circuit&#39;s gates, so it &quot;</span>
+                <span class="s2">&quot;needs clifford_frame=&#39;full&#39;.&quot;</span>
+            <span class="p">)</span>
         <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="n">compile_noise</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">noise</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">))</span>
         <span class="n">result</span> <span class="o">=</span> <span class="n">noisy_expectation</span><span class="p">(</span>
@@ -698,34 +917,24 @@
 
 <span class="sd">        Returns:</span>
 <span class="sd">            ``(expval, partitions)``, with ``partitions`` ``None`` unless</span>
-<span class="sd">            ``return_partitions``.</span>
+<span class="sd">            ``return_partitions``. The magic gates and Clifford part in it are</span>
+<span class="sd">            in the Clifford frame used, named under ``&quot;frame&quot;``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">full_circuit</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">partitionate_circuit</span><span class="p">(</span>
-                <span class="n">replacement_probability</span><span class="o">=</span><span class="n">replacement_probability</span><span class="p">,</span>
-                <span class="n">replacement_method</span><span class="o">=</span><span class="n">replacement_method</span><span class="p">,</span>
-            <span class="p">)</span>
+        <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">full_circuit</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split</span><span class="p">(</span>
+            <span class="n">replacement_probability</span><span class="p">,</span> <span class="n">replacement_method</span>
         <span class="p">)</span>
-        <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-        <span class="n">backpropagated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">)</span>
-        <span class="n">rotations</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dress</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">light_cone</span><span class="p">:</span>
-            <span class="n">kept</span> <span class="o">=</span> <span class="n">pauli_light_cone</span><span class="p">(</span>
-                <span class="p">[</span><span class="n">generator</span> <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">],</span>
-                <span class="p">[</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">backpropagated</span><span class="p">],</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span>
-            <span class="p">)</span>
-            <span class="n">rotations</span> <span class="o">=</span> <span class="p">[</span><span class="n">rotations</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">]</span>
-        <span class="n">mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_apply_rotations</span><span class="p">(</span><span class="n">mps</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span>
-        <span class="n">expval</span> <span class="o">=</span> <span class="n">constant</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_evaluate_terms</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">,</span> <span class="n">mps</span><span class="p">)</span>
+        <span class="n">frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_frames</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">)</span>
+        <span class="n">expval</span><span class="p">,</span> <span class="n">mps</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_light_cone_expectation</span><span class="p">(</span>
+            <span class="n">observable</span><span class="p">,</span> <span class="n">frames</span><span class="p">,</span> <span class="n">light_cone</span>
+        <span class="p">)</span>
 
         <span class="n">partitions</span> <span class="o">=</span> <span class="p">(</span>
             <span class="p">{</span>
-                <span class="s2">&quot;magic_gates&quot;</span><span class="p">:</span> <span class="n">magic_gates</span><span class="p">,</span>
-                <span class="s2">&quot;only_cliffords&quot;</span><span class="p">:</span> <span class="n">clifford_circuit</span><span class="p">,</span>
+                <span class="s2">&quot;magic_gates&quot;</span><span class="p">:</span> <span class="n">frames</span><span class="p">[</span><span class="n">frame</span><span class="p">][</span><span class="mi">0</span><span class="p">],</span>
+                <span class="s2">&quot;only_cliffords&quot;</span><span class="p">:</span> <span class="n">frames</span><span class="p">[</span><span class="n">frame</span><span class="p">][</span><span class="mi">1</span><span class="p">],</span>
                 <span class="s2">&quot;full_circuit&quot;</span><span class="p">:</span> <span class="n">full_circuit</span><span class="p">,</span>
                 <span class="s2">&quot;mps&quot;</span><span class="p">:</span> <span class="n">mps</span><span class="p">,</span>
+                <span class="s2">&quot;frame&quot;</span><span class="p">:</span> <span class="n">frame</span><span class="p">,</span>
             <span class="p">}</span>
             <span class="k">if</span> <span class="n">return_partitions</span>
             <span class="k">else</span> <span class="kc">None</span>
@@ -741,18 +950,13 @@
 <span class="sd">        the current bond dimension, once the evolution has taken longer than</span>
 <span class="sd">        :data:`_PROGRESS_DELAY` seconds.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="n">_progress_bar</span><span class="p">(</span>
+        <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">_progress_chunks</span><span class="p">(</span>
             <span class="n">rotations</span><span class="p">,</span>
             <span class="k">lambda</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">bond_dimension</span><span class="p">(</span><span class="n">state_mps</span><span class="p">),</span>
             <span class="n">description</span><span class="p">,</span>
             <span class="n">enabled</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">progress</span><span class="p">,</span>
         <span class="p">):</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">pauli_rot</span><span class="p">(</span>
-                <span class="n">state_circuit</span><span class="o">=</span><span class="n">state_mps</span><span class="p">,</span>
-                <span class="n">generator</span><span class="o">=</span><span class="n">generator</span><span class="p">,</span>
-                <span class="n">angle</span><span class="o">=</span><span class="n">angle</span><span class="p">,</span>
-                <span class="n">max_bond_dimension</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="p">,</span>
-            <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">pauli_rots</span><span class="p">(</span><span class="n">state_mps</span><span class="p">,</span> <span class="n">chunk</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="p">)</span>
 
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_clifford_subcircuit</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">,</span> <span class="n">k</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Circuit</span><span class="p">:</span>
@@ -802,9 +1006,8 @@
 <span class="sd">        :math:`|\langle\Psi_t|\Psi_t\rangle|^2`, which equals the fidelity against</span>
 <span class="sd">        the untruncated state because :math:`\Psi` is normalised.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">partitionate_circuit</span><span class="p">(</span>
-            <span class="n">replacement_probability</span><span class="o">=</span><span class="n">replacement_probability</span><span class="p">,</span>
-            <span class="n">replacement_method</span><span class="o">=</span><span class="n">replacement_method</span><span class="p">,</span>
+        <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split</span><span class="p">(</span>
+            <span class="n">replacement_probability</span><span class="p">,</span> <span class="n">replacement_method</span>
         <span class="p">)</span>
         <span class="n">mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_apply_rotations</span><span class="p">(</span><span class="n">mps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dress</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">))</span>
@@ -829,8 +1032,17 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="o">.</span><span class="n">set_parameters</span><span class="p">(</span><span class="n">parameters</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_partition</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">&quot;original_circuit_mps&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_stale_mps</span> <span class="o">=</span> <span class="kc">True</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stale_mps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state_replaced</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="kc">False</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_replace_state</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mps</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Make ``mps``, no longer the circuit&#39;s state, the cached MPS that</span>
+<span class="sd">        :meth:`expectation` measures, until :meth:`set_parameters` or</span>
+<span class="sd">        :meth:`set_engines` brings the circuit&#39;s state back.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">original_circuit_mps</span> <span class="o">=</span> <span class="n">mps</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stale_mps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_state_replaced</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="kc">True</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__getattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>
         <span class="c1"># Only reached for missing attributes: rebuild the MPS that</span>
@@ -858,7 +1070,8 @@
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Minimize an observable over MPS tensors with DMRG, starting from the</span>
-<span class="sd">        cached MPS.</span>
+<span class="sd">        cached MPS. The optimized state replaces it, and :meth:`expectation`</span>
+<span class="sd">        measures it from then on.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            observables: the Hamiltonian to minimize, in any format</span>
@@ -894,6 +1107,100 @@
 
 
 
+<span class="c1">#: Bond-dimension cap of the trial runs ``clifford_frame=&quot;auto&quot;`` compares.</span>
+<span class="n">_FRAME_TRIAL_BOND</span> <span class="o">=</span> <span class="mi">16</span>
+
+<span class="c1">#: Fidelity difference below which two Clifford frames count as equally exact.</span>
+<span class="n">_FRAME_TOLERANCE</span> <span class="o">=</span> <span class="mf">1e-9</span>
+
+<span class="c1">#: Discarded weight below which a capped trial counts as the exact result.</span>
+<span class="n">_EXACT_TOLERANCE</span> <span class="o">=</span> <span class="mf">1e-12</span>
+
+<span class="c1">#: Rounds a race of trial runs takes, each advancing every frame by this</span>
+<span class="c1">#: fraction of its rotations.</span>
+<span class="n">_RACE_STEPS</span> <span class="o">=</span> <span class="mi">64</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_localize_cliffords</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Move the two-qubit Clifford gates of a partition out of the tableau.</span>
+
+<span class="sd">    CZ, CNOT, CY and SWAP become one-qubit Clifford gates, which stay in the</span>
+<span class="sd">    Clifford part, and ``RZZ(-pi/2)`` rotations, which join the magic gates:</span>
+<span class="sd">    ``CZ = (S x S) RZZ(-pi/2)`` up to a global phase, and CNOT, CY and SWAP are</span>
+<span class="sd">    CZ conjugated by one-qubit Clifford gates. The circuit is unchanged up to a</span>
+<span class="sd">    global phase, and every dressed rotation keeps its support, so the MPS</span>
+<span class="sd">    evolves like the plain circuit&#39;s state. Other multi-qubit Clifford gates</span>
+<span class="sd">    stay in the tableau.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        magic_gates: ``(breakpoint, gate)`` pairs in circuit order, breakpoints</span>
+<span class="sd">            non-decreasing, as :meth:`~mpstab.models.ansatze.Ansatz.partitionate_circuit`</span>
+<span class="sd">            returns them.</span>
+<span class="sd">        clifford_circuit: the Clifford part.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(magic_gates, clifford_circuit)`` of the same circuit. The new</span>
+<span class="sd">        rotations are not trainable, so the circuit parameters are unchanged.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: if the breakpoints decrease.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">queue</span> <span class="o">=</span> <span class="n">clifford_circuit</span><span class="o">.</span><span class="n">queue</span>
+    <span class="n">new_clifford</span> <span class="o">=</span> <span class="n">Circuit</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+    <span class="n">new_magic</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">made</span> <span class="o">=</span> <span class="p">{}</span>  <span class="c1"># (kind, qubits) -&gt; gate: identical fixed gates are built once</span>
+    <span class="n">k</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">queue</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="k">while</span> <span class="n">k</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">)</span> <span class="ow">and</span> <span class="n">magic_gates</span><span class="p">[</span><span class="n">k</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">index</span><span class="p">:</span>
+            <span class="n">new_magic</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">new_clifford</span><span class="o">.</span><span class="n">queue</span><span class="p">),</span> <span class="n">magic_gates</span><span class="p">[</span><span class="n">k</span><span class="p">][</span><span class="mi">1</span><span class="p">]))</span>
+            <span class="n">k</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="k">if</span> <span class="n">index</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">queue</span><span class="p">):</span>
+            <span class="k">break</span>
+        <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">_local_form</span><span class="p">(</span><span class="n">queue</span><span class="p">[</span><span class="n">index</span><span class="p">],</span> <span class="n">made</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;rzz&quot;</span><span class="p">:</span>
+                <span class="n">new_magic</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">new_clifford</span><span class="o">.</span><span class="n">queue</span><span class="p">),</span> <span class="n">gate</span><span class="p">))</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">new_clifford</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">gate</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">k</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;The magic gates&#39; breakpoints must be non-decreasing.&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">new_magic</span><span class="p">,</span> <span class="n">new_clifford</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_local_form</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">made</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``gate`` as one-qubit Clifford gates and ``RZZ(-pi/2)`` rotations, up to a</span>
+<span class="sd">    global phase, if it is a CZ, CNOT, CY or SWAP; ``[gate]`` otherwise. The</span>
+<span class="sd">    new gates hold no parameter to train, so one object per kind and qubits,</span>
+<span class="sd">    kept in ``made``, serves every occurrence.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;cz&quot;</span><span class="p">,</span> <span class="s2">&quot;cx&quot;</span><span class="p">,</span> <span class="s2">&quot;cy&quot;</span><span class="p">,</span> <span class="s2">&quot;swap&quot;</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">gate</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">_local_gates</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="o">*</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">made</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_local_gates</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">a</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">made</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">one</span><span class="p">(</span><span class="n">kind</span><span class="p">,</span> <span class="o">*</span><span class="n">qubits</span><span class="p">):</span>
+        <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="n">kind</span><span class="p">,</span> <span class="n">qubits</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">made</span><span class="p">:</span>
+            <span class="n">made</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">gates</span><span class="o">.</span><span class="n">RZZ</span><span class="p">(</span><span class="o">*</span><span class="n">qubits</span><span class="p">,</span> <span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="n">trainable</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">&quot;rzz&quot;</span>
+                <span class="k">else</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">gates</span><span class="p">,</span> <span class="n">kind</span><span class="p">)(</span><span class="o">*</span><span class="n">qubits</span><span class="p">)</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">made</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+
+    <span class="k">if</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;cz&quot;</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">one</span><span class="p">(</span><span class="s2">&quot;S&quot;</span><span class="p">,</span> <span class="n">a</span><span class="p">),</span> <span class="n">one</span><span class="p">(</span><span class="s2">&quot;S&quot;</span><span class="p">,</span> <span class="n">b</span><span class="p">),</span> <span class="n">one</span><span class="p">(</span><span class="s2">&quot;rzz&quot;</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)]</span>
+    <span class="k">if</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;cx&quot;</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">one</span><span class="p">(</span><span class="s2">&quot;H&quot;</span><span class="p">,</span> <span class="n">b</span><span class="p">),</span> <span class="o">*</span><span class="n">_local_gates</span><span class="p">(</span><span class="s2">&quot;cz&quot;</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">made</span><span class="p">),</span> <span class="n">one</span><span class="p">(</span><span class="s2">&quot;H&quot;</span><span class="p">,</span> <span class="n">b</span><span class="p">)]</span>
+    <span class="k">if</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;cy&quot;</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">one</span><span class="p">(</span><span class="s2">&quot;SDG&quot;</span><span class="p">,</span> <span class="n">b</span><span class="p">),</span> <span class="o">*</span><span class="n">_local_gates</span><span class="p">(</span><span class="s2">&quot;cx&quot;</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">made</span><span class="p">),</span> <span class="n">one</span><span class="p">(</span><span class="s2">&quot;S&quot;</span><span class="p">,</span> <span class="n">b</span><span class="p">)]</span>
+    <span class="k">return</span> <span class="p">[</span>  <span class="c1"># swap</span>
+        <span class="o">*</span><span class="n">_local_gates</span><span class="p">(</span><span class="s2">&quot;cx&quot;</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">made</span><span class="p">),</span>
+        <span class="o">*</span><span class="n">_local_gates</span><span class="p">(</span><span class="s2">&quot;cx&quot;</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">made</span><span class="p">),</span>
+        <span class="o">*</span><span class="n">_local_gates</span><span class="p">(</span><span class="s2">&quot;cx&quot;</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">made</span><span class="p">),</span>
+    <span class="p">]</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_engine</span><span class="p">(</span><span class="n">engine</span><span class="p">,</span> <span class="n">base</span><span class="p">:</span> <span class="nb">type</span><span class="p">,</span> <span class="n">default</span><span class="p">:</span> <span class="nb">type</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;``engine``, or a ``default()`` one if ``None``; it must be a ``base``.&quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">engine</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -907,7 +1214,7 @@
 <span class="n">_PROGRESS_DELAY</span> <span class="o">=</span> <span class="mf">1.0</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_progress_bar</span><span class="p">(</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_progress_chunks</span><span class="p">(</span>
     <span class="n">rotations</span><span class="p">,</span>
     <span class="n">bond</span><span class="p">,</span>
     <span class="n">description</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -915,13 +1222,15 @@
     <span class="n">delay</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">_PROGRESS_DELAY</span><span class="p">,</span>
 <span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Iterate over ``rotations``, drawing a progress bar once the loop has run</span>
-<span class="sd">    for ``delay`` seconds (:data:`_PROGRESS_DELAY` by default), with the bond</span>
-<span class="sd">    dimension ``bond()`` returns when it is not ``None``.</span>
+<span class="sd">    Split ``rotations`` into consecutive chunks for an engine to apply at once,</span>
+<span class="sd">    drawing a progress bar once they have run for ``delay`` seconds</span>
+<span class="sd">    (:data:`_PROGRESS_DELAY` by default), with the bond dimension ``bond()``</span>
+<span class="sd">    returns when it is not ``None``. Without the bar, everything is one chunk.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">rotations</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">rotations</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">enabled</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">rotations</span><span class="p">:</span>
-        <span class="k">yield from</span> <span class="n">rotations</span>
+        <span class="k">if</span> <span class="n">rotations</span><span class="p">:</span>
+            <span class="k">yield</span> <span class="n">rotations</span>
         <span class="k">return</span>
     <span class="n">every</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">)</span> <span class="o">//</span> <span class="mi">200</span><span class="p">)</span>  <span class="c1"># refresh chi ~200 times at most</span>
     <span class="k">with</span> <span class="n">tqdm</span><span class="p">(</span>
@@ -935,13 +1244,13 @@
         <span class="s2">&quot;</span><span class="si">{rate_fmt}</span><span class="s2"> eta </span><span class="si">{remaining}{postfix}</span><span class="s2">&quot;</span><span class="p">,</span>
         <span class="n">leave</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
     <span class="p">)</span> <span class="k">as</span> <span class="n">bar</span><span class="p">:</span>
-        <span class="k">for</span> <span class="n">step</span><span class="p">,</span> <span class="n">rotation</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">rotations</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
-            <span class="k">yield</span> <span class="n">rotation</span>
-            <span class="k">if</span> <span class="n">step</span> <span class="o">%</span> <span class="n">every</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">step</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">):</span>
-                <span class="n">chi</span> <span class="o">=</span> <span class="n">bond</span><span class="p">()</span>
-                <span class="k">if</span> <span class="n">chi</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                    <span class="n">bar</span><span class="o">.</span><span class="n">set_postfix_str</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;chi=</span><span class="si">{</span><span class="n">chi</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">refresh</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-            <span class="n">bar</span><span class="o">.</span><span class="n">update</span><span class="p">()</span>
+        <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">),</span> <span class="n">every</span><span class="p">):</span>
+            <span class="n">chunk</span> <span class="o">=</span> <span class="n">rotations</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">start</span> <span class="o">+</span> <span class="n">every</span><span class="p">]</span>
+            <span class="k">yield</span> <span class="n">chunk</span>
+            <span class="n">chi</span> <span class="o">=</span> <span class="n">bond</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">chi</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">bar</span><span class="o">.</span><span class="n">set_postfix_str</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;chi=</span><span class="si">{</span><span class="n">chi</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">refresh</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="n">bar</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">chunk</span><span class="p">))</span>
 </pre></div>
         </article>
       </div>

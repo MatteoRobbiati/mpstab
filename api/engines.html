@@ -348,7 +348,8 @@ is all backpropagation needs.</p>
 <p>The circuit is simulated once, a segment at a time in breakpoint order,
 and each observable is conjugated by the inverse tableau of its prefix,
 so the cost is one pass over the circuit plus one conjugation per
-observable.</p>
+observable. A circuit of one-qubit gates goes qubit by qubit instead
+(<code class="xref py py-meth docutils literal notranslate"><span class="pre">local_frames()</span></code>).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -373,7 +374,9 @@ observable.</p>
 <dd><p><a class="reference internal" href="#mpstab.engines.stabilizers.stim.StimEngine.backpropagate" title="mpstab.engines.stabilizers.stim.StimEngine.backpropagate"><code class="xref py py-meth docutils literal notranslate"><span class="pre">backpropagate()</span></code></a> every observable through the same circuit.</p>
 <p>The circuit’s <code class="docutils literal notranslate"><span class="pre">U^dag</span></code> tableau is built once and cached, so a whole
 Hamiltonian costs one stim simulation plus one tableau lookup per term,
-and repeated calls on an unchanged circuit skip the simulation too.</p>
+and repeated calls on an unchanged circuit skip the simulation too. A
+circuit of one-qubit gates goes qubit by qubit instead
+(<code class="xref py py-meth docutils literal notranslate"><span class="pre">local_frames()</span></code>).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1650,13 +1653,17 @@ above are implemented. An engine without them keeps its own
 <code class="docutils literal notranslate"><span class="pre">expval</span></code> and <code class="docutils literal notranslate"><span class="pre">conjugate_operator</span></code>. With a site view and Pauli sums,
 the adjoint gradient runs fused on the shared kernels.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">expval</span></code>, <code class="docutils literal notranslate"><span class="pre">pauli_expvals</span></code>, <code class="docutils literal notranslate"><span class="pre">pauli_rot</span></code>, <code class="docutils literal notranslate"><span class="pre">squared_norm</span></code>,
-<code class="docutils literal notranslate"><span class="pre">pauli_transitions</span></code>, <code class="docutils literal notranslate"><span class="pre">rotation_operator</span></code>, <code class="docutils literal notranslate"><span class="pre">apply_rotation</span></code>,
-<code class="docutils literal notranslate"><span class="pre">conjugate_operator</span></code>, <code class="docutils literal notranslate"><span class="pre">conjugate_operator_many</span></code>, <code class="docutils literal notranslate"><span class="pre">site_arrays</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">expval</span></code>, <code class="docutils literal notranslate"><span class="pre">pauli_expvals</span></code>, <code class="docutils literal notranslate"><span class="pre">pauli_rot</span></code>, <code class="docutils literal notranslate"><span class="pre">pauli_rots</span></code>,
+<code class="docutils literal notranslate"><span class="pre">squared_norm</span></code>, <code class="docutils literal notranslate"><span class="pre">pauli_transitions</span></code>, <code class="docutils literal notranslate"><span class="pre">rotation_operator</span></code>,
+<code class="docutils literal notranslate"><span class="pre">apply_rotation</span></code>, <code class="docutils literal notranslate"><span class="pre">conjugate_operator</span></code>, <code class="docutils literal notranslate"><span class="pre">conjugate_operator_many</span></code>,
+<code class="docutils literal notranslate"><span class="pre">site_arrays</span></code></p></td>
 <td><p>Concrete, shared: implemented on the site view. An engine may still
 override them, as <code class="docutils literal notranslate"><span class="pre">QuimbEngine</span></code> does on jax and torch to stay
 differentiable, and the native engine does to run its own Vidal-form
-algorithms.</p></td>
+algorithms. <code class="docutils literal notranslate"><span class="pre">pauli_rots</span></code> applies a whole chain of rotations on one
+site view, so each rotation costs only the sites it touches; without a
+site view it loops over <code class="docutils literal notranslate"><span class="pre">pauli_rot</span></code>. <code class="docutils literal notranslate"><span class="pre">pauli_expvals</span></code> shares the
+environments of the prefixes its strings have in common.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">apply_pauli_sum</span></code></p></td>
 <td><p>Optional: the adjoint gradient (<code class="docutils literal notranslate"><span class="pre">HSMPO.gradient(method=&quot;adjoint&quot;)</span></code>);
@@ -1705,7 +1712,16 @@ across observables.</p></td>
 it. The default replays each prefix through <code class="docutils literal notranslate"><span class="pre">backpropagate</span></code>;
 <code class="docutils literal notranslate"><span class="pre">StimEngine</span></code> overrides it with a single tableau pass.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clifford_images</span></code>, <code class="docutils literal notranslate"><span class="pre">is_identity</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">local_frames</span></code></p></td>
+<td><p>Concrete: a circuit of one-qubit gates only, such as the Clifford part
+of <code class="docutils literal notranslate"><span class="pre">HSMPO(clifford_frame=&quot;local&quot;)</span></code>, as independent one-qubit
+Cliffords, each read off <code class="docutils literal notranslate"><span class="pre">backpropagate</span></code> once per kind of gate.
+<code class="docutils literal notranslate"><span class="pre">backpropagate_many</span></code> and <code class="docutils literal notranslate"><span class="pre">backpropagate_at</span></code> take this path first, so
+such a circuit costs <code class="docutils literal notranslate"><span class="pre">O(1)</span></code> per gate and <code class="docutils literal notranslate"><span class="pre">O(n)</span></code> per string on any
+engine; an engine overriding them calls <code class="docutils literal notranslate"><span class="pre">local_frames</span></code> first, as
+<code class="docutils literal notranslate"><span class="pre">StimEngine</span></code> does.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">clifford_images</span></code>, <code class="docutils literal notranslate"><span class="pre">is_identity</span></code></p></td>
 <td><p>Concrete, built on <code class="docutils literal notranslate"><span class="pre">backpropagate_many</span></code>: comparing Clifford circuits,
 e.g. checking whether the resynthesis residual of <code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code> is
 trivial.</p></td>

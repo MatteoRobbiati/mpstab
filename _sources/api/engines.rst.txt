@@ -170,13 +170,17 @@ truncates with the same ``"rsum2"`` rule
        above are implemented. An engine without them keeps its own
        ``expval`` and ``conjugate_operator``. With a site view and Pauli sums,
        the adjoint gradient runs fused on the shared kernels.
-   * - ``expval``, ``pauli_expvals``, ``pauli_rot``, ``squared_norm``,
-       ``pauli_transitions``, ``rotation_operator``, ``apply_rotation``,
-       ``conjugate_operator``, ``conjugate_operator_many``, ``site_arrays``
+   * - ``expval``, ``pauli_expvals``, ``pauli_rot``, ``pauli_rots``,
+       ``squared_norm``, ``pauli_transitions``, ``rotation_operator``,
+       ``apply_rotation``, ``conjugate_operator``, ``conjugate_operator_many``,
+       ``site_arrays``
      - Concrete, shared: implemented on the site view. An engine may still
        override them, as ``QuimbEngine`` does on jax and torch to stay
        differentiable, and the native engine does to run its own Vidal-form
-       algorithms.
+       algorithms. ``pauli_rots`` applies a whole chain of rotations on one
+       site view, so each rotation costs only the sites it touches; without a
+       site view it loops over ``pauli_rot``. ``pauli_expvals`` shares the
+       environments of the prefixes its strings have in common.
    * - ``apply_pauli_sum``
      - Optional: the adjoint gradient (``HSMPO.gradient(method="adjoint")``);
        ``method="flips"`` does without it. ``QuimbEngine`` only.
@@ -212,6 +216,14 @@ signed Pauli products are plain Pauli algebra
      - Dressing each magic gate and noise event with the Clifford gates before
        it. The default replays each prefix through ``backpropagate``;
        ``StimEngine`` overrides it with a single tableau pass.
+   * - ``local_frames``
+     - Concrete: a circuit of one-qubit gates only, such as the Clifford part
+       of ``HSMPO(clifford_frame="local")``, as independent one-qubit
+       Cliffords, each read off ``backpropagate`` once per kind of gate.
+       ``backpropagate_many`` and ``backpropagate_at`` take this path first, so
+       such a circuit costs ``O(1)`` per gate and ``O(n)`` per string on any
+       engine; an engine overriding them calls ``local_frames`` first, as
+       ``StimEngine`` does.
    * - ``clifford_images``, ``is_identity``
      - Concrete, built on ``backpropagate_many``: comparing Clifford circuits,
        e.g. checking whether the resynthesis residual of ``HQSMPO`` is

@@ -561,7 +561,7 @@
 <span class="sd">        Returns:</span>
 <span class="sd">            ``(pauli_string, sign)`` for ``U^dag . O . U``, with ``U`` the circuit.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">([</span><span class="n">observable</span><span class="p">],</span> <span class="n">clifford_circuit</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span></div>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tableau_many</span><span class="p">([</span><span class="n">observable</span><span class="p">],</span> <span class="n">clifford_circuit</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span></div>
 
 
 <div class="viewcode-block" id="StimEngine.backpropagate_many">
@@ -572,7 +572,9 @@
 
 <span class="sd">        The circuit&#39;s ``U^dag`` tableau is built once and cached, so a whole</span>
 <span class="sd">        Hamiltonian costs one stim simulation plus one tableau lookup per term,</span>
-<span class="sd">        and repeated calls on an unchanged circuit skip the simulation too.</span>
+<span class="sd">        and repeated calls on an unchanged circuit skip the simulation too. A</span>
+<span class="sd">        circuit of one-qubit gates goes qubit by qubit instead</span>
+<span class="sd">        (:meth:`~mpstab.engines.StabilizersEngine.local_frames`).</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            observables: iterable of Pauli string labels.</span>
@@ -581,6 +583,14 @@
 <span class="sd">        Returns:</span>
 <span class="sd">            One ``(pauli_string, sign)`` per observable, in order.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">local_frames</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">frames</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">frames</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">))</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tableau_many</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">)</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_tableau_many</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;:meth:`backpropagate_many` through the circuit&#39;s cached stim tableau.&quot;&quot;&quot;</span>
         <span class="n">observables</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">observables</span><span class="p">:</span>
             <span class="k">return</span> <span class="p">[]</span>
@@ -589,8 +599,7 @@
         <span class="n">tableau</span> <span class="o">=</span> <span class="n">_inverse_tableau</span><span class="p">(</span>
             <span class="nb">max</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">observables</span><span class="p">)),</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">instructions</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="p">))</span>
         <span class="p">)</span>
-        <span class="k">return</span> <span class="p">[</span><span class="n">conjugate</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">tableau</span><span class="p">)</span> <span class="k">for</span> <span class="n">observable</span> <span class="ow">in</span> <span class="n">observables</span><span class="p">]</span></div>
-
+        <span class="k">return</span> <span class="p">[</span><span class="n">conjugate</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">tableau</span><span class="p">)</span> <span class="k">for</span> <span class="n">observable</span> <span class="ow">in</span> <span class="n">observables</span><span class="p">]</span>
 
 <div class="viewcode-block" id="StimEngine.backpropagate_at">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.stabilizers.stim.StimEngine.backpropagate_at">[docs]</a>
@@ -607,7 +616,8 @@
 <span class="sd">        The circuit is simulated once, a segment at a time in breakpoint order,</span>
 <span class="sd">        and each observable is conjugated by the inverse tableau of its prefix,</span>
 <span class="sd">        so the cost is one pass over the circuit plus one conjugation per</span>
-<span class="sd">        observable.</span>
+<span class="sd">        observable. A circuit of one-qubit gates goes qubit by qubit instead</span>
+<span class="sd">        (:meth:`~mpstab.engines.StabilizersEngine.local_frames`).</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            observables: Pauli string labels, one per breakpoint.</span>
@@ -624,6 +634,9 @@
         <span class="n">observables</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">observables</span><span class="p">:</span>
             <span class="k">return</span> <span class="p">[]</span>
+        <span class="n">frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">local_frames</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">frames</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">frames</span><span class="o">.</span><span class="n">backpropagate_at</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">breakpoints</span><span class="p">))</span>
         <span class="n">instructions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">instructions</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="p">)</span>
         <span class="n">width</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="o">*</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">observables</span><span class="p">))</span>
         <span class="n">simulator</span> <span class="o">=</span> <span class="n">stim</span><span class="o">.</span><span class="n">TableauSimulator</span><span class="p">()</span>
