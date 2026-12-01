@@ -241,6 +241,7 @@
 <li class="toctree-l2"><a class="reference internal" href="tutorials/echo.html">Echo benchmark: mpstab vs Pauli propagation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tutorials/free_fermions.html">Free fermions: an exact check at 100 qubits</a></li>
 <li class="toctree-l2"><a class="reference internal" href="tutorials/frameworks.html">mpstab, qibojit and PauliPropagation.jl: who wins where</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/dbqite_at_scale.html">Double-bracket QITE at scale</a></li>
 </ul>
 </li>
 </ul>
@@ -251,6 +252,7 @@
 <li class="toctree-l1"><a class="reference internal" href="api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/error_mitigation.html">Error Mitigation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/double_bracket_algorithms.html">Double-Bracket Algorithms</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/pauli.html">Paulis &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/models.html">Models &amp; Methods</a></li>
@@ -318,10 +320,10 @@
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.gradient.analytic_gradient">analytic_gradient() (in module mpstab.evolutors.gradient)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/evolutors.html#mpstab.evolutors.gradient.AnalyticGradient">AnalyticGradient (class in mpstab.evolutors.gradient)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/models.html#mpstab.models.ansatze.Ansatz">Ansatz (class in mpstab.models.ansatze)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.ansatz">ansatz (mpstab.evolutors.hsmpo.HSMPO attribute)</a>
@@ -332,9 +334,13 @@
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.model.NoiseModel.apply">apply() (mpstab.models.noise.model.NoiseModel method)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.evolution.apply_block">apply_block() (in module mpstab.models.double_bracket_algorithms.evolution)</a>
+</li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.apply_pauli_sum">apply_pauli_sum() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.apply_rotation">apply_rotation() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+</li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ArrayMPS">ArrayMPS (class in mpstab.models.double_bracket_algorithms.mps)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.Linalg.asarray">asarray() (mpstab.engines.Linalg method)</a>
 </li>
@@ -360,6 +366,8 @@
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.abstract.basis_measurement">basis_measurement() (in module mpstab.qpu.measurement.abstract)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD">BlockTEBD (class in mpstab.models.double_bracket_algorithms.evolution)</a>
+</li>
         <li><a href="api/models.html#mpstab.models.ansatze.RampedKickedIsing.bond_density">bond_density (mpstab.models.ansatze.RampedKickedIsing attribute)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.bond_dimension">bond_dimension() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
@@ -368,10 +376,10 @@
           <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.bond_dimension">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         </ul></li>
-        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ExpectationResult.bond_truncation_l2">bond_truncation_l2 (mpstab.evolutors.hqsmpo.ExpectationResult attribute)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ExpectationResult.bond_truncation_l2">bond_truncation_l2 (mpstab.evolutors.hqsmpo.ExpectationResult attribute)</a>
+</li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.build_circuit_mps">build_circuit_mps() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
 
         <ul>
@@ -488,6 +496,8 @@
   <h2>D</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.dbqite.DBQITE">DBQITE (class in mpstab.models.double_bracket_algorithms.dbqite)</a>
+</li>
         <li><a href="api/models.html#mpstab.models.ansatze.FloquetAnsatz.decompose_rzz">decompose_rzz (mpstab.models.ansatze.FloquetAnsatz attribute)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.ParametricKickedIsing.delta_h">delta_h (mpstab.models.ansatze.ParametricKickedIsing attribute)</a>
@@ -498,10 +508,10 @@
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.ParametricKickedIsing.delta_z">delta_z (mpstab.models.ansatze.ParametricKickedIsing attribute)</a>
 </li>
-        <li><a href="api/models.html#mpstab.models.ansatze.RampedKickedIsing.delta_z_last">delta_z_last (mpstab.models.ansatze.RampedKickedIsing attribute)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/models.html#mpstab.models.ansatze.RampedKickedIsing.delta_z_last">delta_z_last (mpstab.models.ansatze.RampedKickedIsing attribute)</a>
+</li>
         <li><a href="api/qibo_tools.html#mpstab.qibo_tools.utilized_backends.density_matrix_noise_simulator.DensityMatrixNoiseSimulator">DensityMatrixNoiseSimulator (class in mpstab.qibo_tools.utilized_backends.density_matrix_noise_simulator)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.model.DepolarizingError">DepolarizingError (class in mpstab.models.noise.model)</a>
@@ -522,6 +532,8 @@
   <h2>E</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.energy">energy() (mpstab.models.double_bracket_algorithms.dbqite.DBQITE method)</a>
+</li>
         <li><a href="api/models.html#mpstab.models.ansatze.Ansatz.entanglement_parameters">entanglement_parameters (mpstab.models.ansatze.Ansatz attribute)</a>
 
         <ul>
@@ -570,6 +582,12 @@
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.model.NoiseModel.events">events() (mpstab.models.noise.model.NoiseModel method)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD.evolve">evolve() (mpstab.models.double_bracket_algorithms.evolution.BlockTEBD method)</a>
+</li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.EXACT_SVD">EXACT_SVD (in module mpstab.models.double_bracket_algorithms.mps)</a>
+</li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ExactSVDLinalg">ExactSVDLinalg (class in mpstab.models.double_bracket_algorithms.mps)</a>
+</li>
         <li><a href="api/qibo_tools.html#mpstab.qibo_tools.provided_backends.mpstab_backend.MPStabBackend.exp_value_observable_symbolic">exp_value_observable_symbolic() (mpstab.qibo_tools.provided_backends.mpstab_backend.MPStabBackend method)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.expectation">expectation() (mpstab.evolutors.hsmpo.HSMPO method)</a>
@@ -612,13 +630,15 @@
 </li>
         <li><a href="api/error_mitigation.html#mpstab.models.error_mitigation.folding.fold_circuit">fold_circuit() (in module mpstab.models.error_mitigation.folding)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_fidelity">fold_fidelity() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_residual">fold_pool_through_residual() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_truncation_l2">fold_truncation_l2() (in module mpstab.qpu.measurement.pauli_expansion)</a>
+</li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ArrayMPS.from_quimb">from_quimb() (mpstab.models.double_bracket_algorithms.mps.ArrayMPS class method)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.stabilizers.stim.from_stim">from_stim() (in module mpstab.engines.stabilizers.stim)</a>
 </li>
@@ -644,13 +664,17 @@
 </li>
         <li><a href="api/engines.html#mpstab.engines.stabilizers.native.engine.GATE_TABLEAUS">GATE_TABLEAUS (in module mpstab.engines.stabilizers.native.engine)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/models.html#mpstab.models.utils.get_closest_angle">get_closest_angle() (in module mpstab.models.utils)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.get_parameters">get_parameters() (mpstab.evolutors.hsmpo.HSMPO method)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.gradient">gradient() (mpstab.evolutors.hsmpo.HSMPO method)</a>
+</li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.greedy_step">greedy_step() (mpstab.models.double_bracket_algorithms.dbqite.DBQITE method)</a>
+</li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.grid_step">grid_step() (mpstab.models.double_bracket_algorithms.dbqite.DBQITE method)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli.group_qwc">group_qwc() (in module mpstab.qpu.measurement.pauli)</a>
 </li>
@@ -668,6 +692,8 @@
     <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/models.html#mpstab.models.ansatze.TrotterIsing.h">h (mpstab.models.ansatze.TrotterIsing attribute)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.hamiltonian_mpo">hamiltonian_mpo (mpstab.models.double_bracket_algorithms.dbqite.DBQITE property)</a>
+</li>
         <li><a href="api/models.html#mpstab.models.ansatze.HammingWeightPreserving">HammingWeightPreserving (class in mpstab.models.ansatze)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.utils.hardware_compatible_circuit">hardware_compatible_circuit() (in module mpstab.models.utils)</a>
@@ -678,10 +704,10 @@
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.has_operator_sites">has_operator_sites (mpstab.engines.tensor_networks.quimb.QuimbEngine property)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.has_site_view">has_site_view (mpstab.engines.tensor_networks.quimb.QuimbEngine property)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.has_site_view">has_site_view (mpstab.engines.tensor_networks.quimb.QuimbEngine property)</a>
+</li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.head">head (mpstab.evolutors.hqsmpo.HQSMPO attribute)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.head_at">head_at() (mpstab.evolutors.hqsmpo.HQSMPO method)</a>
@@ -804,6 +830,8 @@
         </ul></li>
         <li><a href="api/models.html#mpstab.models.ansatze.Grover.marked_state">marked_state (mpstab.models.ansatze.Grover attribute)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.evolution.MAX_BLOCK_WIDTH">MAX_BLOCK_WIDTH (in module mpstab.models.double_bracket_algorithms.evolution)</a>
+</li>
         <li><a href="api/engines.html#mpstab.engines.SiteMPO.max_bond">max_bond() (mpstab.engines.SiteMPO method)</a>
 
         <ul>
@@ -863,6 +891,12 @@
           <li><a href="api/pauli.html#module-mpstab.hamiltonians">mpstab.hamiltonians</a>
 </li>
           <li><a href="api/models.html#module-mpstab.models.ansatze">mpstab.models.ansatze</a>
+</li>
+          <li><a href="api/double_bracket_algorithms.html#module-mpstab.models.double_bracket_algorithms.dbqite">mpstab.models.double_bracket_algorithms.dbqite</a>
+</li>
+          <li><a href="api/double_bracket_algorithms.html#module-mpstab.models.double_bracket_algorithms.evolution">mpstab.models.double_bracket_algorithms.evolution</a>
+</li>
+          <li><a href="api/double_bracket_algorithms.html#module-mpstab.models.double_bracket_algorithms.mps">mpstab.models.double_bracket_algorithms.mps</a>
 </li>
           <li><a href="api/error_mitigation.html#module-mpstab.models.error_mitigation.data_driven_methods.cdr">mpstab.models.error_mitigation.data_driven_methods.cdr</a>
 </li>
@@ -931,6 +965,8 @@
           <li><a href="api/qpu.html#module-mpstab.qpu.synthesis.utils">mpstab.qpu.synthesis.utils</a>
 </li>
         </ul></li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ArrayMPS.move_center">move_center() (mpstab.models.double_bracket_algorithms.mps.ArrayMPS method)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.mpo_to_pauli_mps">mpo_to_pauli_mps() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
         <li>
@@ -961,8 +997,6 @@
           <li><a href="api/engines.html#module-mpstab.engines.tensor_networks.native.engine">module</a>
 </li>
         </ul></li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li>
     mpstab.engines.tensor_networks.quimb
 
@@ -970,6 +1004,8 @@
           <li><a href="api/engines.html#module-mpstab.engines.tensor_networks.quimb">module</a>
 </li>
         </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li>
     mpstab.evolutors.gradient
 
@@ -1017,6 +1053,27 @@
 
         <ul>
           <li><a href="api/models.html#module-mpstab.models.ansatze">module</a>
+</li>
+        </ul></li>
+        <li>
+    mpstab.models.double_bracket_algorithms.dbqite
+
+        <ul>
+          <li><a href="api/double_bracket_algorithms.html#module-mpstab.models.double_bracket_algorithms.dbqite">module</a>
+</li>
+        </ul></li>
+        <li>
+    mpstab.models.double_bracket_algorithms.evolution
+
+        <ul>
+          <li><a href="api/double_bracket_algorithms.html#module-mpstab.models.double_bracket_algorithms.evolution">module</a>
+</li>
+        </ul></li>
+        <li>
+    mpstab.models.double_bracket_algorithms.mps
+
+        <ul>
+          <li><a href="api/double_bracket_algorithms.html#module-mpstab.models.double_bracket_algorithms.mps">module</a>
 </li>
         </ul></li>
         <li>
@@ -1336,6 +1393,8 @@
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.NoisyExpectation">NoisyExpectation (class in mpstab.models.noise)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ArrayMPS.norm2">norm2() (mpstab.models.double_bracket_algorithms.mps.ArrayMPS method)</a>
+</li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.nparams">nparams (mpstab.evolutors.hsmpo.HSMPO property)</a>
 
         <ul>
@@ -1380,14 +1439,14 @@
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.operator_norm">operator_norm() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.operator_site_arrays">operator_site_arrays() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
 
         <ul>
           <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.operator_site_arrays">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.operator_sites">operator_sites() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
 
         <ul>
@@ -1399,6 +1458,8 @@
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.original_head">original_head() (mpstab.evolutors.hqsmpo.HQSMPO method)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.shadows.outcome_index">outcome_index() (in module mpstab.qpu.measurement.shadows)</a>
+</li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.overlap">overlap() (in module mpstab.models.double_bracket_algorithms.mps)</a>
 </li>
     </ul></td>
   </tr></table>
@@ -1488,6 +1549,8 @@
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.process_start_method">process_start_method (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine attribute)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ArrayMPS.product">product() (mpstab.models.double_bracket_algorithms.mps.ArrayMPS class method)</a>
+</li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.progress">progress (mpstab.evolutors.hsmpo.HSMPO attribute)</a>
 </li>
     </ul></td>
@@ -1572,6 +1635,8 @@
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.rotations_only">rotations_only() (mpstab.evolutors.hsmpo.HSMPO class method)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.run">run() (mpstab.models.double_bracket_algorithms.dbqite.DBQITE method)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.execution.backend.run_plan">run_plan() (in module mpstab.qpu.execution.backend)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.rustiq.RustiqSynthesis">RustiqSynthesis (class in mpstab.qpu.synthesis.rustiq)</a>
@@ -1590,6 +1655,8 @@
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.model.NoiseModel.scaled">scaled() (mpstab.models.noise.model.NoiseModel method)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD.schedule">schedule() (mpstab.models.double_bracket_algorithms.evolution.BlockTEBD method)</a>
+</li>
         <li><a href="api/models.html#mpstab.models.ansatze.RampedKickedIsing.seed">seed (mpstab.models.ansatze.RampedKickedIsing attribute)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.set_engines">set_engines() (mpstab.evolutors.hsmpo.HSMPO method)</a>
@@ -1606,10 +1673,20 @@
 </li>
         <li><a href="api/engines.html#mpstab.engines.SiteMPS">SiteMPS (class in mpstab.engines)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ArrayMPS.split">split() (mpstab.models.double_bracket_algorithms.mps.ArrayMPS method)</a>
+</li>
         <li><a href="api/engines.html#mpstab.engines.Linalg.split_left_isometry">split_left_isometry() (mpstab.engines.Linalg method)</a>
+
+        <ul>
+          <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ExactSVDLinalg.split_left_isometry">(mpstab.models.double_bracket_algorithms.mps.ExactSVDLinalg method)</a>
 </li>
+        </ul></li>
         <li><a href="api/engines.html#mpstab.engines.Linalg.split_right_isometry">split_right_isometry() (mpstab.engines.Linalg method)</a>
+
+        <ul>
+          <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ExactSVDLinalg.split_right_isometry">(mpstab.models.double_bracket_algorithms.mps.ExactSVDLinalg method)</a>
 </li>
+        </ul></li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.squared_norm">squared_norm() (mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine method)</a>
 
         <ul>
@@ -1644,6 +1721,12 @@
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ExpectationResult.stderr">stderr (mpstab.evolutors.hqsmpo.ExpectationResult attribute)</a>
 </li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.step">step() (mpstab.models.double_bracket_algorithms.dbqite.DBQITE method)</a>
+
+        <ul>
+          <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD.step">(mpstab.models.double_bracket_algorithms.evolution.BlockTEBD method)</a>
+</li>
+        </ul></li>
         <li><a href="api/engines.html#mpstab.engines.stabilizers.stim.StimEngine">StimEngine (class in mpstab.engines.stabilizers.stim)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.Linalg.svd">svd() (mpstab.engines.Linalg method)</a>
@@ -1695,6 +1778,8 @@
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/engines.html#mpstab.engines.Linalg.to_numpy">to_numpy() (mpstab.engines.Linalg method)</a>
+</li>
+        <li><a href="api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.mps.ArrayMPS.to_quimb">to_quimb() (mpstab.models.double_bracket_algorithms.mps.ArrayMPS method)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ExpectationResult.total_error">total_error (mpstab.evolutors.hqsmpo.ExpectationResult property)</a>
 

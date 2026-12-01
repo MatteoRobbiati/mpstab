@@ -137,6 +137,7 @@ Explore the documentation
 * :doc:`tutorials/echo`
 * :doc:`tutorials/free_fermions`
 * :doc:`tutorials/frameworks`
+* :doc:`tutorials/dbqite_at_scale`
 
 .. raw:: html
 
@@ -150,6 +151,7 @@ Explore the documentation
 * :doc:`api/qpu`
 * :doc:`api/noise`
 * :doc:`api/error_mitigation`
+* :doc:`api/double_bracket_algorithms`
 * :doc:`api/pauli`
 * :doc:`api/qibo_tools`
 * :doc:`api/models`
@@ -217,6 +219,7 @@ Explore the documentation
    api/qpu
    api/noise
    api/error_mitigation
+   api/double_bracket_algorithms
    api/pauli
    api/qibo_tools
    api/models
