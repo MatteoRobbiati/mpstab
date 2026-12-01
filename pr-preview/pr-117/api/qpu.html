@@ -316,7 +316,9 @@ the observable. Getting from that split to a number is a three-step pipeline,
 one subpackage each:</p>
 <ol class="arabic simple">
 <li><p><a class="reference internal" href="#module-mpstab.qpu.synthesis" title="mpstab.qpu.synthesis"><code class="xref py py-mod docutils literal notranslate"><span class="pre">synthesis</span></code></a> turns the head into a runnable circuit plus a
-pure-Clifford residual, folded into the observable.</p></li>
+pure-Clifford residual, folded into the observable; with
+<code class="docutils literal notranslate"><span class="pre">head=&quot;original&quot;</span></code>, <a class="reference internal" href="#module-mpstab.qpu.original_head" title="mpstab.qpu.original_head"><code class="xref py py-mod docutils literal notranslate"><span class="pre">original_head</span></code></a> cuts the original
+circuit instead.</p></li>
 <li><p><a class="reference internal" href="#module-mpstab.qpu.measurement" title="mpstab.qpu.measurement"><code class="xref py py-mod docutils literal notranslate"><span class="pre">measurement</span></code></a> fixes the circuits and shots that measure the
 folded observable, and turns the measured frequencies into an
 <a class="reference internal" href="#mpstab.qpu.measurement.abstract.ExpectationResult" title="mpstab.qpu.measurement.abstract.ExpectationResult"><code class="xref py py-class docutils literal notranslate"><span class="pre">ExpectationResult</span></code></a>.</p></li>
@@ -627,6 +629,63 @@ qubit and no earlier unresolved rotation anticommutes with it. Each image is
 carried as a <a class="reference internal" href="#mpstab.qpu.synthesis.utils.PauliImage" title="mpstab.qpu.synthesis.utils.PauliImage"><code class="xref py py-class docutils literal notranslate"><span class="pre">PauliImage</span></code></a> and updated only when a skeleton gate
 touches its support; the anticommutation graph is precomputed as bitmasks so
 the blocking test is a counter rather than a scan.</p>
+</dd></dl>
+
+</section>
+<section id="original-head">
+<h2>Original head<a class="headerlink" href="#original-head" title="Link to this heading">¶</a></h2>
+<p>The alternative to a synthesis: the original circuit up to the cut, selected
+with <code class="docutils literal notranslate"><span class="pre">HQSMPO(...,</span> <span class="pre">head=&quot;original&quot;)</span></code>.</p>
+<p id="module-mpstab.qpu.original_head">The original head: the circuit’s own gates up to the cut, not a resynthesis.</p>
+<p>The synthesisers of <a class="reference internal" href="#module-mpstab.qpu.synthesis" title="mpstab.qpu.synthesis"><code class="xref py py-mod docutils literal notranslate"><span class="pre">mpstab.qpu.synthesis</span></code></a> rebuild the head from its
+dressed Pauli rotations alone. The original head keeps the gates of the ansatz
+instead: the device runs the original circuit up to the <code class="docutils literal notranslate"><span class="pre">cut_index</span></code>-th magic
+gate, which realises <code class="docutils literal notranslate"><span class="pre">C_prefix</span> <span class="pre">.</span> <span class="pre">R_{cut-1}</span> <span class="pre">...</span> <span class="pre">R_0</span></code> (<code class="docutils literal notranslate"><span class="pre">C_prefix</span></code> being the
+Clifford gates of that prefix), and the residual undoes <code class="docutils literal notranslate"><span class="pre">C_prefix</span></code>. Its value
+is that the original structure, such as nearest-neighbour couplings, often
+compiles better than a resynthesis of the dressed strings.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">absorb</span></code> the head is then trimmed. Going backwards, a Clifford gate with
+no magic gate left in its future commutes to the end of the head: it leaves the
+device and joins the residual, folded classically into the observable. Light
+cone pruning of the magic gates is the evolutor’s, as for the synthesised heads
+(see <a class="reference internal" href="evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.relevant_rotations" title="mpstab.evolutors.hqsmpo.HQSMPO.relevant_rotations"><code class="xref py py-meth docutils literal notranslate"><span class="pre">relevant_rotations()</span></code></a>).</p>
+<p>Select it with <code class="docutils literal notranslate"><span class="pre">HQSMPO(...,</span> <span class="pre">head=&quot;original&quot;)</span></code>, or build one head with
+<a class="reference internal" href="evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.original_head" title="mpstab.evolutors.hqsmpo.HQSMPO.original_head"><code class="xref py py-meth docutils literal notranslate"><span class="pre">original_head()</span></code></a>.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.qpu.original_head.build_original_head">
+<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.original_head.</span></span><span class="sig-name descname"><span class="pre">build_original_head</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">clifford_gates</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">magic_gates</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cut_index</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">keep</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">absorb</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/original_head.html#build_original_head"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.original_head.build_original_head" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">(head_circuit,</span> <span class="pre">residual_gates,</span> <span class="pre">n_absorbed)</span></code> of the original circuit cut
+after its <code class="docutils literal notranslate"><span class="pre">cut_index</span></code>-th magic gate.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>clifford_gates</strong> – the circuit’s Clifford gates, in order.</p></li>
+<li><p><strong>magic_gates</strong> – <code class="docutils literal notranslate"><span class="pre">(breakpoint,</span> <span class="pre">gate)</span></code> per magic gate, <code class="docutils literal notranslate"><span class="pre">breakpoint</span></code> being
+the number of Clifford gates before it (as
+<a class="reference internal" href="models.html#mpstab.models.ansatze.Ansatz.partitionate_circuit" title="mpstab.models.ansatze.Ansatz.partitionate_circuit"><code class="xref py py-meth docutils literal notranslate"><span class="pre">partitionate_circuit()</span></code></a> returns).</p></li>
+<li><p><strong>cut_index</strong> – magic gates in the head.</p></li>
+<li><p><strong>keep</strong> – indices of the head’s magic gates to keep (the others are outside
+the observable’s light cone).</p></li>
+<li><p><strong>nqubits</strong> – circuit width.</p></li>
+<li><p><strong>absorb</strong> – move the trailing Clifford gates into the residual.</p></li>
+</ul>
+</dd>
+</dl>
+<p>The residual is the inverse of the head’s Clifford gates (the prefix’s
+Clifford gates bar the absorbed ones, which commute to its end), so that
+<code class="docutils literal notranslate"><span class="pre">residual</span> <span class="pre">.</span> <span class="pre">head</span> <span class="pre">|0&gt;</span></code> is the kept dressed rotations applied to <code class="docutils literal notranslate"><span class="pre">|0&gt;</span></code>.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.qpu.original_head.clifford_gate_names">
+<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.original_head.</span></span><span class="sig-name descname"><span class="pre">clifford_gate_names</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gate</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span></span></span><a class="reference internal" href="../_modules/mpstab/qpu/original_head.html#clifford_gate_names"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.original_head.clifford_gate_names" title="Link to this definition">¶</a></dt>
+<dd><p>A qibo Clifford gate as <code class="docutils literal notranslate"><span class="pre">[(name,</span> <span class="pre">qubits),</span> <span class="pre">...]</span></code> in the names of
+<a class="reference internal" href="#mpstab.qpu.synthesis.utils.CLIFFORD_GATES" title="mpstab.qpu.synthesis.utils.CLIFFORD_GATES"><code class="xref py py-data docutils literal notranslate"><span class="pre">CLIFFORD_GATES</span></code></a>, up to a global phase.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – on a gate that is not one of these Cliffords.</p>
+</dd>
+</dl>
 </dd></dl>
 
 </section>
@@ -1579,6 +1638,11 @@ counts in.</p>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.count_two_qubit_gates"><code class="docutils literal notranslate"><span class="pre">count_two_qubit_gates()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.head_to_qibo_circuit"><code class="docutils literal notranslate"><span class="pre">head_to_qibo_circuit()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.place_rotations"><code class="docutils literal notranslate"><span class="pre">place_rotations()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#original-head">Original head</a><ul>
+<li><a class="reference internal" href="#mpstab.qpu.original_head.build_original_head"><code class="docutils literal notranslate"><span class="pre">build_original_head()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.qpu.original_head.clifford_gate_names"><code class="docutils literal notranslate"><span class="pre">clifford_gate_names()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#measurement">Measurement</a><ul>

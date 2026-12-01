@@ -310,7 +310,9 @@
 <span class="sd">  the tail MPO directly.</span>
 
 <span class="sd">The head is resynthesised by one of the synthesisers of</span>
-<span class="sd">:mod:`mpstab.qpu.synthesis`, set as ``head_synthesis``.</span>
+<span class="sd">:mod:`mpstab.qpu.synthesis`, set as ``head_synthesis``, or, with</span>
+<span class="sd">``head=&quot;original&quot;``, is the original circuit up to the cut</span>
+<span class="sd">(:mod:`mpstab.qpu.original_head`).</span>
 
 <span class="sd">Resynthesising the head leaves a Clifford residual, so a device prepares</span>
 <span class="sd">``U(residual) U(head)|psi_0&gt;`` rather than the exact head state the tail</span>
@@ -371,6 +373,7 @@
     <span class="n">operator_distance</span><span class="p">,</span>
     <span class="n">operator_norm</span><span class="p">,</span>
 <span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.original_head</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_original_head</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">CnotLadderSynthesis</span><span class="p">,</span>
     <span class="n">HeadSynthesis</span><span class="p">,</span>
@@ -380,6 +383,9 @@
     <span class="n">resolve_synthesis</span><span class="p">,</span>
 <span class="p">)</span>
 
+<span class="c1">#: Values of :attr:`HQSMPO.head`.</span>
+<span class="n">HEADS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;synthesis&quot;</span><span class="p">,</span> <span class="s2">&quot;original&quot;</span><span class="p">)</span>
+
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;HQSMPO&quot;</span><span class="p">,</span> <span class="s2">&quot;ExpectationResult&quot;</span><span class="p">,</span> <span class="s2">&quot;ResynthesizedHead&quot;</span><span class="p">,</span> <span class="s2">&quot;TailTruncation&quot;</span><span class="p">]</span>
 
 
@@ -388,9 +394,10 @@
 <span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ResynthesizedHead</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    A head circuit resynthesised for hardware, plus its Clifford residual.</span>
+<span class="sd">    A head circuit for hardware, plus its Clifford residual.</span>
 
-<span class="sd">    Returned by :meth:`HQSMPO.resynthesize_head`.</span>
+<span class="sd">    Returned by :meth:`HQSMPO.resynthesize_head` and</span>
+<span class="sd">    :meth:`HQSMPO.original_head`.</span>
 
 <span class="sd">    Attributes:</span>
 <span class="sd">        circuit: a runnable qibo ``Circuit``, without measurement gates.</span>
@@ -404,7 +411,7 @@
 <span class="sd">        cut_index: the split point the head came from.</span>
 <span class="sd">        method: the name of the synthesis that produced it, e.g.</span>
 <span class="sd">            ``&quot;extraction&quot;``; ``&quot;cnot_ladder&quot;`` when rustiq was asked for but</span>
-<span class="sd">            is not installed.</span>
+<span class="sd">            is not installed; ``&quot;original&quot;`` for :meth:`HQSMPO.original_head`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">circuit</span><span class="p">:</span> <span class="nb">object</span>
@@ -464,14 +471,22 @@
 <span class="sd">            :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis` such as</span>
 <span class="sd">            ``ExtractionSynthesis(connectivity=&quot;line&quot;)``, or the name of one</span>
 <span class="sd">            with its default options: ``&quot;rustiq&quot;`` (default), ``&quot;extraction&quot;``</span>
-<span class="sd">            or ``&quot;cnot_ladder&quot;``.</span>
+<span class="sd">            or ``&quot;cnot_ladder&quot;``. Unused with ``head=&quot;original&quot;``.</span>
 <span class="sd">        light_cone: drop the rotations the observable cannot see, from the</span>
 <span class="sd">            head the device runs and from the tail that is folded, see</span>
 <span class="sd">            :meth:`relevant_rotations`. Exact, and off by default.</span>
+<span class="sd">        head: what the device runs, ``&quot;synthesis&quot;`` (default): the head&#39;s</span>
+<span class="sd">            dressed rotations resynthesised by ``head_synthesis``</span>
+<span class="sd">            (:meth:`resynthesize_head`); ``&quot;original&quot;``: the original circuit</span>
+<span class="sd">            up to the cut, not resynthesised (:meth:`original_head`).</span>
+<span class="sd">        absorb: with ``head=&quot;original&quot;``, move the Clifford gates with no magic</span>
+<span class="sd">            gate in their future from the head into the residual.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">head_synthesis</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HeadSynthesis</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;rustiq&quot;</span>
     <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="n">head</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;synthesis&quot;</span>
+    <span class="n">absorb</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
 
 <div class="viewcode-block" id="HQSMPO.relevant_rotations">
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.relevant_rotations">[docs]</a>
@@ -808,6 +823,72 @@
         <span class="p">)</span></div>
 
 
+<div class="viewcode-block" id="HQSMPO.original_head">
+<a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.original_head">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">original_head</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+        <span class="n">observable</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Observable</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">absorb</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ResynthesizedHead</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The original circuit up to the ``cut_index``-th magic gate as the head,</span>
+<span class="sd">        not resynthesised, plus its Clifford residual (see</span>
+<span class="sd">        :mod:`mpstab.qpu.original_head`).</span>
+
+<span class="sd">        As for :meth:`resynthesize_head`, ``residual . head |0&gt;`` is the head&#39;s</span>
+<span class="sd">        dressed rotations applied to ``|0&gt;``, so the tail and the measurement</span>
+<span class="sd">        methods use it unchanged. Built on every call.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            cut_index: the split point.</span>
+<span class="sd">            observable: drop the head&#39;s magic gates outside the light cone of</span>
+<span class="sd">                this observable (:meth:`relevant_rotations`). The head is then</span>
+<span class="sd">                valid for this observable only. ``None`` keeps them all.</span>
+<span class="sd">            absorb: move the Clifford gates with no magic gate in their future</span>
+<span class="sd">                into the residual (default: the instance&#39;s ``absorb``).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">keep</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">cut_index</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">observable</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">keep</span> <span class="o">&amp;=</span> <span class="nb">set</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">relevant_rotations</span><span class="p">(</span><span class="n">observable</span><span class="p">))</span>
+        <span class="n">circuit</span><span class="p">,</span> <span class="n">residual_gates</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">build_original_head</span><span class="p">(</span>
+            <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">),</span>
+            <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">),</span>
+            <span class="n">cut_index</span><span class="p">,</span>
+            <span class="n">keep</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">absorb</span> <span class="k">if</span> <span class="n">absorb</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">absorb</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">ResynthesizedHead</span><span class="p">(</span>
+            <span class="n">circuit</span><span class="o">=</span><span class="n">circuit</span><span class="p">,</span>
+            <span class="n">residual_circuit</span><span class="o">=</span><span class="n">head_to_qibo_circuit</span><span class="p">(</span><span class="n">residual_gates</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
+            <span class="n">residual_gates</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">residual_gates</span><span class="p">),</span>
+            <span class="n">n_gates</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">),</span>
+            <span class="n">n_two_qubit_gates</span><span class="o">=</span><span class="nb">sum</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span> <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">),</span>
+            <span class="n">cut_index</span><span class="o">=</span><span class="n">cut_index</span><span class="p">,</span>
+            <span class="n">method</span><span class="o">=</span><span class="s2">&quot;original&quot;</span><span class="p">,</span>
+        <span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="HQSMPO.head_at">
+<a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.head_at">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">head_at</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">observable</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Observable</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ResynthesizedHead</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The head the device runs at ``cut_index``, as chosen by ``head``:</span>
+<span class="sd">        :meth:`resynthesize_head` or :meth:`original_head`.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: on an unknown ``head``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">head</span> <span class="o">==</span> <span class="s2">&quot;synthesis&quot;</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">resynthesize_head</span><span class="p">(</span><span class="n">cut_index</span><span class="p">,</span> <span class="n">observable</span><span class="o">=</span><span class="n">observable</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">head</span> <span class="o">==</span> <span class="s2">&quot;original&quot;</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">original_head</span><span class="p">(</span><span class="n">cut_index</span><span class="p">,</span> <span class="n">observable</span><span class="o">=</span><span class="n">observable</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Unknown head </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">head</span><span class="si">!r}</span><span class="s2">, expected one of </span><span class="si">{</span><span class="n">HEADS</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span></div>
+
+
 <div class="viewcode-block" id="HQSMPO.expectation_at_cut">
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.expectation_at_cut">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">expectation_at_cut</span><span class="p">(</span>
@@ -974,7 +1055,7 @@
                 <span class="s2">&quot;seed. Pass out_folder=False to build the plan without saving.&quot;</span>
             <span class="p">)</span>
         <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-        <span class="n">resynthesis</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">resynthesize_head</span><span class="p">(</span>
+        <span class="n">resynthesis</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">head_at</span><span class="p">(</span>
             <span class="n">cut_index</span><span class="p">,</span> <span class="n">observable</span><span class="o">=</span><span class="n">observable</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">light_cone</span> <span class="k">else</span> <span class="kc">None</span>
         <span class="p">)</span>
 
