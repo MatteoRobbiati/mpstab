@@ -131,11 +131,11 @@ A tensor-network engine splits into a *representation*, which is
 engine-specific, and the *algorithms*, which are implemented once in
 :class:`~mpstab.engines.TensorNetworkEngine` as concrete methods. The
 algorithms (windowed Pauli rotations, expectation values, operator
-conjugation, transition amplitudes) are the kernels of
-``mpstab.engines.tensor_networks._mps_kernels``. They run on the site arrays
-the representation exposes, with the array module and factorizations of the
-engine's :attr:`~mpstab.engines.TensorNetworkEngine.linalg`: NumPy and LAPACK
-for quimb, CuPy and cuTensorNet for the GPU engine. Every engine therefore
+conjugation, transition amplitudes) are kernels shared by every engine. They
+run on the site arrays the representation exposes, with the array module and
+factorizations of the engine's
+:attr:`~mpstab.engines.TensorNetworkEngine.linalg`: NumPy and LAPACK for
+quimb, CuPy and cuTensorNet for the GPU engine. Every engine therefore
 truncates with the same ``"rsum2"`` rule
 (:attr:`~mpstab.engines.TensorNetworkEngine.svd_cutoff`).
 

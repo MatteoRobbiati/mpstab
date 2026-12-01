@@ -7,7 +7,7 @@ from scipy.linalg import expm
 from utils import pauli_matrix
 
 from mpstab.engines import QuimbEngine
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
+from mpstab.engines.tensor_networks._core import kernels
 
 RNG = np.random.default_rng(7)
 

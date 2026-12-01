@@ -5,7 +5,7 @@ States and operators live on the GPU as CuPy site arrays (:class:`SiteMPS`,
 :class:`SiteMPO`). The engine supplies only the representation hooks of
 :class:`~mpstab.engines.TensorNetworkEngine`; every algorithm (windowed Pauli
 rotations, expectation values, operator conjugation, transition amplitudes) is
-the shared one, run on the GPU through a :class:`~._mps_kernels.Linalg` whose
+the shared one, run on the GPU through a :class:`~mpstab.engines.Linalg` whose
 QR and SVD are cuTensorNet's tensor decompositions
 (``cuquantum.tensornet.tensor.decompose``). Expectation values of general
 operators are contracted as one network by cuTensorNet's ``contract``, with
@@ -28,8 +28,8 @@ from typing import Any, Callable
 
 import numpy as np
 
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
-from mpstab.engines.tensor_networks._sites import (
+from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines.tensor_networks._core.sites import (
     SiteMPO,
     SiteMPS,
     pauli_mpo_sites,
@@ -106,7 +106,7 @@ class CuTensorNetLinalg(kernels.Linalg):
     """
     The kernels' factorizations on the GPU: CuPy arrays, QR and SVD by
     cuTensorNet's tensor decompositions. The truncated splits are the
-    :class:`~._mps_kernels.Linalg` defaults, so truncation follows the shared
+    :class:`~mpstab.engines.Linalg` defaults, so truncation follows the shared
     ``"rsum2"`` rule.
     """
 

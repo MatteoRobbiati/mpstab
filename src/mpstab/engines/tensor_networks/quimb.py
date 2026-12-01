@@ -17,7 +17,7 @@ from quimb.tensor import (
     bonds,
 )
 
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
+from mpstab.engines.tensor_networks._core import kernels
 from mpstab.engines.tensor_networks.abstract import TensorNetworkEngine
 from mpstab.pauli import PAULI_MATRICES
 
@@ -91,7 +91,7 @@ def _pauli_product_mpo(pauli_string: str):
 class _CanonicalMPS:
     """
     A quimb ``MatrixProductState`` seen as a list of ``(left, phys, right)``
-    arrays in mixed canonical form, for :mod:`._mps_kernels`.
+    arrays in mixed canonical form, for :mod:`._core.kernels`.
 
     The orthogonality center is cached on the MPS itself together with the
     exact array object held by each site, and trusted only while the MPS holds

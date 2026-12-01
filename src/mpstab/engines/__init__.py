@@ -23,8 +23,8 @@ DMRG and no operator-side conjugation, so no head/tail split in
 from mpstab.engines.stabilizers.abstract import StabilizersEngine
 from mpstab.engines.stabilizers.native import NativeStabilizersEngine
 from mpstab.engines.stabilizers.stim import StimEngine
-from mpstab.engines.tensor_networks._mps_kernels import Linalg
-from mpstab.engines.tensor_networks._sites import SiteMPO, SiteMPS
+from mpstab.engines.tensor_networks._core.kernels import Linalg
+from mpstab.engines.tensor_networks._core.sites import SiteMPO, SiteMPS
 from mpstab.engines.tensor_networks.abstract import TensorNetworkEngine
 from mpstab.engines.tensor_networks.cutensornet import CuTensorNetEngine
 from mpstab.engines.tensor_networks.native import NativeTensorNetworkEngine

@@ -9,7 +9,7 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
+from mpstab.engines.tensor_networks._core import kernels
 
 #: What each method takes and returns is engine-specific: an engine may
 #: represent states and operators however it likes, as long as the objects it
@@ -38,7 +38,7 @@ class TensorNetworkEngine(ABC):
 
     **Algorithms** (shared, concrete). Expectation values, rotations, norms,
     transition amplitudes and operator conjugation are implemented once here,
-    by the windowed kernels of :mod:`._mps_kernels`, on top of that site view.
+    by the windowed kernels of :mod:`._core.kernels`, on top of that site view.
     An engine that provides the representation hooks gets all of them, with
     the same truncation rule (:attr:`svd_cutoff`); it may still override any of
     them, e.g. to keep a differentiable code path, as
@@ -54,7 +54,7 @@ class TensorNetworkEngine(ABC):
 
     #: Singular-value cutoff (``"rsum2"`` mode, relative) when compressing after
     #: a rotation or a conjugation. ``None`` keeps quimb's default
-    #: (:data:`~._mps_kernels.DEFAULT_SVD_CUTOFF`), and ``0.0`` truncates only
+    #: (:data:`~._core.kernels.DEFAULT_SVD_CUTOFF`), and ``0.0`` truncates only
     #: through ``max_bond_dimension``.
     svd_cutoff: float | None = None
 
@@ -360,7 +360,7 @@ class TensorNetworkEngine(ABC):
         divided by its own norm.
 
         The identity environments from both ends are built once for all the
-        strings (:func:`~._mps_kernels.pauli_transitions`), so each string
+        strings (:func:`~._core.kernels.pauli_transitions`), so each string
         only contracts its own support.
         """
         if not self.has_site_view:
@@ -393,7 +393,7 @@ class TensorNetworkEngine(ABC):
 
         Only the sites between the first and last non-identity letter of the
         generator are touched, and that window alone is recompressed
-        (:func:`~._mps_kernels.pauli_rotation`), with the ``"rsum2"`` cutoff
+        (:func:`~._core.kernels.pauli_rotation`), with the ``"rsum2"`` cutoff
         :attr:`svd_cutoff` and the cap ``max_bond_dimension``.
         """
         view = self.state_sites(state_circuit)
@@ -454,7 +454,7 @@ class TensorNetworkEngine(ABC):
 
         The operator is unpacked once into canonical site arrays
         (:meth:`operator_sites`), and each conjugation touches only its
-        generator's window (:func:`~._mps_kernels.operator_conjugation`), so a
+        generator's window (:func:`~._core.kernels.operator_conjugation`), so a
         whole tail costs about as much as evolving a state through it.
 
         An engine without operator site arrays but with its own
