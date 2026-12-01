@@ -27,7 +27,7 @@ from qibo import Circuit
 _HALF_PI = 0.5 * np.pi
 
 #: Clifford rotations by number of quarter turns, as gate names of
-#: :data:`~mpstab.qpu.synthesis.utils.CLIFFORD_TABLEAUS` in application order,
+#: :data:`~mpstab.qpu.synthesis.utils.CLIFFORD_GATES` in application order,
 #: up to a global phase.
 _QUARTER_TURNS = {
     "RX": {0: [], 1: ["SqrtX"], 2: ["X"], 3: ["SqrtXd"]},
@@ -52,7 +52,7 @@ _INVERSE = {"S": "Sd", "Sd": "S", "SqrtX": "SqrtXd", "SqrtXd": "SqrtX"}
 def clifford_gate_names(gate) -> list:
     """
     A qibo Clifford gate as ``[(name, qubits), ...]`` in the names of
-    :data:`~mpstab.qpu.synthesis.utils.CLIFFORD_TABLEAUS`, up to a global phase.
+    :data:`~mpstab.qpu.synthesis.utils.CLIFFORD_GATES`, up to a global phase.
 
     Raises:
         ValueError: on a gate that is not one of these Cliffords.

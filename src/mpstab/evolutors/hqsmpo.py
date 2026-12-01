@@ -87,7 +87,6 @@ from mpstab.qpu.synthesis import (
     head_to_qibo_circuit,
     resolve_synthesis,
 )
-from mpstab.qpu.synthesis.utils import CLIFFORD_TABLEAUS
 
 #: Values of :attr:`HQSMPO.head`.
 HEADS = ("synthesis", "original")
@@ -543,12 +542,9 @@ class HQSMPO(HSMPO):
             self.nqubits,
             self.absorb if absorb is None else absorb,
         )
-        residual_tableau = stim.Tableau(self.nqubits)
-        for name, qubits in residual_gates:
-            residual_tableau.append(CLIFFORD_TABLEAUS[name], qubits)
         return ResynthesizedHead(
             circuit=circuit,
-            residual_tableau=residual_tableau,
+            residual_circuit=head_to_qibo_circuit(residual_gates, self.nqubits),
             residual_gates=tuple(residual_gates),
             n_gates=len(circuit.queue),
             n_two_qubit_gates=sum(len(gate.qubits) == 2 for gate in circuit.queue),
