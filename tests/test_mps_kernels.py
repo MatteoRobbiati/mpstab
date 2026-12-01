@@ -8,7 +8,7 @@ from utils import pauli_matrix
 
 from mpstab.engines import QuimbEngine
 from mpstab.engines.tensor_networks._core import kernels
-from mpstab.engines.tensor_networks._core.linalg import base, cpu
+from mpstab.engines.tensor_networks._core.linalg import base, cpu, gpu
 
 RNG = np.random.default_rng(7)
 
@@ -232,3 +232,82 @@ def test_mismatched_lengths_raise():
         kernels.operator_expectation(state, operator)
     with pytest.raises(ValueError, match="sites"):
         kernels.pauli_transitions(state, state[:2], ["ZZZ"])
+
+
+# -- CupyLinalg -------------------------------------------------------------------
+
+
+class _NumpyAsCupy:
+    """cupy's array API, on numpy: CupyLinalg's logic without a GPU."""
+
+    asnumpy = staticmethod(np.asarray)
+
+    def __getattr__(self, name):
+        return getattr(np, name)
+
+
+def _cuda_available() -> bool:
+    if gpu.cupy is None:
+        return False
+    try:
+        return gpu.cupy.cuda.runtime.getDeviceCount() > 0
+    except Exception:  # cupy installed, but no usable CUDA driver or device
+        return False
+
+
+@pytest.fixture(
+    params=[
+        "numpy-stand-in",
+        pytest.param(
+            "gpu",
+            marks=pytest.mark.skipif(
+                not _cuda_available(), reason="needs cupy and a GPU"
+            ),
+        ),
+    ]
+)
+def cupy_linalg(request):
+    """CupyLinalg on the NumPy stand-in, or on the installed cupy."""
+    if request.param == "numpy-stand-in":
+        return gpu.CupyLinalg(_NumpyAsCupy())
+    return gpu.CupyLinalg()
+
+
+def test_cupy_linalg_factorizations(cupy_linalg):
+    m = _complex(12, 5)
+    q, r = cupy_linalg.qr(cupy_linalg.asarray(m))
+    q, r = cupy_linalg.to_numpy(q), cupy_linalg.to_numpy(r)
+    assert isinstance(q, np.ndarray) and q.shape == (12, 5)
+    np.testing.assert_allclose(q.conj().T @ q, np.eye(5), atol=1e-12)
+    np.testing.assert_allclose(q @ r, m, atol=1e-12)
+    u, s, vh = (
+        cupy_linalg.to_numpy(x) for x in cupy_linalg.svd(cupy_linalg.asarray(m))
+    )
+    assert np.all(np.diff(s) <= 0)
+    np.testing.assert_allclose((u * s) @ vh, m, atol=1e-12)
+
+
+@pytest.mark.parametrize("max_bond", [None, 3])
+def test_cupy_linalg_matches_numpy(cupy_linalg, max_bond):
+    state = [RNG.normal(size=(1, 2, 1)) + 0j for _ in range(6)]
+    host, device = list(state), [cupy_linalg.asarray(site) for site in state]
+    centers = [0, 0]
+    for generator, angle in [("XYZIII", 0.4), ("IZZXYI", -0.9), ("ZIIIIX", 1.3)]:
+        centers[0] = kernels.pauli_rotation(
+            host, centers[0], generator, angle, max_bond, 1e-10
+        )
+        centers[1] = kernels.pauli_rotation(
+            device, centers[1], generator, angle, max_bond, 1e-10, cupy_linalg
+        )
+    assert [a.shape for a in host] == [a.shape for a in device]
+    for pauli in ("ZIIIII", "XXIYZI", "IIIZZZ"):
+        expected = kernels.pauli_expectation(host, centers[0], pauli)
+        value = kernels.pauli_expectation(device, centers[1], pauli, cupy_linalg)
+        assert value == pytest.approx(expected, abs=1e-10)
+
+
+def test_cupy_linalg_needs_cupy():
+    if gpu.cupy is not None:
+        pytest.skip("cupy is installed")
+    with pytest.raises(ImportError, match="cupy"):
+        gpu.CupyLinalg()

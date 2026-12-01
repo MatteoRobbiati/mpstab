@@ -6,6 +6,16 @@ module: the abstract :class:`~.base.Linalg`, NumPy and LAPACK on the CPU
 
 from mpstab.engines.tensor_networks._core.linalg.base import DEFAULT_SVD_CUTOFF, Linalg
 from mpstab.engines.tensor_networks._core.linalg.cpu import NUMPY, NumpyLinalg
-from mpstab.engines.tensor_networks._core.linalg.gpu import CuTensorNetLinalg
+from mpstab.engines.tensor_networks._core.linalg.gpu import (
+    CupyLinalg,
+    CuTensorNetLinalg,
+)
 
-__all__ = ["CuTensorNetLinalg", "DEFAULT_SVD_CUTOFF", "Linalg", "NUMPY", "NumpyLinalg"]
+__all__ = [
+    "CupyLinalg",
+    "CuTensorNetLinalg",
+    "DEFAULT_SVD_CUTOFF",
+    "Linalg",
+    "NUMPY",
+    "NumpyLinalg",
+]

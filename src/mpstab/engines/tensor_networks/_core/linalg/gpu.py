@@ -1,4 +1,10 @@
-"""GPU backends: CuPy arrays, with cuTensorNet's factorizations."""
+"""
+GPU backends: CuPy arrays, with CuPy's or cuTensorNet's factorizations.
+
+cupy is an optional dependency, imported here only if installed; a backend
+needs it (or another array module with its API, passed explicitly) only when
+it is built.
+"""
 
 from __future__ import annotations
 
@@ -8,18 +14,63 @@ import numpy as np
 
 from mpstab.engines.tensor_networks._core.linalg.base import Linalg
 
+try:
+    import cupy
+except ImportError:
+    cupy = None
 
-class CuTensorNetLinalg(Linalg):
+
+class CupyLinalg(Linalg):
+    """
+    CuPy arrays, with the thin QR and SVD of ``cupy.linalg`` (cuSOLVER). The
+    truncated splits are the :class:`~mpstab.engines.Linalg` defaults, so
+    truncation follows the shared ``"rsum2"`` rule.
+    """
+
+    def __init__(self, cupy_module: Any = None):
+        """
+        Args:
+            cupy_module: the cupy module to run on, or ``None`` for the
+                installed one. Any module with cupy's API works.
+
+        Raises:
+            ImportError: if ``cupy_module`` is ``None`` and cupy is not
+                installed.
+        """
+        if cupy_module is None:
+            if cupy is None:
+                raise ImportError(
+                    'CupyLinalg needs cupy: pip install "mpstab[cutensornet]"'
+                )
+            cupy_module = cupy
+        self.xp = cupy_module
+
+    def to_numpy(self, array) -> np.ndarray:
+        return self.xp.asnumpy(array)
+
+    def qr(self, matrix):
+        return self.xp.linalg.qr(matrix, mode="reduced")
+
+    def svd(self, matrix):
+        return self.xp.linalg.svd(matrix, full_matrices=False)
+
+
+class CuTensorNetLinalg(CupyLinalg):
     """
     The kernels' factorizations on the GPU: CuPy arrays, QR and SVD by
-    cuTensorNet's tensor decompositions. The truncated splits are the
-    :class:`~mpstab.engines.Linalg` defaults, so truncation follows the shared
-    ``"rsum2"`` rule.
+    cuTensorNet's tensor decompositions.
     """
 
     def __init__(self, cuquantum: Any, reuse_handle: bool = True):
+        """
+        Args:
+            cuquantum: the cupy and cuTensorNet entry points, a
+                :class:`~mpstab.engines.tensor_networks.cutensornet.CuQuantumAPI`.
+            reuse_handle: create one cuTensorNet handle per device, on first
+                use, and pass it to every call.
+        """
+        super().__init__(cuquantum.cupy)
         self._cq = cuquantum
-        self.xp = cuquantum.cupy
         self.reuse_handle = reuse_handle and cuquantum.create_handle is not None
         #: One cuTensorNet handle per device, created on first use there.
         self._handles: dict = {}
@@ -52,12 +103,6 @@ class CuTensorNetLinalg(Linalg):
             self.close()
         except Exception:  # interpreter shutdown: CUDA may already be gone
             pass
-
-    def asarray(self, array):
-        return self.xp.asarray(array)
-
-    def to_numpy(self, array) -> np.ndarray:
-        return self.xp.asnumpy(array)
 
     def qr(self, matrix):
         q, r = self._cq.decompose(
