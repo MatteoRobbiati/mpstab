@@ -46,12 +46,15 @@ class CupyLinalg(Linalg):
         self.xp = cupy_module
 
     def to_numpy(self, array) -> np.ndarray:
+        """Copy a device array to the host as a numpy array."""
         return self.xp.asnumpy(array)
 
     def qr(self, matrix):
+        """Thin QR ``(matrix_q, matrix_r)`` by ``cupy.linalg.qr``."""
         return self.xp.linalg.qr(matrix, mode="reduced")
 
     def svd(self, matrix):
+        """Thin SVD ``(matrix_u, singular_values, matrix_vh)`` by ``cupy.linalg``."""
         return self.xp.linalg.svd(matrix, full_matrices=False)
 
 
@@ -70,7 +73,7 @@ class CuTensorNetLinalg(CupyLinalg):
                 use, and pass it to every call.
         """
         super().__init__(cuquantum.cupy)
-        self._cq = cuquantum
+        self._cuquantum = cuquantum
         self.reuse_handle = reuse_handle and cuquantum.create_handle is not None
         #: One cuTensorNet handle per device, created on first use there.
         self._handles: dict = {}
@@ -80,38 +83,56 @@ class CuTensorNetLinalg(CupyLinalg):
         """
         The options of every cuTensorNet call: the current device's handle,
         so switching devices with ``cupy.cuda.Device(i).use()`` is followed.
+        ``None`` when handles are not reused, so cuTensorNet makes its own.
         """
         if not self.reuse_handle:
             return None
         device = self.xp.cuda.runtime.getDevice()
         handle = self._handles.get(device)
         if handle is None:
-            handle = self._handles[device] = self._cq.create_handle()
+            handle = self._handles[device] = self._cuquantum.create_handle()
         return {"handle": handle}
 
     def close(self):
         """Destroy the handles this backend created."""
         handles, self._handles = self._handles, {}
-        if self._cq.destroy_handle is None:
+        if self._cuquantum.destroy_handle is None:
             return
         for device, handle in handles.items():
             with self.xp.cuda.Device(device):
-                self._cq.destroy_handle(handle)
+                self._cuquantum.destroy_handle(handle)
 
     def __del__(self):
+        """Release the cuTensorNet handles when the backend is collected."""
         try:
             self.close()
         except Exception:  # interpreter shutdown: CUDA may already be gone
             pass
 
     def qr(self, matrix):
-        q, r = self._cq.decompose(
-            "ij->ik,kj", matrix, method=self._cq.QRMethod(), options=self.options
+        """Thin QR ``(matrix_q, matrix_r)`` by cuTensorNet's tensor decomposition.
+
+        The subscripts ``"ij->ik,kj"`` split the matrix over a new shared index
+        ``k``, which is exactly the thin QR of a matrix.
+        """
+        matrix_q, matrix_r = self._cuquantum.decompose(
+            "ij->ik,kj",
+            matrix,
+            method=self._cuquantum.QRMethod(),
+            options=self.options,
         )
-        return q, r
+        return matrix_q, matrix_r
 
     def svd(self, matrix):
-        u, s, vh = self._cq.decompose(
-            "ij->ik,kj", matrix, method=self._cq.SVDMethod(), options=self.options
+        """Thin SVD ``(matrix_u, singular_values, matrix_vh)`` by cuTensorNet.
+
+        Same subscripts as :meth:`qr`; with the SVD method the singular values
+        come back separately, so ``matrix = matrix_u @ diag(s) @ matrix_vh``.
+        """
+        matrix_u, singular_values, matrix_vh = self._cuquantum.decompose(
+            "ij->ik,kj",
+            matrix,
+            method=self._cuquantum.SVDMethod(),
+            options=self.options,
         )
-        return u, s, vh
+        return matrix_u, singular_values, matrix_vh

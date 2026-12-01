@@ -1,9 +1,11 @@
 """Backend-agnostic MPS kernels for the operations HSMPO spends its time in.
 
-Every routine works on a list ``A`` of site tensors shaped ``(left, phys, right)``
-kept in *mixed canonical form* around an orthogonality center ``c``: sites left
-of ``c`` are left-isometries, sites right of it right-isometries. That gauge is
-what makes both kernels local:
+Every routine works on a list ``mps_sites`` of site tensors, each shaped
+``(left_bond, physical, right_bond)``, kept in *mixed canonical form* around an
+orthogonality center ``center``: sites left of the center are left-isometries
+(contracting one with its conjugate over ``(left_bond, physical)`` gives the
+identity), sites right of it right-isometries. That gauge is what makes both
+kernels local:
 
 - :func:`pauli_rotation` applies ``exp(-i angle/2 P)`` touching only the sites
   between the first and last non-identity letter of ``P`` (plus the sites the
@@ -29,52 +31,105 @@ from mpstab.pauli import PAULI_MATRICES
 
 
 def bounds(pauli: str) -> tuple[int, int] | None:
-    """First and last non-identity sites, or ``None`` for the identity."""
+    """Locate the support of a Pauli string.
+
+    Args:
+        pauli: Pauli string such as ``"IXZI"``, one letter per site.
+
+    Returns:
+        The indices ``(first, last)`` of the first and last non-identity
+        letters, or ``None`` when the string is the identity everywhere.
+    """
     stripped = pauli.lstrip("I")
     if not stripped:
         return None
     return len(pauli) - len(stripped), len(pauli.rstrip("I")) - 1
 
 
-def apply_pauli(tensor, label: str, xp=np):
-    """``label`` applied to the physical index of a ``(l, p, r)`` tensor."""
+def apply_pauli(tensor, label: str, array_module=np):
+    """Apply a one-qubit Pauli to the physical index of a site tensor.
+
+    The Paulis are applied without a matrix product: ``X`` swaps the two
+    physical slices, ``Z`` flips the sign of the ``|1>`` slice and ``Y`` does
+    both with the phases ``-i`` and ``+i``.
+
+    Args:
+        tensor: site tensor of shape ``(left_bond, 2, right_bond)``.
+        label: one of ``"I"``, ``"X"``, ``"Y"``, ``"Z"``.
+        array_module: array module (numpy, cupy, ...) the tensor lives on.
+
+    Returns:
+        The tensor ``P[physical_out, physical_in] tensor[:, physical_in, :]``,
+        same shape as ``tensor``. ``"I"`` returns ``tensor`` itself and ``"X"``
+        a view; ``"Y"`` and ``"Z"`` a new complex array.
+
+    Raises:
+        ValueError: if ``label`` is not a Pauli letter.
+    """
     if label == "I":
         return tensor
     if label == "X":
         return tensor[:, ::-1, :]
-    out = xp.empty(tensor.shape, dtype=np.result_type(tensor.dtype, np.complex64))
+    output = array_module.empty(
+        tensor.shape, dtype=np.result_type(tensor.dtype, np.complex64)
+    )
     if label == "Z":
-        out[:, 0, :] = tensor[:, 0, :]
-        out[:, 1, :] = -tensor[:, 1, :]
+        output[:, 0, :] = tensor[:, 0, :]
+        output[:, 1, :] = -tensor[:, 1, :]
     elif label == "Y":
-        out[:, 0, :] = -1j * tensor[:, 1, :]
-        out[:, 1, :] = 1j * tensor[:, 0, :]
+        output[:, 0, :] = -1j * tensor[:, 1, :]
+        output[:, 1, :] = 1j * tensor[:, 0, :]
     else:
         raise ValueError(f"Invalid Pauli label {label!r}.")
-    return out
+    return output
 
 
-def move_center(A, center: int, target: int, linalg: Linalg = NUMPY) -> int:
-    """Shift the orthogonality center to ``target`` with QR steps; returns it."""
-    xp = linalg.xp
+def move_center(mps_sites, center: int, target: int, linalg: Linalg = NUMPY) -> int:
+    """Move the orthogonality center to ``target`` with QR steps, in place.
+
+    Moving right, the center site is reshaped to a ``(left_bond * physical,
+    right_bond)`` matrix and factorized as ``Q R``: ``Q`` becomes the new
+    left-isometry and ``R`` is absorbed into the next site. Moving left is the
+    mirror image, done with the QR of the transposed matrix so that the site
+    left behind is a right-isometry. The represented state does not change.
+
+    Args:
+        mps_sites: site tensors ``(left_bond, physical, right_bond)``, in mixed
+            canonical form around ``center``; overwritten site by site.
+        center: current orthogonality center.
+        target: site the center has to reach.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        The new orthogonality center, ``target``.
+    """
+    array_module = linalg.xp
     while center < target:
-        left, phys, right = A[center].shape
-        q, r = linalg.qr(A[center].reshape(left * phys, right))
-        A[center] = q.reshape(left, phys, -1)
-        A[center + 1] = xp.tensordot(r, A[center + 1], axes=(1, 0))
+        left_bond, physical_dim, right_bond = mps_sites[center].shape
+        matrix_q, matrix_r = linalg.qr(
+            mps_sites[center].reshape(left_bond * physical_dim, right_bond)
+        )
+        mps_sites[center] = matrix_q.reshape(left_bond, physical_dim, -1)
+        mps_sites[center + 1] = array_module.tensordot(
+            matrix_r, mps_sites[center + 1], axes=(1, 0)
+        )
         center += 1
     while center > target:
-        left, phys, right = A[center].shape
+        left_bond, physical_dim, right_bond = mps_sites[center].shape
         # M = R^T Q^T from the QR of M^T, so Q^T has orthonormal rows.
-        q, r = linalg.qr(A[center].reshape(left, phys * right).T)
-        A[center] = q.T.reshape(-1, phys, right)
-        A[center - 1] = xp.tensordot(A[center - 1], r.T, axes=(2, 0))
+        matrix_q, matrix_r = linalg.qr(
+            mps_sites[center].reshape(left_bond, physical_dim * right_bond).T
+        )
+        mps_sites[center] = matrix_q.T.reshape(-1, physical_dim, right_bond)
+        mps_sites[center - 1] = array_module.tensordot(
+            mps_sites[center - 1], matrix_r.T, axes=(2, 0)
+        )
         center -= 1
     return center
 
 
 def pauli_rotation(
-    A,
+    mps_sites,
     center: int,
     generator: str,
     angle: float,
@@ -82,23 +137,34 @@ def pauli_rotation(
     cutoff: float,
     linalg: Linalg = NUMPY,
 ) -> int:
-    """
-    Apply ``exp(-i angle/2 generator)`` to the MPS in place.
+    """Apply ``exp(-i angle/2 generator)`` to the MPS in place.
 
     The rotation is ``cos(angle/2) I - i sin(angle/2) P``, a bond-2 MPO that is
-    the identity outside the generator's support ``[a, b]``. On ``[a, b]`` it is
-    applied directly as a block-diagonal stack of the two branches, after which
-    the window alone is re-canonicalized with QR and truncated. A one-site
-    generator is a 2x2 unitary and needs no truncation at all.
+    the identity outside the generator's support ``[window_start, window_end]``.
+    On that window it is applied directly as a block-diagonal stack of the two
+    branches (``I`` and ``P``), after which the window alone is
+    re-canonicalized with QR and truncated. A one-site generator is a 2x2
+    unitary and needs no truncation at all.
+
+    Args:
+        mps_sites: site tensors ``(left_bond, 2, right_bond)`` in mixed
+            canonical form around ``center``; overwritten in place.
+        center: current orthogonality center.
+        generator: Pauli string ``P``, one letter per site.
+        angle: rotation angle.
+        max_bond: largest bond dimension kept, or ``None`` for no cap.
+        cutoff: ``"rsum2"`` truncation cutoff (see
+            :func:`~mpstab.engines.tensor_networks._core.linalg.base.n_kept`).
+        linalg: array module and factorizations to run on.
 
     Returns:
         The new orthogonality center.
     """
     return _windowed_rotation(
-        A,
+        mps_sites,
         center,
         bounds(generator),
-        lambda j, tensor: apply_pauli(tensor, generator[j], linalg.xp),
+        lambda site, tensor: apply_pauli(tensor, generator[site], linalg.xp),
         angle,
         max_bond,
         cutoff,
@@ -108,12 +174,16 @@ def pauli_rotation(
 
 #: ``P (x) I`` and ``I (x) P^T`` on the vectorized index ``2 * out + in`` of an
 #: operator site: left and right multiplication by ``P``.
-_LEFT_PAULI = {label: np.kron(m, np.eye(2)) for label, m in PAULI_MATRICES.items()}
-_RIGHT_PAULI = {label: np.kron(np.eye(2), m.T) for label, m in PAULI_MATRICES.items()}
+_LEFT_PAULI = {
+    label: np.kron(matrix, np.eye(2)) for label, matrix in PAULI_MATRICES.items()
+}
+_RIGHT_PAULI = {
+    label: np.kron(np.eye(2), matrix.T) for label, matrix in PAULI_MATRICES.items()
+}
 
 
 def operator_conjugation(
-    A,
+    mps_sites,
     center: int,
     generator: str,
     angle: float,
@@ -121,16 +191,25 @@ def operator_conjugation(
     cutoff: float,
     linalg: Linalg = NUMPY,
 ) -> int:
-    """
-    Replace the MPO ``O`` by ``R^dag O R``, ``R = exp(-i angle/2 generator)``,
-    in place.
+    """Replace the MPO ``O`` by ``R^dag O R``, ``R = exp(-i angle/2 generator)``.
 
-    ``A`` holds the MPO as an MPS whose site tensors are ``(left, 4, right)``,
-    the physical index being ``2 * out + in``, in mixed canonical form for the
-    Frobenius inner product. Right multiplication by ``R`` is then the
-    rotation generated by ``I (x) P^T`` on that index, and left multiplication
-    by ``R^dag`` the one generated by ``P (x) I`` at angle ``-angle``: two
-    windowed bond-2 rotations, each truncated like :func:`pauli_rotation`.
+    The MPO is stored as an MPS whose site tensors are ``(left_bond, 4,
+    right_bond)``, the physical index being ``2 * out + in``, in mixed
+    canonical form for the Frobenius inner product. On that vectorized index,
+    right multiplication by ``R`` is the rotation generated by ``I (x) P^T``,
+    and left multiplication by ``R^dag`` the one generated by ``P (x) I`` at
+    angle ``-angle``. Conjugation is therefore two windowed bond-2 rotations,
+    each truncated like :func:`pauli_rotation`.
+
+    Args:
+        mps_sites: operator site tensors ``(left_bond, 4, right_bond)`` in
+            mixed canonical form around ``center``; overwritten in place.
+        center: current orthogonality center.
+        generator: Pauli string ``P``, one letter per site.
+        angle: rotation angle.
+        max_bond: largest bond dimension kept, or ``None`` for no cap.
+        cutoff: ``"rsum2"`` truncation cutoff.
+        linalg: array module and factorizations to run on.
 
     Returns:
         The new orthogonality center.
@@ -138,22 +217,25 @@ def operator_conjugation(
     window = bounds(generator)
     if window is None:  # a global phase, which conjugation cancels
         return center
-    xp = linalg.xp
+    array_module = linalg.xp
     # In the operator's own precision, so complex64 sites stay complex64.
-    dtype = np.result_type(A[window[0]].dtype, np.complex64)
+    dtype = np.result_type(mps_sites[window[0]].dtype, np.complex64)
     for table, signed_angle in ((_RIGHT_PAULI, angle), (_LEFT_PAULI, -angle)):
-        matrices = {
+        multiplication_matrices = {
             label: linalg.asarray(table[label].astype(dtype))
             for label in set(generator) - {"I"}
         }
         center = _windowed_rotation(
-            A,
+            mps_sites,
             center,
             window,
-            lambda j, tensor, matrices=matrices: (
+            # The default argument binds this pass's matrices to the lambda.
+            lambda site, tensor, matrices=multiplication_matrices: (
                 tensor
-                if generator[j] == "I"
-                else xp.einsum("pq,lqr->lpr", matrices[generator[j]], tensor)
+                if generator[site] == "I"
+                else array_module.einsum(
+                    "pq,lqr->lpr", matrices[generator[site]], tensor
+                )
             ),
             signed_angle,
             max_bond,
@@ -164,148 +246,290 @@ def operator_conjugation(
 
 
 def _windowed_rotation(
-    A, center, window, flip, angle, max_bond, cutoff, linalg: Linalg = NUMPY
+    mps_sites, center, window, flip, angle, max_bond, cutoff, linalg: Linalg = NUMPY
 ) -> int:
+    """Apply ``cos(angle/2) - i sin(angle/2) F`` in place on a window of sites.
+
+    ``F`` is a product of local involutions (``F^2 = 1``, e.g. Paulis), one per
+    site of the window. As an MPO, ``cos I - i sin F`` has bond dimension 2:
+    one branch carries ``I`` on every site, the other ``F``. The two branches
+    are written into the window as block tensors: the first site concatenates
+    ``[tensor, flipped]`` along the right bond, the last site stacks
+    ``[cos * tensor, -i sin * flipped]`` along the left bond, and every site in
+    between is block-diagonal, which doubles the inner bonds. The center is
+    first brought to the nearer window end, the window is then swept with QR
+    to the other end and truncated by SVD on the way back, so only the window
+    is ever touched.
+
+    Args:
+        mps_sites: site tensors ``(left_bond, physical, right_bond)`` in mixed
+            canonical form around ``center``; overwritten in place.
+        center: current orthogonality center.
+        window: ``(window_start, window_end)``, the first and last sites ``F``
+            acts on, or ``None`` when ``F`` is the identity.
+        flip: callable ``flip(site, tensor)`` returning ``tensor`` with the
+            involution of ``site`` applied to its physical index.
+        angle: rotation angle.
+        max_bond: largest bond dimension kept, or ``None`` for no cap.
+        cutoff: ``"rsum2"`` truncation cutoff.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        The new orthogonality center.
     """
-    Apply ``cos(angle/2) - i sin(angle/2) F`` in place, ``F`` a product of
-    local involutions on the sites of ``window`` (``(a, b)``, or ``None`` for
-    no site), ``flip(j, tensor)`` applying the one on site ``j``.
-    """
-    xp = linalg.xp
+    array_module = linalg.xp
     # Python floats: a numpy float64 scalar would promote complex64 sites.
-    cos, sin = float(np.cos(angle / 2)), float(np.sin(angle / 2))
+    cos_half_angle = float(np.cos(angle / 2))
+    sin_half_angle = float(np.sin(angle / 2))
 
     if window is None:  # a global phase
-        A[center] = A[center] * (cos - 1j * sin)
+        mps_sites[center] = mps_sites[center] * (cos_half_angle - 1j * sin_half_angle)
         return center
 
-    a, b = window
-    if a == b:
+    window_start, window_end = window
+    if window_start == window_end:
         # A physical-index unitary keeps every isometry an isometry.
-        A[a] = cos * A[a] - 1j * sin * flip(a, A[a])
+        tensor = mps_sites[window_start]
+        mps_sites[window_start] = cos_half_angle * tensor - 1j * sin_half_angle * flip(
+            window_start, tensor
+        )
         return center
 
     # Enter the window from whichever end the center is closer to.
-    from_left = abs(center - a) <= abs(center - b)
-    center = move_center(A, center, a if from_left else b, linalg)
+    from_left = abs(center - window_start) <= abs(center - window_end)
+    center = move_center(
+        mps_sites, center, window_start if from_left else window_end, linalg
+    )
 
-    for j in range(a, b + 1):
-        tensor = A[j]
-        flipped = flip(j, tensor)
-        if j == a:
-            A[j] = xp.concatenate([tensor, flipped], axis=2)
-        elif j == b:
-            A[j] = xp.concatenate([cos * tensor, (-1j * sin) * flipped], axis=0)
+    for site in range(window_start, window_end + 1):
+        tensor = mps_sites[site]
+        flipped = flip(site, tensor)
+        if site == window_start:
+            # Open the two branches: (left_bond, physical, 2 * right_bond).
+            mps_sites[site] = array_module.concatenate([tensor, flipped], axis=2)
+        elif site == window_end:
+            # Close them with their weights: (2 * left_bond, physical, right_bond).
+            mps_sites[site] = array_module.concatenate(
+                [cos_half_angle * tensor, (-1j * sin_half_angle) * flipped], axis=0
+            )
         else:
-            left, phys, right = tensor.shape
+            # Carry both branches independently: block-diagonal in the bonds.
+            left_bond, physical_dim, right_bond = tensor.shape
             dtype = np.result_type(tensor.dtype, flipped.dtype)
-            block = xp.zeros((2 * left, phys, 2 * right), dtype=dtype)
-            block[:left, :, :right] = tensor
-            block[left:, :, right:] = flipped
-            A[j] = block
+            block = array_module.zeros(
+                (2 * left_bond, physical_dim, 2 * right_bond), dtype=dtype
+            )
+            block[:left_bond, :, :right_bond] = tensor
+            block[left_bond:, :, right_bond:] = flipped
+            mps_sites[site] = block
 
     if from_left:
         # QR the window into left-isometries, then truncate sweeping back.
-        move_center(A, a, b, linalg)
-        for j in range(b, a, -1):
-            left, phys, right = A[j].shape
-            rest, iso = linalg.split_right_isometry(
-                A[j].reshape(left, phys * right), cutoff, max_bond
+        move_center(mps_sites, window_start, window_end, linalg)
+        for site in range(window_end, window_start, -1):
+            left_bond, physical_dim, right_bond = mps_sites[site].shape
+            remainder, isometry = linalg.split_right_isometry(
+                mps_sites[site].reshape(left_bond, physical_dim * right_bond),
+                cutoff,
+                max_bond,
             )
-            A[j] = iso.reshape(-1, phys, right)
-            A[j - 1] = xp.tensordot(A[j - 1], rest, axes=(2, 0))
-        return a
+            mps_sites[site] = isometry.reshape(-1, physical_dim, right_bond)
+            mps_sites[site - 1] = array_module.tensordot(
+                mps_sites[site - 1], remainder, axes=(2, 0)
+            )
+        return window_start
 
-    move_center(A, b, a, linalg)
-    for j in range(a, b):
-        left, phys, right = A[j].shape
-        iso, rest = linalg.split_left_isometry(
-            A[j].reshape(left * phys, right), cutoff, max_bond
+    # Mirror image: QR into right-isometries, then truncate sweeping right.
+    move_center(mps_sites, window_end, window_start, linalg)
+    for site in range(window_start, window_end):
+        left_bond, physical_dim, right_bond = mps_sites[site].shape
+        isometry, remainder = linalg.split_left_isometry(
+            mps_sites[site].reshape(left_bond * physical_dim, right_bond),
+            cutoff,
+            max_bond,
         )
-        A[j] = iso.reshape(left, phys, -1)
-        A[j + 1] = xp.tensordot(rest, A[j + 1], axes=(1, 0))
-    return b
+        mps_sites[site] = isometry.reshape(left_bond, physical_dim, -1)
+        mps_sites[site + 1] = array_module.tensordot(
+            remainder, mps_sites[site + 1], axes=(1, 0)
+        )
+    return window_end
 
 
-def pauli_expectation(A, center: int, pauli: str, linalg: Linalg = NUMPY) -> complex:
+def pauli_expectation(
+    mps_sites, center: int, pauli: str, linalg: Linalg = NUMPY
+) -> complex:
+    """Compute the unnormalized expectation value ``<psi|P|psi>``.
+
+    In mixed canonical form, every isometry contracts with its conjugate to
+    the identity, so only the sites from the support's ends to the
+    orthogonality center have to be contracted. The environment is swept left
+    to right over that range, carrying a ``(bra_bond, ket_bond)`` matrix.
+
+    Args:
+        mps_sites: site tensors ``(left_bond, 2, right_bond)`` in mixed
+            canonical form around ``center``.
+        center: orthogonality center.
+        pauli: Pauli string ``P``, one letter per site.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        ``<psi|P|psi>``, not divided by ``<psi|psi>``.
     """
-    Unnormalized ``<psi|P|psi>``, contracting only from the support's ends to
-    the orthogonality center: the isometries outside contract to identities.
-    """
-    xp = linalg.xp
+    array_module = linalg.xp
     window = bounds(pauli)
     if window is None:
-        return complex(xp.vdot(A[center], A[center]))
+        return complex(array_module.vdot(mps_sites[center], mps_sites[center]))
 
-    lo, hi = min(window[0], center), max(window[1], center)
-    env = None
-    for j in range(lo, hi + 1):
-        ket = apply_pauli(A[j], pauli[j], xp)
-        if env is not None:
-            ket = xp.tensordot(env, ket, axes=(1, 0))
-        env = xp.tensordot(A[j].conj(), ket, axes=([0, 1], [0, 1]))
-    return complex(xp.trace(env))
+    contraction_start = min(window[0], center)
+    contraction_end = max(window[1], center)
+    environment = None
+    for site in range(contraction_start, contraction_end + 1):
+        ket_site = apply_pauli(mps_sites[site], pauli[site], array_module)
+        if environment is not None:
+            ket_site = array_module.tensordot(environment, ket_site, axes=(1, 0))
+        environment = array_module.tensordot(
+            mps_sites[site].conj(), ket_site, axes=([0, 1], [0, 1])
+        )
+    return complex(array_module.trace(environment))
 
 
-def squared_norm(A, center: int, linalg: Linalg = NUMPY) -> float:
-    """``<psi|psi>``, which in mixed canonical form lives on the center alone."""
-    return float(linalg.xp.vdot(A[center], A[center]).real)
+def squared_norm(mps_sites, center: int, linalg: Linalg = NUMPY) -> float:
+    """Compute ``<psi|psi>``, which in mixed canonical form is the center's norm.
+
+    Args:
+        mps_sites: site tensors in mixed canonical form around ``center``.
+        center: orthogonality center.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        The squared norm of the state.
+    """
+    return float(linalg.xp.vdot(mps_sites[center], mps_sites[center]).real)
 
 
 def pauli_transitions(bra, ket, paulis, linalg: Linalg = NUMPY) -> np.ndarray:
-    """
-    Unnormalized ``<bra|P|ket>`` for many Pauli strings between two MPS.
+    """Compute the unnormalized ``<bra|P|ket>`` for many Pauli strings.
 
     The two states have different gauges, so nothing outside a string's
     support contracts away. Instead, the identity environments from both ends
     are built once for all the strings, each by a sweep that is correct in any
     gauge and only as far as the strings need, and each string then contracts
     only its own support between them.
+
+    Args:
+        bra: site tensors ``(left_bond, 2, right_bond)`` of the bra state.
+        ket: site tensors of the ket state, as many as the bra's.
+        paulis: Pauli strings, one letter per site.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        Complex numpy array with ``<bra|P|ket>`` for each string of ``paulis``.
+
+    Raises:
+        ValueError: if the two states have different numbers of sites.
     """
-    xp = linalg.xp
+    array_module = linalg.xp
     if len(bra) != len(ket):
         raise ValueError(f"The bra has {len(bra)} sites, the ket {len(ket)}.")
-    n = len(ket)
+    n_sites = len(ket)
     windows = [bounds(pauli) or (0, 0) for pauli in paulis]
-    one = xp.ones((1, 1), dtype=ket[0].dtype)
-    left = [one]  # left[j]: sites before j, as (bra, ket) bonds
-    for j in range(max((a for a, _ in windows), default=0)):
-        left.append(_transfer_right(left[-1], bra[j], ket[j], xp))
-    right = {n: one}  # right[j]: sites from j on
-    for j in range(n - 1, min((b for _, b in windows), default=n - 1), -1):
-        ket_j = xp.tensordot(ket[j], right[j + 1], axes=(2, 1))  # (ket_l, phys, bra_r)
-        right[j] = xp.tensordot(bra[j].conj(), ket_j, axes=([1, 2], [1, 2]))
+    trivial_environment = array_module.ones((1, 1), dtype=ket[0].dtype)
+    # left_environments[site]: sites before ``site``, as (bra_bond, ket_bond).
+    left_environments = [trivial_environment]
+    for site in range(max((start for start, _ in windows), default=0)):
+        left_environments.append(
+            _transfer_right(left_environments[-1], bra[site], ket[site], array_module)
+        )
+    # right_environments[site]: sites from ``site`` on, as (bra_bond, ket_bond).
+    right_environments = {n_sites: trivial_environment}
+    smallest_window_end = min((end for _, end in windows), default=n_sites - 1)
+    for site in range(n_sites - 1, smallest_window_end, -1):
+        # (ket_left_bond, physical, bra_right_bond)
+        ket_with_right = array_module.tensordot(
+            ket[site], right_environments[site + 1], axes=(2, 1)
+        )
+        right_environments[site] = array_module.tensordot(
+            bra[site].conj(), ket_with_right, axes=([1, 2], [1, 2])
+        )
 
     values = np.empty(len(paulis), dtype=complex)
-    for k, (pauli, (a, b)) in enumerate(zip(paulis, windows)):
-        env = left[a]
-        for j in range(a, b + 1):
-            env = _transfer_right(env, bra[j], apply_pauli(ket[j], pauli[j], xp), xp)
-        values[k] = complex(xp.sum(env * right[b + 1]))
+    for string_index, (pauli, (window_start, window_end)) in enumerate(
+        zip(paulis, windows)
+    ):
+        environment = left_environments[window_start]
+        for site in range(window_start, window_end + 1):
+            environment = _transfer_right(
+                environment,
+                bra[site],
+                apply_pauli(ket[site], pauli[site], array_module),
+                array_module,
+            )
+        values[string_index] = complex(
+            array_module.sum(environment * right_environments[window_end + 1])
+        )
     return values
 
 
-def _transfer_right(env, bra, ket, xp=np):
-    """Extend a ``(bra, ket)`` left environment over one more site."""
-    ket = xp.tensordot(env, ket, axes=(1, 0))  # (bra_l, phys, ket_r)
-    return xp.tensordot(bra.conj(), ket, axes=([0, 1], [0, 1]))
+def _transfer_right(environment, bra_site, ket_site, array_module=np):
+    """Extend a left environment of ``<bra|ket>`` over one more site.
+
+    Args:
+        environment: left environment of shape ``(bra_bond, ket_bond)``.
+        bra_site: bra site tensor ``(left_bond, physical, right_bond)``; it is
+            conjugated here.
+        ket_site: ket site tensor ``(left_bond, physical, right_bond)``.
+        array_module: array module the tensors live on.
+
+    Returns:
+        The environment including this site, ``(bra_right_bond,
+        ket_right_bond)``.
+    """
+    # (bra_left_bond, physical, ket_right_bond)
+    ket_site = array_module.tensordot(environment, ket_site, axes=(1, 0))
+    return array_module.tensordot(bra_site.conj(), ket_site, axes=([0, 1], [0, 1]))
 
 
-def operator_expectation(A, W, linalg: Linalg = NUMPY) -> complex:
+def operator_expectation(mps_sites, operator_sites, linalg: Linalg = NUMPY) -> complex:
+    """Compute the unnormalized ``<psi|O|psi>`` for an MPO ``O``.
+
+    A full left-to-right sweep carries a three-leg environment ``(bra_bond,
+    operator_bond, ket_bond)``. At each site the ket tensor, the operator
+    tensor and the conjugated bra tensor are absorbed into it one at a time,
+    which keeps every intermediate small.
+
+    Args:
+        mps_sites: state site tensors ``(left_bond, 2, right_bond)``.
+        operator_sites: MPO site tensors ``(left_bond, 4, right_bond)``, the
+            middle index being ``2 * out + in``.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        ``<psi|O|psi>``, not divided by ``<psi|psi>``.
+
+    Raises:
+        ValueError: if the operator and the state have different numbers of
+            sites.
     """
-    Unnormalized ``<psi|O|psi>`` for an MPO given as ``(left, 4, right)`` site
-    tensors, the middle index ``2 * out + in``, by a full left-to-right sweep.
-    """
-    xp = linalg.xp
-    if len(A) != len(W):
+    array_module = linalg.xp
+    if len(mps_sites) != len(operator_sites):
         raise ValueError(
-            f"The operator acts on {len(W)} sites, the state has {len(A)}."
+            f"The operator acts on {len(operator_sites)} sites, "
+            f"the state has {len(mps_sites)}."
         )
-    env = xp.ones((1, 1, 1), dtype=A[0].dtype)  # (bra, operator, ket) bonds
-    for a_j, w_j in zip(A, W):
-        w_j = w_j.reshape(w_j.shape[0], 2, 2, w_j.shape[-1])  # (o, out, in, q)
-        t = xp.tensordot(env, a_j, axes=(2, 0))  # (a, o, in, d)
-        t = xp.tensordot(t, w_j, axes=([1, 2], [0, 2]))  # (a, d, out, q)
-        t = xp.tensordot(a_j.conj(), t, axes=([0, 1], [0, 2]))  # (b, d, q)
-        env = t.transpose(0, 2, 1)
-    return complex(env[0, 0, 0])
+    # (bra_bond, operator_bond, ket_bond)
+    environment = array_module.ones((1, 1, 1), dtype=mps_sites[0].dtype)
+    for state_site, operator_site in zip(mps_sites, operator_sites):
+        # (operator_left, out, in, operator_right)
+        operator_site = operator_site.reshape(
+            operator_site.shape[0], 2, 2, operator_site.shape[-1]
+        )
+        # (bra_left, operator_left, in, ket_right)
+        partial = array_module.tensordot(environment, state_site, axes=(2, 0))
+        # (bra_left, ket_right, out, operator_right)
+        partial = array_module.tensordot(partial, operator_site, axes=([1, 2], [0, 2]))
+        # (bra_right, ket_right, operator_right)
+        partial = array_module.tensordot(
+            state_site.conj(), partial, axes=([0, 1], [0, 2])
+        )
+        environment = partial.transpose(0, 2, 1)
+    return complex(environment[0, 0, 0])
