@@ -159,6 +159,6 @@ def test_resynthesize_head_gate_counts_across_partial_cuts():
 
 def test_rustiq_import_error_has_install_hint():
     # None is what the module-level guarded import leaves behind without rustiq.
-    with pytest.raises(ImportError, match="mpstab\\[rustiq\\]"):
+    with pytest.raises(ImportError, match="smartiel/rustiq.git"):
         rustiq_synthesis._require_rustiq(None)
     rustiq_synthesis._require_rustiq()  # installed here: no error
