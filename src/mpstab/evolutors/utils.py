@@ -37,7 +37,7 @@ def gate_generator(gate, nqubits: int) -> str:
             f"Gate {gate.name!r} is not a supported magic gate; mpstab handles "
             f"{sorted(GATE_GENERATORS)}."
         )
-    return "".join(
-        GATE_GENERATORS[gate.name] if q in gate.target_qubits else "I"
-        for q in range(nqubits)
-    )
+    letters = ["I"] * nqubits
+    for q in gate.target_qubits:
+        letters[q] = GATE_GENERATORS[gate.name]
+    return "".join(letters)

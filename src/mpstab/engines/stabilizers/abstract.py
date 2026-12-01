@@ -1,9 +1,12 @@
 """The interface a stabilizers engine must implement."""
 
 from abc import ABC, abstractmethod
-from typing import Sequence
+from typing import Optional, Sequence
 
+import numpy as np
 from qibo import Circuit
+
+from mpstab.engines.stabilizers.local import LETTERS, GateTable, LocalFrames
 
 
 class StabilizersEngine(ABC):
@@ -24,6 +27,12 @@ class StabilizersEngine(ABC):
       ``sign`` equal to ``+1`` or ``-1``: conjugating a Hermitian Pauli string by
       a Clifford always gives another Hermitian Pauli string, so the only phase
       that can appear is a sign.
+
+    A circuit of one-qubit gates only, such as the Clifford part of
+    ``HSMPO(clifford_frame="local")``, is handled qubit by qubit
+    (:meth:`local_frames`) by :meth:`backpropagate_many` and
+    :meth:`backpropagate_at`, whatever the engine: an engine overriding them
+    keeps that path by calling :meth:`local_frames` first.
     """
 
     @abstractmethod
@@ -57,10 +66,46 @@ class StabilizersEngine(ABC):
         Returns:
             One ``(pauli_string, sign)`` per observable, in order.
         """
+        frames = self.local_frames(clifford_circuit)
+        if frames is not None:
+            return frames.backpropagate_many(list(observables))
         return [
             self.backpropagate(observable, clifford_circuit)
             for observable in observables
         ]
+
+    def local_frames(self, clifford_circuit: Circuit) -> Optional[LocalFrames]:
+        """
+        The circuit as independent one-qubit Cliffords
+        (:class:`~mpstab.engines.stabilizers.local.LocalFrames`), or ``None`` if
+        any gate acts on more than one qubit.
+
+        Each kind of gate is backpropagated once on a single qubit with
+        :meth:`backpropagate`, so this works for any engine; after that a gate
+        costs ``O(1)`` and a Pauli string ``O(n)``, with no ``n``-qubit tableau.
+        """
+        if any(len(gate.qubits) > 1 for gate in clifford_circuit.queue):
+            return None
+        steps = []
+        for gate in clifford_circuit.queue:
+            (qubit,) = gate.qubits
+            steps.append((qubit, self._gate_table(gate)))
+        return LocalFrames(clifford_circuit.nqubits, steps)
+
+    def _gate_table(self, gate) -> GateTable:
+        """How a one-qubit Clifford gate maps each letter, cached per gate kind."""
+        key = (gate.name, gate.parameters)
+        tables = self.__dict__.setdefault("_gate_tables", {})
+        if key not in tables:
+            single = Circuit(1)
+            single.add(gate.on_qubits({gate.qubits[0]: 0}))
+            letters, signs = np.arange(4), np.ones(4, dtype=np.int64)
+            for index, label in enumerate(LETTERS[1:], start=1):
+                image, sign = self.backpropagate(label, single)
+                letters[index] = LETTERS.index(image)
+                signs[index] = int(sign)
+            tables[key] = (letters, signs)
+        return tables[key]
 
     def backpropagate_at(
         self,
@@ -94,6 +139,9 @@ class StabilizersEngine(ABC):
         Raises:
             ValueError: on a breakpoint outside ``[0, len(clifford_circuit.queue)]``.
         """
+        frames = self.local_frames(clifford_circuit)
+        if frames is not None:
+            return frames.backpropagate_at(list(observables), list(breakpoints))
         results = []
         for observable, breakpoint_index in zip(observables, breakpoints):
             if not 0 <= breakpoint_index <= len(clifford_circuit.queue):

@@ -3,6 +3,7 @@ and the Gram-matrix truncation must agree with Householder QR and the SVD."""
 
 import numpy as np
 import pytest
+from qibo import Circuit
 from scipy.linalg import expm
 from utils import pauli_matrix
 
@@ -232,6 +233,76 @@ def test_mismatched_lengths_raise():
         kernels.operator_expectation(state, operator)
     with pytest.raises(ValueError, match="sites"):
         kernels.pauli_transitions(state, state[:2], ["ZZZ"])
+
+
+@pytest.mark.parametrize("budget", [kernels.ENVIRONMENT_BUDGET, 0])
+def test_shared_prefix_expectations_match_one_by_one(budget):
+    # Nested strings share prefixes; a zero budget keeps no environment at all.
+    rng = np.random.default_rng(4)
+    engine = QuimbEngine()
+    n = 8
+    state = engine.build_circuit_mps(n, Circuit(n), None)
+    for _ in range(30):
+        a = int(rng.integers(n - 1))
+        letters = ["I"] * n
+        letters[a], letters[a + 1] = rng.choice(list("XYZ"), 2)
+        engine.pauli_rot(state, "".join(letters), float(rng.uniform(-3, 3)), None)
+    view = engine.state_sites(state)
+    view.center = kernels.move_center(view, view.center, 2)
+    paulis = ["IIXZ" + "Z" * k + "I" * (4 - k) for k in range(5)]
+    paulis += ["IIY" + "I" * 5, "IIIIIIII", "IIXZZYIX"]
+    shared = kernels.pauli_expectations_from(view, view.center, paulis, budget=budget)
+    single = [kernels.pauli_expectation(view, view.center, p) for p in paulis]
+    view.commit()
+    np.testing.assert_allclose(shared, single, atol=1e-12)
+
+
+def test_batched_rotations_match_one_at_a_time():
+    """Without truncation, fusing neighbouring rotations into gates is exact."""
+    rng = np.random.default_rng(5)
+    engine = QuimbEngine(svd_cutoff=0.0)
+    rotations = []
+    for _ in range(60):
+        letters = ["I"] * 6
+        kind = rng.integers(3)
+        if kind == 0:
+            letters[rng.integers(6)] = rng.choice(list("XYZ"))
+        elif kind == 1:
+            a = rng.integers(5)
+            letters[a], letters[a + 1] = rng.choice(list("XYZ"), 2)
+        else:
+            for q in rng.choice(6, size=3, replace=False):
+                letters[q] = rng.choice(list("XYZ"))
+        rotations.append(("".join(letters), float(rng.uniform(-3, 3))))
+    assert len(kernels.fuse_local_rotations(rotations)) < len(rotations)
+    batched = engine.build_circuit_mps(6, Circuit(6), None)
+    single = engine.build_circuit_mps(6, Circuit(6), None)
+    engine.pauli_rots(batched, rotations, None)
+    for generator, angle in rotations:
+        engine.pauli_rot(single, generator, angle, None)
+    probes = ["ZIIIII", "XYIIZI", "IIIZZZ", "YIXIZX"]
+    np.testing.assert_allclose(
+        engine.pauli_expvals(batched, probes),
+        engine.pauli_expvals(single, probes),
+        atol=1e-12,
+    )
+
+
+def test_fused_gates_truncate_like_one_rotation_each_on_a_single_rotation():
+    """A lone two-site rotation becomes a gate truncated by the same rule."""
+    engine = QuimbEngine()
+    for generator in ("XZII", "IIYY"):
+        prepared = [("XIIX", 0.7), ("IYYI", 1.1), ("ZIZI", 0.4)]
+        gate = engine.build_circuit_mps(4, Circuit(4), 2)
+        rotation = engine.build_circuit_mps(4, Circuit(4), 2)
+        for generator_, angle in prepared:
+            engine.pauli_rot(gate, generator_, angle, 2)
+            engine.pauli_rot(rotation, generator_, angle, 2)
+        engine.pauli_rots(gate, [(generator, 0.9)], 2)
+        engine.pauli_rot(rotation, generator, 0.9, 2)
+        assert engine.squared_norm(gate) == pytest.approx(
+            engine.squared_norm(rotation), abs=1e-12
+        )
 
 
 # -- CupyLinalg -------------------------------------------------------------------

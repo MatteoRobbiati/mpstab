@@ -431,12 +431,14 @@ class TensorNetworkEngine(ABC):
         """
         Normalised expectation values of many Pauli strings on one state.
 
-        The strings are visited in order of their first non-identity site, with
-        the orthogonality center moved to each in turn, so a whole Hamiltonian
-        costs one sweep of the chain plus each term's own support rather than a
-        full contraction per term. Moving the center is a pure gauge change
-        that leaves the state itself untouched. An engine without a site view
-        gets one :meth:`expval` per string instead.
+        The strings are grouped by their first non-identity site, with the
+        orthogonality center moved to each group in turn, and the strings of a
+        group share the environments of their common prefixes
+        (:func:`~._core.kernels.pauli_expectations_from`): a whole Hamiltonian
+        costs one sweep of the chain plus each string past the prefix it
+        shares, rather than a full contraction per term. Moving the center is
+        a pure gauge change that leaves the state itself untouched. An engine
+        without a site view gets one :meth:`expval` per string instead.
 
         Args:
             state_circuit: the engine's state object.
@@ -459,21 +461,21 @@ class TensorNetworkEngine(ABC):
         norm = kernels.squared_norm(view, view.center, linalg)
         values = np.empty(len(paulis))
 
-        # Support of each string: (first, last) non-identity site, or None.
-        windows = [kernels.bounds(pauli) for pauli in paulis]
-        # Visit the strings left to right so the center only sweeps forward;
-        # the identity (no window) is evaluated wherever the center is.
-        for pauli_index in sorted(
-            range(len(paulis)),
-            key=lambda index: (
-                view.center if windows[index] is None else windows[index][0]
-            ),
-        ):
-            window = windows[pauli_index]
-            if window is not None and not window[0] <= view.center <= window[1]:
-                view.center = kernels.move_center(view, view.center, window[0], linalg)
-            values[pauli_index] = kernels.pauli_expectation(
-                view, view.center, paulis[pauli_index], linalg
+        # First non-identity site -> indices of the strings starting there;
+        # the identity (no window) is filed under None.
+        groups = {}
+        for pauli_index, pauli in enumerate(paulis):
+            window = kernels.bounds(pauli)
+            first_site = None if window is None else window[0]
+            groups.setdefault(first_site, []).append(pauli_index)
+        if None in groups:
+            values[groups.pop(None)] = norm
+        # Left to right, so the center only sweeps forward.
+        for first_site in sorted(groups):
+            view.center = kernels.move_center(view, view.center, first_site, linalg)
+            members = groups[first_site]
+            values[members] = kernels.pauli_expectations_from(
+                view, view.center, [paulis[index] for index in members], linalg
             ).real
         view.commit()
         return values / norm
@@ -603,6 +605,86 @@ class TensorNetworkEngine(ABC):
             linalg=self.linalg,
         )
         view.commit()
+
+    def pauli_rots(
+        self, state_circuit: Any, rotations: Iterable, max_bond_dimension: int | None
+    ):
+        """
+        Apply the ``(generator, angle)`` rotations in order, in place.
+
+        With a site view the whole batch runs on one view, read and written
+        back once, so a rotation costs only the sites it touches; that is what
+        makes long chains of rotations on many qubits cheap, and spares a GPU
+        engine a synchronisation per rotation. Rotations on one site or two
+        neighbouring ones are first fused into dense gates
+        (:func:`~._core.kernels.fuse_local_rotations`): without truncation the
+        state is the one a :meth:`pauli_rot` each gives, and with it each gate
+        is compressed once instead of once per rotation. Without a site view it
+        is a loop over :meth:`pauli_rot`. An engine whose :meth:`pauli_rot`
+        runs its own algorithm on a site view overrides this too.
+
+        Args:
+            state_circuit: the engine's state object, modified in place.
+            rotations: ``(generator, angle)`` pairs, in the order applied.
+            max_bond_dimension: bond cap after compression, or ``None``.
+        """
+        if not self.has_site_view:
+            for generator, angle in rotations:
+                self.pauli_rot(state_circuit, generator, angle, max_bond_dimension)
+            return
+        operations = kernels.fuse_local_rotations(
+            [(generator.upper(), float(angle)) for generator, angle in rotations]
+        )
+        view = self.state_sites(state_circuit)
+        for operation in operations:
+            if operation[0] == "gate":
+                _, first_site, gate_matrix = operation
+                view.center = kernels.apply_gate(
+                    view,
+                    view.center,
+                    first_site,
+                    gate_matrix,
+                    max_bond_dimension,
+                    self.truncation_cutoff,
+                    self.linalg,
+                )
+                continue
+            _, generator, angle = operation
+            view.center = kernels.pauli_rotation(
+                view,
+                view.center,
+                generator,
+                angle,
+                max_bond=max_bond_dimension,
+                cutoff=self.truncation_cutoff,
+                linalg=self.linalg,
+            )
+        view.commit()
+
+    def bond_bound(self, rotations) -> tuple[int, int]:
+        """
+        ``(max, sum)`` over the cuts of ``log2`` of the bond dimension the
+        ``(generator, angle)`` rotations can reach from a product state, exact
+        for the state whatever the engine: a chain whose bound stays within a
+        cap is never truncated by it. Rotations on neighbouring sites count as
+        the gates :meth:`pauli_rots` fuses them into, by operator Schmidt rank
+        (:func:`~._core.kernels.bond_bound`).
+
+        Args:
+            rotations: ``(generator, angle)`` pairs, in the order applied.
+
+        Returns:
+            ``(max, sum)`` over the cuts of the ``log2`` bond-dimension bound.
+        """
+        rotations = [
+            (generator.upper(), _concrete_angle(angle))
+            for generator, angle in rotations
+        ]
+        if not rotations:
+            return 0, 0
+        return kernels.bond_bound(
+            kernels.fuse_local_rotations(rotations), len(rotations[0][0])
+        )
 
     def rotation_operator(self, generator: str, angle: float):
         """
@@ -814,3 +896,16 @@ class TensorNetworkEngine(ABC):
             NotImplementedError: if the engine does not support it.
         """
         raise self._unsupported("plain-MPS circuit simulation", "QuimbEngine does")
+
+
+#: Stand-in for an angle with no concrete value (a traced autodiff variable):
+#: a generic angle gives a gate its largest Schmidt rank, so bounds stay bounds.
+_GENERIC_ANGLE = 0.7853981633974483 + 0.1234
+
+
+def _concrete_angle(angle) -> float:
+    """``angle`` as a float, or :data:`_GENERIC_ANGLE` if it has no value yet."""
+    try:
+        return float(angle)
+    except Exception:  # noqa: BLE001 - jax/torch tracers raise their own types
+        return _GENERIC_ANGLE

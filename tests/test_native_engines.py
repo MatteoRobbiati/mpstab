@@ -157,3 +157,49 @@ def test_native_rejects_unknown_gates():
     circuit.add(gates.CRX(0, 1, theta=np.pi))
     with pytest.raises(ValueError, match="not supported"):
         NativeStabilizersEngine().backpropagate("ZZ", circuit)
+
+
+def _one_qubit_clifford_circuit(nqubits, ngates, rng):
+    choices = [
+        lambda q: gates.H(q),
+        lambda q: gates.S(q),
+        lambda q: gates.SDG(q),
+        lambda q: gates.X(q),
+        lambda q: gates.Y(q),
+        lambda q: gates.Z(q),
+        lambda q: gates.RX(q, theta=np.pi / 2),
+        lambda q: gates.RY(q, theta=-np.pi / 2),
+    ]
+    circuit = Circuit(nqubits)
+    for _ in range(ngates):
+        circuit.add(choices[rng.integers(len(choices))](int(rng.integers(nqubits))))
+    return circuit
+
+
+@pytest.mark.parametrize("engine", [StimEngine(), NativeStabilizersEngine()])
+def test_local_frames_match_the_full_simulation(engine):
+    """One-qubit Clifford circuits go qubit by qubit; the tableau agrees."""
+    rng = np.random.default_rng(6)
+    circuit = _one_qubit_clifford_circuit(5, 40, rng)
+    frames = engine.local_frames(circuit)
+    assert frames is not None
+    observables = ["XYZIX", "ZZIIY", "IIIII", "YXXZZ"]
+    breakpoints = [40, 0, 17, 33]
+    reference = StimEngine()
+    expected_many = [reference._tableau_many([o], circuit)[0] for o in observables]
+    got_many = engine.backpropagate_many(observables, circuit)
+    assert [(p, int(s)) for p, s in got_many] == [(p, int(s)) for p, s in expected_many]
+    for observable, k in zip(observables, breakpoints):
+        prefix = Circuit(5)
+        for gate in circuit.queue[:k]:
+            prefix.add(gate)
+        expected = reference._tableau_many([observable], prefix)[0]
+        (got,) = engine.backpropagate_at([observable], [k], circuit)
+        assert (got[0], int(got[1])) == (expected[0], int(expected[1]))
+
+
+def test_local_frames_decline_entangling_circuits():
+    circuit = Circuit(2)
+    circuit.add([gates.H(0), gates.CNOT(0, 1)])
+    assert StimEngine().local_frames(circuit) is None
+    assert NativeStabilizersEngine().local_frames(circuit) is None

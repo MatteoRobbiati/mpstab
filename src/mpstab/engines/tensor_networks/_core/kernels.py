@@ -24,6 +24,8 @@ factorizations), and every kernel runs unchanged on its arrays.
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from mpstab.engines.tensor_networks._core.linalg import NUMPY, Linalg
@@ -355,6 +357,273 @@ def _windowed_rotation(
     return window_end
 
 
+#: The one-qubit Pauli matrices, for building dense rotation gates.
+_PAULI_MATRICES_2X2 = {
+    "X": np.array([[0, 1], [1, 0]], dtype=complex),
+    "Y": np.array([[0, -1j], [1j, 0]], dtype=complex),
+    "Z": np.array([[1, 0], [0, -1]], dtype=complex),
+}
+
+
+def _rotation_matrix(letters: str, angle: float) -> np.ndarray:
+    """Build the dense matrix of ``exp(-i angle/2 P)`` on the sites of ``letters``.
+
+    ``P`` is the tensor product of the letters, the first letter being the most
+    significant qubit. Since ``P^2 = 1``, the exponential is
+    ``cos(angle/2) 1 - i sin(angle/2) P``.
+
+    Args:
+        letters: the Pauli string ``P``, one letter (``I``, ``X``, ``Y``, ``Z``)
+            per site, usually one or two sites.
+        angle: rotation angle.
+
+    Returns:
+        The ``2**len(letters)``-dimensional square matrix of the rotation.
+    """
+    pauli_product = np.ones((1, 1), dtype=complex)
+    for letter in letters:
+        pauli_product = np.kron(
+            pauli_product, _PAULI_MATRICES_2X2[letter] if letter != "I" else np.eye(2)
+        )
+    identity = np.eye(len(pauli_product), dtype=complex)
+    return np.cos(angle / 2) * identity - 1j * np.sin(angle / 2) * pauli_product
+
+
+def fuse_local_rotations(rotations) -> list:
+    """Group the local rotations of a chain into dense one- and two-site gates.
+
+    A Pauli rotation whose non-identity letters lie on one site, or on two
+    neighbouring sites, is a small dense gate. Consecutive such rotations on the
+    same one or two sites can be multiplied together into a single gate, which
+    is then applied (and, with truncation, compressed) once instead of once per
+    rotation.
+
+    A rotation joins the last operation touching its sites when that operation
+    is a gate and the two together still fit on one pair of neighbouring sites.
+    No operation in between touches those sites, so moving the rotation there is
+    exact. Only non-identity letters count as touching a site. Without
+    truncation the fused chain prepares exactly the same state as the original.
+
+    Args:
+        rotations: ``(generator, angle)`` pairs in the order they are applied,
+            ``generator`` a Pauli string with one letter per site.
+
+    Returns:
+        The operations to apply in order, each one of
+
+        - ``("rot", generator, angle)``: a rotation left as it is;
+        - ``("gate", site, matrix)``: a dense gate, a ``2x2`` matrix on
+          ``site`` or a ``4x4`` matrix on ``site, site + 1`` (``site`` the most
+          significant qubit).
+    """
+    operations = []
+    # site -> index in ``operations`` of the last operation acting on it
+    last_operation_on_site = {}
+    for generator, angle in rotations:
+        window = bounds(generator)
+        touched_sites = (
+            []
+            if window is None
+            else [
+                site
+                for site in range(window[0], window[1] + 1)
+                if generator[site] != "I"
+            ]
+        )
+        if window is None or window[1] - window[0] > 1:
+            # A global phase or a rotation spanning more than two sites: keep it.
+            for site in touched_sites:
+                last_operation_on_site[site] = len(operations)
+            operations.append(("rot", generator, angle))
+            continue
+        window_start, window_end = window
+        target_index = max(
+            (last_operation_on_site.get(site, -1) for site in touched_sites),
+            default=-1,
+        )
+        if target_index >= 0 and operations[target_index][0] == "gate":
+            _, gate_start, gate_matrix = operations[target_index]
+            gate_width = int(np.log2(len(gate_matrix)))
+            merged_start = min(gate_start, window_start)
+            merged_end = max(gate_start + gate_width - 1, window_end)
+            if merged_end - merged_start <= 1:
+                # Both fit on one pair of neighbouring sites: multiply them.
+                operations[target_index] = (
+                    "gate",
+                    merged_start,
+                    _compose(
+                        gate_matrix,
+                        gate_start,
+                        gate_width,
+                        generator[window_start : window_end + 1],
+                        window_start,
+                        angle,
+                        merged_start,
+                        merged_end,
+                    ),
+                )
+                for site in range(merged_start, merged_end + 1):
+                    last_operation_on_site[site] = target_index
+                continue
+        gate_matrix = _rotation_matrix(generator[window_start : window_end + 1], angle)
+        for site in range(window_start, window_end + 1):
+            last_operation_on_site[site] = len(operations)
+        operations.append(("gate", window_start, gate_matrix))
+    return operations
+
+
+def _compose(
+    gate_matrix,
+    gate_start,
+    gate_width,
+    letters,
+    rotation_start,
+    angle,
+    merged_start,
+    merged_end,
+) -> np.ndarray:
+    """Multiply a rotation onto an earlier gate, both on the sites of one pair.
+
+    The product is ``R @ gate_matrix``: the gate acts first, the rotation after.
+    When either factor covers only one of the sites ``merged_start..merged_end``,
+    it is first widened with an identity on the other site.
+
+    Args:
+        gate_matrix: the earlier gate, on ``gate_width`` sites from
+            ``gate_start``.
+        gate_start: first site of the earlier gate.
+        gate_width: number of sites of the earlier gate (1 or 2).
+        letters: the Pauli letters of the rotation ``R``, from ``rotation_start``.
+        rotation_start: first site of the rotation.
+        angle: rotation angle.
+        merged_start: first site of the merged gate.
+        merged_end: last site of the merged gate.
+
+    Returns:
+        The matrix of the merged gate on ``merged_start..merged_end``.
+    """
+    if merged_end - merged_start + 1 > gate_width:  # widen the earlier gate
+        gate_matrix = (
+            np.kron(gate_matrix, np.eye(2))
+            if gate_start == merged_start
+            else np.kron(np.eye(2), gate_matrix)
+        )
+    rotation = _rotation_matrix(letters, angle)
+    if len(letters) < merged_end - merged_start + 1:
+        rotation = (
+            np.kron(rotation, np.eye(2))
+            if rotation_start == merged_start
+            else np.kron(np.eye(2), rotation)
+        )
+    return rotation @ gate_matrix
+
+
+def bond_bound(ops: list, nqubits: int) -> tuple[int, int]:
+    """Bound the bond dimensions a fused chain can reach from a product state.
+
+    The bound is computed cut by cut, in ``log2`` (bits) of the bond dimension:
+
+    - a rotation is an operator of bond dimension 2 across its span, so it at
+      most doubles every cut inside the span (one bit);
+    - a two-site gate multiplies its cut by at most its operator Schmidt rank
+      (2 for a single rotation or a CNOT-S-CNOT block, up to 4);
+    - a one-site gate changes no cut;
+    - a cut with ``k`` sites on its smaller side never exceeds ``2**k``.
+
+    Args:
+        ops: operations from :func:`fuse_local_rotations`.
+        nqubits: number of sites of the chain.
+
+    Returns:
+        ``(max, sum)`` over the cuts of the ``log2`` bond-dimension bound.
+    """
+    if nqubits < 2:
+        return 0, 0
+    # An operation spanning sites a..b adds bits to every cut inside it: record
+    # +bits at a and -bits at b, and the cumulative sum gives the bits per cut.
+    bit_differences = np.zeros(nqubits, dtype=int)
+    for kind, first, second in ops:
+        if kind == "rot":
+            generator = first
+            window = bounds(generator)
+            if window is not None and window[1] > window[0]:
+                bit_differences[window[0]] += 1
+                bit_differences[window[1]] -= 1
+        elif len(second) == 4:
+            site, gate_matrix = first, second
+            # Operator Schmidt rank across the cut: reorder the 4x4 matrix as
+            # (out_left, in_left) x (out_right, in_right) and count its singular
+            # values above roundoff.
+            operator_singular_values = np.linalg.svd(
+                gate_matrix.reshape(2, 2, 2, 2).transpose(0, 2, 1, 3).reshape(4, 4),
+                compute_uv=False,
+            )
+            schmidt_rank = np.count_nonzero(
+                operator_singular_values > 1e-12 * operator_singular_values[0]
+            )
+            bits = int(np.ceil(np.log2(schmidt_rank)))
+            bit_differences[site] += bits
+            bit_differences[site + 1] -= bits
+    bits_per_cut = np.cumsum(bit_differences)[: nqubits - 1]
+    smaller_side = np.minimum(np.arange(1, nqubits), np.arange(nqubits - 1, 0, -1))
+    log_bounds = np.minimum(bits_per_cut, smaller_side)
+    return int(log_bounds.max()), int(log_bounds.sum())
+
+
+def apply_gate(
+    mps_sites, center: int, site: int, matrix, max_bond, cutoff, linalg: Linalg = NUMPY
+) -> int:
+    """Apply a dense one- or two-site gate to the MPS in place.
+
+    A ``2x2`` gate on ``site`` acts on the physical index only, so every
+    isometry stays an isometry and nothing needs truncating. A ``4x4`` gate on
+    ``site, site + 1`` is applied the TEBD way: the orthogonality center is
+    moved to ``site``, the two site tensors are contracted into one
+    ``(left_bond, 2, 2, right_bond)`` block, the gate acts on its two physical
+    indices, and the block is split back into two sites with the truncation
+    rule of :func:`~mpstab.engines.tensor_networks._core.linalg.base.n_kept`.
+
+    Args:
+        mps_sites: site tensors ``(left_bond, 2, right_bond)`` in mixed
+            canonical form around ``center``; replaced in place.
+        center: current orthogonality center.
+        site: the (first) site the gate acts on.
+        matrix: the gate, ``2x2`` or ``4x4`` (``site`` the most significant
+            qubit).
+        max_bond: largest bond dimension kept, or ``None`` for no cap.
+        cutoff: relative singular-value cutoff (``"rsum2"`` rule).
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        The new orthogonality center.
+    """
+    array_module = linalg.xp
+    # In the state's own precision: a complex128 gate would promote complex64.
+    dtype = np.result_type(mps_sites[site].dtype, np.complex64)
+    gate = linalg.asarray(np.asarray(matrix, dtype=dtype))
+    if len(matrix) == 2:
+        mps_sites[site] = array_module.einsum("pq,lqr->lpr", gate, mps_sites[site])
+        return center
+    center = move_center(mps_sites, center, site, linalg)
+    left_bond, right_bond = mps_sites[site].shape[0], mps_sites[site + 1].shape[2]
+    # (left_bond, physical_a, physical_b, right_bond)
+    two_site_block = array_module.tensordot(
+        mps_sites[site], mps_sites[site + 1], axes=(2, 0)
+    )
+    # The gate's input indices (2, 3) meet the block's physical indices (1, 2):
+    # result (out_a, out_b, left_bond, right_bond).
+    two_site_block = array_module.tensordot(
+        gate.reshape(2, 2, 2, 2), two_site_block, axes=([2, 3], [1, 2])
+    )
+    block_matrix = two_site_block.transpose(2, 0, 1, 3).reshape(
+        left_bond * 2, 2 * right_bond
+    )
+    isometry, remainder = linalg.split_left_isometry(block_matrix, cutoff, max_bond)
+    mps_sites[site] = isometry.reshape(left_bond, 2, -1)
+    mps_sites[site + 1] = remainder.reshape(-1, 2, right_bond)
+    return site + 1
+
+
 def pauli_expectation(
     mps_sites, center: int, pauli: str, linalg: Linalg = NUMPY
 ) -> complex:
@@ -391,6 +660,81 @@ def pauli_expectation(
             mps_sites[site].conj(), ket_site, axes=([0, 1], [0, 1])
         )
     return complex(array_module.trace(environment))
+
+
+#: Bytes of left environments :func:`pauli_expectations_from` keeps for reuse.
+ENVIRONMENT_BUDGET = 256 * 2**20
+
+
+def pauli_expectations_from(
+    mps_sites,
+    center: int,
+    paulis: list,
+    linalg: Linalg = NUMPY,
+    budget: int = ENVIRONMENT_BUDGET,
+) -> np.ndarray:
+    """Compute ``<psi|P|psi>`` for many Pauli strings, sharing common prefixes.
+
+    Every string must have its support start at the orthogonality center or
+    later; each value is the one :func:`pauli_expectation` gives.
+
+    The left environment after a site depends only on the letters up to that
+    site. So the strings are visited in lexicographic order, and each one
+    reuses the environments of the longest prefix it shares with the string
+    before it: ``XZ``, ``XZZ``, ``XZZZ`` cost their total length once, not each.
+    At most ``budget`` bytes of environments are kept; past that, a string
+    recomputes from the deepest environment still kept.
+
+    Args:
+        mps_sites: site tensors ``(left_bond, 2, right_bond)`` in mixed
+            canonical form around ``center``.
+        center: orthogonality center.
+        paulis: Pauli strings, one letter per site.
+        linalg: array module and factorizations to run on.
+        budget: largest number of bytes of environments kept for reuse.
+
+    Returns:
+        The unnormalized expectation values, in the order of ``paulis``.
+    """
+    array_module = linalg.xp
+    values = np.empty(len(paulis), dtype=complex)
+    # environment_stack[m]: left environment after site ``center + m``
+    environment_stack, kept_bytes = [], 0
+    previous_pauli = None
+    for string_index in sorted(range(len(paulis)), key=paulis.__getitem__):
+        pauli = paulis[string_index]
+        window = bounds(pauli)
+        if window is None:
+            values[string_index] = complex(
+                array_module.vdot(mps_sites[center], mps_sites[center])
+            )
+            continue
+        contraction_end = max(window[1], center)
+        n_shared = 0
+        if previous_pauli is not None:
+            n_shared = len(
+                os.path.commonprefix([previous_pauli[center:], pauli[center:]])
+            )
+        # Drop the environments past the shared prefix (or past this string).
+        while len(environment_stack) > min(n_shared, contraction_end - center + 1):
+            kept_bytes -= environment_stack.pop().nbytes
+        environment = environment_stack[-1] if environment_stack else None
+        for site in range(center + len(environment_stack), contraction_end + 1):
+            ket_site = apply_pauli(mps_sites[site], pauli[site], array_module)
+            if environment is not None:
+                ket_site = array_module.tensordot(environment, ket_site, axes=(1, 0))
+            environment = array_module.tensordot(
+                mps_sites[site].conj(), ket_site, axes=([0, 1], [0, 1])
+            )
+            if (
+                len(environment_stack) == site - center
+                and kept_bytes + environment.nbytes <= budget
+            ):
+                environment_stack.append(environment)
+                kept_bytes += environment.nbytes
+        values[string_index] = complex(array_module.trace(environment))
+        previous_pauli = pauli
+    return values
 
 
 def squared_norm(mps_sites, center: int, linalg: Linalg = NUMPY) -> float:

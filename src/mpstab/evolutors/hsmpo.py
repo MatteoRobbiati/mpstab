@@ -1,10 +1,11 @@
 """The hybrid stabilizer-MPO surrogate of a quantum circuit."""
 
+import time
 from dataclasses import MISSING, dataclass, fields, replace
 from typing import List, Tuple, Union
 
 import numpy as np
-from qibo import Circuit
+from qibo import Circuit, gates
 from tqdm.auto import tqdm
 
 from mpstab.engines import (
@@ -44,6 +45,23 @@ class HSMPO:
             longer than about a second, so quick builds stay silent.
         stab_engine: stabilizers engine, ``StimEngine`` if ``None``.
         tn_engine: tensor-network engine, ``QuimbEngine`` if ``None``.
+        clifford_frame: which Clifford gates the tableau absorbs.
+            ``"full"`` (default) absorbs them all, so the MPS holds only the
+            magic, as rotations dressed by every Clifford gate before them.
+            ``"local"`` absorbs only the one-qubit Clifford gates and applies
+            CZ, CNOT, CY and SWAP to the MPS as two-site rotations, so the MPS
+            stays as entangled as the plain circuit's state, up to one-qubit
+            gates. The full frame wins when the entanglement comes from the
+            Clifford gates, the local one when absorbing them spreads the
+            dressed rotations over many sites. ``"auto"`` chooses at every
+            :meth:`expectation` and :meth:`expectation_from_partition`, on the
+            rotations in the observable's light cone: it evolves them in both
+            frames at a small bond dimension (:data:`_FRAME_TRIAL_BOND`, or
+            ``max_bond_dimension`` if lower) and keeps the frame with the
+            higher truncation fidelity, or the lower bond dimension when both
+            are exact. A trial that stays exact is the result itself. The
+            choice is in :attr:`last_frame`; the other methods use the full
+            frame.
     """
 
     ansatz: Union[Ansatz, Circuit]
@@ -52,10 +70,12 @@ class HSMPO:
     progress: bool = True
     stab_engine: StabilizersEngine = None
     tn_engine: TensorNetworkEngine = None
+    clifford_frame: str = "full"
 
     def __post_init__(self):
         self._setup()
-        self.original_circuit_mps = self._evolve_original()
+        self._partition()
+        self._stale_mps = True  # the full-circuit MPS is built on first use
 
     def _setup(self):
         """Normalise the inputs and install the engines; no MPS is built."""
@@ -65,6 +85,19 @@ class HSMPO:
             self.initial_state = Circuit(self.ansatz.nqubits)
         self.stab_engine = _engine(self.stab_engine, StabilizersEngine, StimEngine)
         self.tn_engine = _engine(self.tn_engine, TensorNetworkEngine, QuimbEngine)
+        if self.clifford_frame not in ("full", "local", "auto"):
+            raise ValueError(
+                f"Unknown clifford_frame {self.clifford_frame!r}, expected "
+                "'full', 'local' or 'auto'."
+            )
+        self.frame = "local" if self.clifford_frame == "local" else "full"
+        self.last_frame = None
+        for gate in self.initial_state.queue:
+            if len(gate.qubits) > 1:
+                raise ValueError(
+                    "The initial-state circuit must be made of one-qubit gates "
+                    f"only, but it has {gate.name} on qubits {gate.qubits}."
+                )
 
     @classmethod
     def rotations_only(
@@ -72,6 +105,7 @@ class HSMPO:
         ansatz: Union[Ansatz, Circuit],
         stab_engine: StabilizersEngine = None,
         tn_engine: TensorNetworkEngine = None,
+        clifford_frame: str = "full",
     ):
         """
         Build an instance without evolving the MPS, for the dressed-rotation and
@@ -80,18 +114,22 @@ class HSMPO:
         Sets up only the ansatz, initial state, engines, ``magic_gates`` and
         ``clifford_circuit``, so construction stays cheap and never touches the
         (generally exponentially large) exact state. Anything needing
-        ``original_circuit_mps``, :meth:`expectation` included, raises
-        ``AttributeError``; call :meth:`set_engines` to upgrade to a full instance.
+        ``original_circuit_mps``, such as :meth:`expectation` without the light
+        cone, raises ``AttributeError``; call :meth:`set_engines` to upgrade to a
+        full instance.
 
         Args:
             ansatz: the circuit to surrogate.
             stab_engine: stabilizers engine, ``StimEngine`` if ``None``.
             tn_engine: tensor-network engine, ``QuimbEngine`` if ``None``.
+            clifford_frame: ``"full"``, ``"local"`` or ``"auto"``, see
+                :class:`HSMPO`.
         """
         self = cls.__new__(cls)
         for f in fields(cls):
             setattr(self, f.name, None if f.default is MISSING else f.default)
         self.ansatz, self.stab_engine, self.tn_engine = ansatz, stab_engine, tn_engine
+        self.clifford_frame = clifford_frame
         self._setup()
         self._partition()
         return self
@@ -119,7 +157,9 @@ class HSMPO:
         """
         self.stab_engine = _engine(stab_engine, StabilizersEngine, StimEngine)
         self.tn_engine = _engine(tn_engine, TensorNetworkEngine, QuimbEngine)
-        self.original_circuit_mps = self._evolve_original()
+        self.__dict__.pop("original_circuit_mps", None)
+        self._stale_mps, self._state_replaced = True, False
+        self._partition()
 
     def initial_mps(self):
         """
@@ -127,15 +167,9 @@ class HSMPO:
         ``max_bond_dimension``. It belongs to the caller: evolving it leaves this
         instance untouched.
 
-        Raises:
-            ValueError: if ``initial_state`` entangles any pair of qubits.
+        The initial state is checked to be a product state on construction
+        (:meth:`_setup`).
         """
-        for gate in self.initial_state.queue:
-            if len(gate.qubits) > 1:
-                raise ValueError(
-                    "The initial-state circuit must be made of one-qubit gates "
-                    f"only, but it has {gate.name} on qubits {gate.qubits}."
-                )
         return self.tn_engine.build_circuit_mps(
             n=self.nqubits,
             initial_state_circuit=self.initial_state,
@@ -147,10 +181,178 @@ class HSMPO:
         Cache the circuit's magic gates and Clifford part, nothing replaced, and
         drop the dressed rotations derived from the previous ones.
         """
-        (self.magic_gates, self.clifford_circuit), _ = (
-            self.ansatz.partitionate_circuit()
-        )
+        (self.magic_gates, self.clifford_circuit), _ = self._split()
         self._dressed = None
+        self._local = None
+
+    def _split(self, replacement_probability=0.0, replacement_method="closest"):
+        """
+        :meth:`~mpstab.models.ansatze.Ansatz.partitionate_circuit` in the
+        Clifford frame :attr:`frame`.
+        """
+        (magic_gates, clifford_circuit), full_circuit = (
+            self.ansatz.partitionate_circuit(
+                replacement_probability=replacement_probability,
+                replacement_method=replacement_method,
+            )
+        )
+        if self.frame == "local":
+            magic_gates, clifford_circuit = _localize_cliffords(
+                magic_gates, clifford_circuit
+            )
+        return (magic_gates, clifford_circuit), full_circuit
+
+    def _frames(self, magic_gates, clifford_circuit, dressed=None) -> dict:
+        """
+        ``{frame: (magic_gates, clifford_circuit, dressed rotations or None)}``
+        for every frame ``clifford_frame`` lets :meth:`_light_cone_expectation`
+        choose from, given the partition in :attr:`frame`.
+        """
+        frames = {self.frame: (magic_gates, clifford_circuit, dressed)}
+        if self.clifford_frame == "auto":
+            local = _localize_cliffords(magic_gates, clifford_circuit)
+            if len(local[0]) != len(magic_gates):
+                frames["local"] = (*local, None)
+        return frames
+
+    def _cached_frames(self) -> dict:
+        """:meth:`_frames` of the cached partition, with its dressed rotations."""
+        frames = {
+            self.frame: (
+                self.magic_gates,
+                self.clifford_circuit,
+                self._dressed_rotations(),
+            )
+        }
+        if self.clifford_frame == "auto":
+            if self._local is None:
+                magic, clifford = _localize_cliffords(
+                    self.magic_gates, self.clifford_circuit
+                )
+                self._local = (
+                    (magic, clifford, tuple(self._dress(magic, clifford)))
+                    if len(magic) != len(self.magic_gates)
+                    else ()
+                )
+            if self._local:
+                frames["local"] = self._local
+        return frames
+
+    def _light_cone_expectation(self, observable, frames: dict, light_cone=True):
+        """
+        ``(expval, mps, frame)`` of ``observable``, evolving only the dressed
+        rotations in its light cone, in the best of ``frames`` (:meth:`_frames`).
+
+        With two frames, a frame whose bond dimension
+        :meth:`~mpstab.engines.TensorNetworkEngine.bond_bound` keeps
+        within ``max_bond_dimension`` is exact, so it wins with no trial: the
+        one with the lower bound if both are. Otherwise both are evolved at the
+        trial bond dimension, the second stopped once its fidelity falls below
+        the first's. The higher fidelity wins, then the lower bond dimension,
+        then the full frame. If the winner's trial never reached the trial cap,
+        or the trial cap is ``max_bond_dimension`` itself, its MPS is the
+        result.
+        """
+        constant, terms = pauli_terms(observable, self.nqubits)
+        prepared = {}
+        for frame, (magic_gates, clifford_circuit, dressed) in frames.items():
+            backpropagated = self.stab_engine.backpropagate_many(
+                terms, clifford_circuit
+            )
+            rotations = (
+                list(dressed)
+                if dressed is not None
+                else self._dress(magic_gates, clifford_circuit)
+            )
+            if light_cone:
+                kept = pauli_light_cone(
+                    [generator for generator, _ in rotations],
+                    [pauli for pauli, _ in backpropagated],
+                    self.nqubits,
+                )
+                rotations = [rotations[k] for k in kept]
+            prepared[frame] = (backpropagated, rotations)
+
+        if len(prepared) == 1:
+            exact_frames, bounds = list(prepared), {}
+        else:
+            bounds = {
+                frame: self.tn_engine.bond_bound(rotations)
+                for frame, (_, rotations) in prepared.items()
+            }
+            cap = self.max_bond_dimension or np.inf
+            exact_frames = [f for f in prepared if 2 ** bounds[f][0] <= cap]
+        if exact_frames:
+            frame = min(
+                exact_frames, key=lambda f: (bounds.get(f, (0, 0)), f != "full")
+            )
+            backpropagated, rotations = prepared[frame]
+            mps = self.initial_mps()
+            self._apply_rotations(mps, rotations)
+        else:
+            bond = _FRAME_TRIAL_BOND
+            if self.max_bond_dimension is not None:
+                bond = min(bond, self.max_bond_dimension)
+            trials = self._race({f: r for f, (_, r) in prepared.items()}, bond)
+            full, local = trials["full"], trials["local"]
+            if abs(full[0] - local[0]) > _FRAME_TOLERANCE:
+                frame = "full" if full[0] > local[0] else "local"
+            else:
+                frame = "local" if local[1] < full[1] else "full"
+            fidelity, chi, mps = trials[frame]
+            backpropagated, rotations = prepared[frame]
+            # A trial that discarded no more weight than the SVD cutoff would is
+            # the result a larger cap gives.
+            exact = fidelity > 1 - _EXACT_TOLERANCE
+            if not (exact or bond == self.max_bond_dimension):
+                mps = self.initial_mps()
+                self._apply_rotations(mps, rotations)
+
+        self.last_frame = frame
+        expval = constant + self._evaluate_terms(terms, backpropagated, mps)
+        return expval, mps, frame
+
+    def _race(self, rotations: dict, bond: int) -> dict:
+        """
+        ``{frame: (fidelity, bond dimension, mps)}`` of the MPS of each frame's
+        ``rotations``, capped at ``bond``.
+
+        The frames share the time: the one that has run the least so far
+        advances next, by a ``1/_RACE_STEPS`` of its rotations. Once one has
+        finished, another is stopped as soon as its fidelity, which can only
+        go down, falls more than ``_FRAME_TOLERANCE`` below the finished one's:
+        it is then ``(fidelity, inf, None)``. A race costs at most about twice
+        the frame that finishes first.
+        """
+        runs = {}
+        for frame, chain in rotations.items():
+            mps = self.tn_engine.build_circuit_mps(
+                n=self.nqubits,
+                initial_state_circuit=self.initial_state,
+                max_bond_dimension=bond,
+            )
+            runs[frame] = {"chain": list(chain), "position": 0, "mps": mps, "time": 0.0}
+        results = {}
+        while len(results) < len(runs):
+            frame = min(
+                (f for f in runs if f not in results), key=lambda f: runs[f]["time"]
+            )
+            run = runs[frame]
+            chain, mps = run["chain"], run["mps"]
+            step = max(1, -(-len(chain) // _RACE_STEPS))
+            start = time.perf_counter()
+            self.tn_engine.pauli_rots(
+                mps, chain[run["position"] : run["position"] + step], bond
+            )
+            fidelity = float(np.real(self.tn_engine.squared_norm(mps)))
+            run["time"] += time.perf_counter() - start
+            run["position"] += step
+            best = max((r[0] for r in results.values()), default=None)
+            if run["position"] >= len(chain):
+                results[frame] = (fidelity, self.tn_engine.bond_dimension(mps), mps)
+            elif best is not None and fidelity < best - _FRAME_TOLERANCE:
+                results[frame] = (fidelity, np.inf, None)
+        return results
 
     def _dressed_rotations(self) -> Tuple[Tuple[str, float], ...]:
         """
@@ -185,7 +387,9 @@ class HSMPO:
         ``breakpoint`` gates of ``clifford_circuit`` is ``sign * generator``.
 
         The stabilizers engine does the dressing
-        (:meth:`~mpstab.engines.StabilizersEngine.backpropagate_at`).
+        (:meth:`~mpstab.engines.StabilizersEngine.backpropagate_at`); in the
+        local frame its Clifford part has one-qubit gates only, which every
+        engine dresses qubit by qubit.
         """
         return self.stab_engine.backpropagate_at(
             [gate_generator(gate, self.nqubits) for _, gate in magic_gates],
@@ -193,27 +397,37 @@ class HSMPO:
             clifford_circuit,
         )
 
-    def _evolve_original(self):
+    def expectation(
+        self,
+        observable: Observable,
+        return_fidelity: bool = False,
+        light_cone: bool = True,
+    ):
         """
-        Partition the unmodified circuit and evolve a fresh MPS through all its
-        dressed rotations.
-        """
-        self._partition()
-        mps = self.initial_mps()
-        self._apply_rotations(mps, self._dressed_rotations(), "building MPS")
-        return mps
-
-    def expectation(self, observable: Observable, return_fidelity: bool = False):
-        """
-        Expectation value of ``observable`` on the full circuit, with no
-        magic-gate replacement.
+        Expectation value of ``observable`` on the simulator's state: the full
+        circuit, with no magic-gate replacement, or the state
+        :meth:`minimize_expectation` left once it has run.
 
         Args:
             observable: a Pauli string or any other format
                 :func:`~mpstab.hamiltonians.pauli_terms` accepts.
             return_fidelity: also return the MPS's squared norm, which truncation
                 pushes below 1.
+            light_cone: on the circuit's state, evolve a fresh MPS through only
+                the dressed rotations that can affect the observable
+                (:func:`~mpstab.pauli.pauli_light_cone`), in the Clifford frame
+                ``clifford_frame`` picks. This is exact, and with a bond cap
+                also spares the other rotations' truncation error. Without it,
+                or once :meth:`minimize_expectation` has replaced the state,
+                the cached MPS is measured.
         """
+        if light_cone and not self.__dict__.get("_state_replaced"):
+            expval, mps, _ = self._light_cone_expectation(
+                observable, self._cached_frames()
+            )
+            if return_fidelity:
+                return expval, self.tn_engine.squared_norm(mps)
+            return expval
         constant, terms = pauli_terms(observable, self.nqubits)
         backpropagated = self.stab_engine.backpropagate_many(
             terms, self.clifford_circuit
@@ -331,6 +545,11 @@ class HSMPO:
             :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``
             and its standard error in ``stderr``.
         """
+        if self.frame != "full":
+            raise ValueError(
+                "noisy_expectation places the noise on the circuit's gates, so it "
+                "needs clifford_frame='full'."
+            )
         constant, terms = noise.readout_observable(observable, self.nqubits)
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
         result = noisy_expectation(
@@ -381,34 +600,24 @@ class HSMPO:
 
         Returns:
             ``(expval, partitions)``, with ``partitions`` ``None`` unless
-            ``return_partitions``.
+            ``return_partitions``. The magic gates and Clifford part in it are
+            in the Clifford frame used, named under ``"frame"``.
         """
-        (magic_gates, clifford_circuit), full_circuit = (
-            self.ansatz.partitionate_circuit(
-                replacement_probability=replacement_probability,
-                replacement_method=replacement_method,
-            )
+        (magic_gates, clifford_circuit), full_circuit = self._split(
+            replacement_probability, replacement_method
         )
-        constant, terms = pauli_terms(observable, self.nqubits)
-        backpropagated = self.stab_engine.backpropagate_many(terms, clifford_circuit)
-        rotations = self._dress(magic_gates, clifford_circuit)
-        if light_cone:
-            kept = pauli_light_cone(
-                [generator for generator, _ in rotations],
-                [pauli for pauli, _ in backpropagated],
-                self.nqubits,
-            )
-            rotations = [rotations[k] for k in kept]
-        mps = self.initial_mps()
-        self._apply_rotations(mps, rotations)
-        expval = constant + self._evaluate_terms(terms, backpropagated, mps)
+        frames = self._frames(magic_gates, clifford_circuit)
+        expval, mps, frame = self._light_cone_expectation(
+            observable, frames, light_cone
+        )
 
         partitions = (
             {
-                "magic_gates": magic_gates,
-                "only_cliffords": clifford_circuit,
+                "magic_gates": frames[frame][0],
+                "only_cliffords": frames[frame][1],
                 "full_circuit": full_circuit,
                 "mps": mps,
+                "frame": frame,
             }
             if return_partitions
             else None
@@ -423,18 +632,13 @@ class HSMPO:
         the current bond dimension, once the evolution has taken longer than
         :data:`_PROGRESS_DELAY` seconds.
         """
-        for generator, angle in _progress_bar(
+        for chunk in _progress_chunks(
             rotations,
             lambda: self.tn_engine.bond_dimension(state_mps),
             description,
             enabled=self.progress,
         ):
-            self.tn_engine.pauli_rot(
-                state_circuit=state_mps,
-                generator=generator,
-                angle=angle,
-                max_bond_dimension=self.max_bond_dimension,
-            )
+            self.tn_engine.pauli_rots(state_mps, chunk, self.max_bond_dimension)
 
     @staticmethod
     def _clifford_subcircuit(clifford_circuit: Circuit, k: int = 0) -> Circuit:
@@ -482,9 +686,8 @@ class HSMPO:
         :math:`|\langle\Psi_t|\Psi_t\rangle|^2`, which equals the fidelity against
         the untruncated state because :math:`\Psi` is normalised.
         """
-        (magic_gates, clifford_circuit), _ = self.ansatz.partitionate_circuit(
-            replacement_probability=replacement_probability,
-            replacement_method=replacement_method,
+        (magic_gates, clifford_circuit), _ = self._split(
+            replacement_probability, replacement_method
         )
         mps = self.initial_mps()
         self._apply_rotations(mps, self._dress(magic_gates, clifford_circuit))
@@ -503,7 +706,16 @@ class HSMPO:
         self.ansatz.circuit.set_parameters(parameters)
         self._partition()
         self.__dict__.pop("original_circuit_mps", None)
-        self._stale_mps = True
+        self._stale_mps, self._state_replaced = True, False
+
+    def _replace_state(self, mps):
+        """
+        Make ``mps``, no longer the circuit's state, the cached MPS that
+        :meth:`expectation` measures, until :meth:`set_parameters` or
+        :meth:`set_engines` brings the circuit's state back.
+        """
+        self.original_circuit_mps = mps
+        self._stale_mps, self._state_replaced = False, True
 
     def __getattr__(self, name):
         # Only reached for missing attributes: rebuild the MPS that
@@ -529,7 +741,8 @@ class HSMPO:
     ):
         """
         Minimize an observable over MPS tensors with DMRG, starting from the
-        cached MPS.
+        cached MPS. The optimized state replaces it, and :meth:`expectation`
+        measures it from then on.
 
         Args:
             observables: the Hamiltonian to minimize, in any format
@@ -563,6 +776,100 @@ class HSMPO:
         )
 
 
+#: Bond-dimension cap of the trial runs ``clifford_frame="auto"`` compares.
+_FRAME_TRIAL_BOND = 16
+
+#: Fidelity difference below which two Clifford frames count as equally exact.
+_FRAME_TOLERANCE = 1e-9
+
+#: Discarded weight below which a capped trial counts as the exact result.
+_EXACT_TOLERANCE = 1e-12
+
+#: Rounds a race of trial runs takes, each advancing every frame by this
+#: fraction of its rotations.
+_RACE_STEPS = 64
+
+
+def _localize_cliffords(magic_gates, clifford_circuit):
+    """
+    Move the two-qubit Clifford gates of a partition out of the tableau.
+
+    CZ, CNOT, CY and SWAP become one-qubit Clifford gates, which stay in the
+    Clifford part, and ``RZZ(-pi/2)`` rotations, which join the magic gates:
+    ``CZ = (S x S) RZZ(-pi/2)`` up to a global phase, and CNOT, CY and SWAP are
+    CZ conjugated by one-qubit Clifford gates. The circuit is unchanged up to a
+    global phase, and every dressed rotation keeps its support, so the MPS
+    evolves like the plain circuit's state. Other multi-qubit Clifford gates
+    stay in the tableau.
+
+    Args:
+        magic_gates: ``(breakpoint, gate)`` pairs in circuit order, breakpoints
+            non-decreasing, as :meth:`~mpstab.models.ansatze.Ansatz.partitionate_circuit`
+            returns them.
+        clifford_circuit: the Clifford part.
+
+    Returns:
+        ``(magic_gates, clifford_circuit)`` of the same circuit. The new
+        rotations are not trainable, so the circuit parameters are unchanged.
+
+    Raises:
+        ValueError: if the breakpoints decrease.
+    """
+    queue = clifford_circuit.queue
+    new_clifford = Circuit(clifford_circuit.nqubits)
+    new_magic = []
+    made = {}  # (kind, qubits) -> gate: identical fixed gates are built once
+    k = 0
+    for index in range(len(queue) + 1):
+        while k < len(magic_gates) and magic_gates[k][0] == index:
+            new_magic.append((len(new_clifford.queue), magic_gates[k][1]))
+            k += 1
+        if index == len(queue):
+            break
+        for gate in _local_form(queue[index], made):
+            if gate.name == "rzz":
+                new_magic.append((len(new_clifford.queue), gate))
+            else:
+                new_clifford.add(gate)
+    if k != len(magic_gates):
+        raise ValueError("The magic gates' breakpoints must be non-decreasing.")
+    return new_magic, new_clifford
+
+
+def _local_form(gate, made: dict) -> list:
+    """``gate`` as one-qubit Clifford gates and ``RZZ(-pi/2)`` rotations, up to a
+    global phase, if it is a CZ, CNOT, CY or SWAP; ``[gate]`` otherwise. The
+    new gates hold no parameter to train, so one object per kind and qubits,
+    kept in ``made``, serves every occurrence."""
+    if gate.name not in ("cz", "cx", "cy", "swap"):
+        return [gate]
+    return _local_gates(gate.name, *gate.qubits, made)
+
+
+def _local_gates(name: str, a: int, b: int, made: dict) -> list:
+    def one(kind, *qubits):
+        key = (kind, qubits)
+        if key not in made:
+            made[key] = (
+                gates.RZZ(*qubits, -np.pi / 2, trainable=False)
+                if kind == "rzz"
+                else getattr(gates, kind)(*qubits)
+            )
+        return made[key]
+
+    if name == "cz":
+        return [one("S", a), one("S", b), one("rzz", a, b)]
+    if name == "cx":
+        return [one("H", b), *_local_gates("cz", a, b, made), one("H", b)]
+    if name == "cy":
+        return [one("SDG", b), *_local_gates("cx", a, b, made), one("S", b)]
+    return [  # swap
+        *_local_gates("cx", a, b, made),
+        *_local_gates("cx", b, a, made),
+        *_local_gates("cx", a, b, made),
+    ]
+
+
 def _engine(engine, base: type, default: type):
     """``engine``, or a ``default()`` one if ``None``; it must be a ``base``."""
     if engine is None:
@@ -576,7 +883,7 @@ def _engine(engine, base: type, default: type):
 _PROGRESS_DELAY = 1.0
 
 
-def _progress_bar(
+def _progress_chunks(
     rotations,
     bond,
     description: str,
@@ -584,13 +891,15 @@ def _progress_bar(
     delay: float = _PROGRESS_DELAY,
 ):
     """
-    Iterate over ``rotations``, drawing a progress bar once the loop has run
-    for ``delay`` seconds (:data:`_PROGRESS_DELAY` by default), with the bond
-    dimension ``bond()`` returns when it is not ``None``.
+    Split ``rotations`` into consecutive chunks for an engine to apply at once,
+    drawing a progress bar once they have run for ``delay`` seconds
+    (:data:`_PROGRESS_DELAY` by default), with the bond dimension ``bond()``
+    returns when it is not ``None``. Without the bar, everything is one chunk.
     """
     rotations = list(rotations)
     if not enabled or not rotations:
-        yield from rotations
+        if rotations:
+            yield rotations
         return
     every = max(1, len(rotations) // 200)  # refresh chi ~200 times at most
     with tqdm(
@@ -604,10 +913,10 @@ def _progress_bar(
         "{rate_fmt} eta {remaining}{postfix}",
         leave=True,
     ) as bar:
-        for step, rotation in enumerate(rotations, 1):
-            yield rotation
-            if step % every == 0 or step == len(rotations):
-                chi = bond()
-                if chi is not None:
-                    bar.set_postfix_str(f"chi={chi}", refresh=False)
-            bar.update()
+        for start in range(0, len(rotations), every):
+            chunk = rotations[start : start + every]
+            yield chunk
+            chi = bond()
+            if chi is not None:
+                bar.set_postfix_str(f"chi={chi}", refresh=False)
+            bar.update(len(chunk))

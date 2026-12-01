@@ -320,8 +320,9 @@ def test_handles_follow_the_device_and_are_destroyed():
         _NUMPY_CUQUANTUM, create_handle=create, destroy_handle=destroyed.append
     )
     engine = CuTensorNetEngine(cuquantum=api)
+    model = HSMPO(HardwareEfficient(nqubits=3, nlayers=2), tn_engine=engine)
     assert created == []  # handles are created on first use only
-    HSMPO(HardwareEfficient(nqubits=3, nlayers=2), tn_engine=engine)
+    model.expectation("ZZI")
     assert created == [0]
     _FakeCuda.current = 1
     try:
