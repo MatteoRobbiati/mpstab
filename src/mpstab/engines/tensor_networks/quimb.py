@@ -1,4 +1,20 @@
-"""Tensor-network engine backed by quimb."""
+"""
+Tensor-network engine backed by quimb.
+
+States are quimb ``MatrixProductState`` objects and operators quimb
+``MatrixProductOperator`` objects. On the numpy backend the engine only
+translates between quimb's tensors and the plain ``(left, phys, right)`` site
+arrays the shared kernels of :class:`~mpstab.engines.TensorNetworkEngine` work
+on; on the jax and torch backends it runs quimb's own contractions, so that
+autodiff can follow every operation.
+
+quimb stores the tensors of a chain with their indices in the order
+``(left, right, phys)``, and drops the missing bond at the two ends of the
+chain (a first site is ``(right, phys)``, a last one ``(left, phys)``). The
+helpers below convert between that layout and the kernels' layout, where
+every site has both bonds (size 1 at the ends) and the physical index sits in
+the middle.
+"""
 
 from __future__ import annotations
 
@@ -25,9 +41,7 @@ from mpstab.pauli import PAULI_MATRICES
 try:
     import jax.numpy as jnp
 
-    from mpstab.engines.tensor_networks._jax_linalg import (
-        install as _install_jax_linalg,
-    )
+    from mpstab.engines.tensor_networks import _jax_linalg
 except ImportError:
     jnp = None
 try:
@@ -77,12 +91,23 @@ _PAULI_SUM_CHUNK = 64
 #: the MPO (``2 * mpo``, a conjugation) falls back to a generic contraction.
 _PAULI_ATTR = "_mpstab_pauli"
 
-#: Attribute caching an MPS's gauge: ``(center, tids, arrays, inds)``.
+#: Attribute caching an MPS's gauge:
+#: ``(center, tensor_ids, site_arrays, site_indices)``.
 _GAUGE_ATTR = "_mpstab_gauge"
 
 
 def _pauli_product_mpo(pauli_string: str):
-    """The bond-dimension-1 MPO of a Pauli string."""
+    """
+    The bond-dimension-1 MPO of a Pauli string: a tensor product of one 2x2
+    Pauli matrix per site, with no entanglement between sites.
+
+    Args:
+        pauli_string: one letter among ``I``, ``X``, ``Y``, ``Z`` per qubit
+            (lower case accepted).
+
+    Returns:
+        A quimb ``MatrixProductOperator``.
+    """
     return MPO_product_operator(
         [PAULI_MATRICES[label.upper()] for label in pauli_string]
     )
@@ -92,6 +117,11 @@ class _CanonicalMPS:
     """
     A quimb ``MatrixProductState`` seen as a list of ``(left, phys, right)``
     arrays in mixed canonical form, for :mod:`._core.kernels`.
+
+    This is the site view :meth:`QuimbEngine.state_sites` returns. It
+    supports ``len``, item access and item assignment over the sites, an
+    integer ``center`` attribute (the orthogonality center) and ``commit()``,
+    which writes the changes back into the MPS.
 
     The orthogonality center is cached on the MPS itself together with the
     exact array object held by each site, and trusted only while the MPS holds
@@ -104,97 +134,150 @@ class _CanonicalMPS:
 
     Arrays are loaded lazily, and only the ones a kernel changed are written
     back, so the cost of an operation scales with the sites it touches.
+
+    Attributes:
+        mps: the wrapped quimb MPS.
+        n_sites: number of sites (qubits) of the chain.
+        center: the orthogonality center.
+        tensor_ids: quimb's id of each site's tensor, in chain order.
+        site_indices: each site's quimb index names, in quimb's
+            ``(left, right, phys)`` order.
+        stored_arrays: each site's array as quimb holds it, or ``None`` for a
+            site assigned since the last commit (a "dirty" site).
+        loaded_arrays: ``{site: array}`` of the sites already converted to the
+            kernels' ``(left, phys, right)`` layout.
     """
 
     def __init__(self, mps: MatrixProductState):
+        """
+        Wrap ``mps``, reusing its cached gauge when still valid, or
+        canonicalizing it otherwise.
+
+        Args:
+            mps: the quimb MPS to view (canonicalized in place if needed).
+        """
         self.mps = mps
-        self.L = mps.L
+        self.n_sites = mps.L
         tensor_map = mps.tensor_map
         gauge = getattr(mps, _GAUGE_ATTR, None)
         if gauge is not None:
-            center, tids, arrays, inds = gauge
-            # Exactly L tensors: an extra one (``gate_(..., contract=False)``)
+            center, tensor_ids, cached_arrays, site_indices = gauge
+            # Exactly n_sites tensors: an extra one (``gate_(..., contract=False)``)
             # changes the state while leaving the site arrays untouched. And
             # still read-only: a deep copy's arrays are writable, so they may
             # have been written into.
-            if len(tids) == self.L == len(tensor_map) and all(
-                tid in tensor_map
-                and tensor_map[tid].data is array
-                and not array.flags.writeable
-                for tid, array in zip(tids, arrays)
+            if len(tensor_ids) == self.n_sites == len(tensor_map) and all(
+                tensor_id in tensor_map
+                and tensor_map[tensor_id].data is cached_array
+                and not cached_array.flags.writeable
+                for tensor_id, cached_array in zip(tensor_ids, cached_arrays)
             ):
-                self.center, self.tids, self.inds = center, tids, inds
-                self.stored = list(arrays)
-                self.loaded = {}
+                self.center = center
+                self.tensor_ids = tensor_ids
+                self.site_indices = site_indices
+                self.stored_arrays = list(cached_arrays)
+                self.loaded_arrays = {}
                 return
         self._standardize()
 
     def _standardize(self):
-        """Put every tensor in quimb's ``lrp`` order and canonicalize to site 0."""
-        mps, L = self.mps, self.L
-        self.tids, self.inds = [], []
-        for i in range(L):
-            (tid,) = mps._get_tids_from_tags(mps.site_tag(i), which="any")
-            bonds = []
-            if i > 0:
-                bonds.append(mps.bond(i - 1, i))
-            if i < L - 1:
-                bonds.append(mps.bond(i, i + 1))
-            inds = (*bonds, mps.site_ind(i))
-            mps.tensor_map[tid].transpose_(*inds)
-            self.tids.append(tid)
-            self.inds.append(inds)
-        self.stored = [mps.tensor_map[tid].data for tid in self.tids]
-        self.loaded = {}
-        self.center = kernels.move_center(self, L - 1, 0)
+        """
+        Put every tensor in quimb's ``(left, right, phys)`` order and
+        canonicalize the chain with its center at site 0.
+
+        A fixed index order lets :meth:`__getitem__` and :meth:`commit`
+        convert with plain transposes; the canonicalization is a gauge change
+        that leaves the state itself untouched.
+        """
+        mps, n_sites = self.mps, self.n_sites
+        self.tensor_ids, self.site_indices = [], []
+        for site in range(n_sites):
+            (tensor_id,) = mps._get_tids_from_tags(mps.site_tag(site), which="any")
+            bond_indices = []
+            if site > 0:
+                bond_indices.append(mps.bond(site - 1, site))
+            if site < n_sites - 1:
+                bond_indices.append(mps.bond(site, site + 1))
+            site_indices = (*bond_indices, mps.site_ind(site))
+            mps.tensor_map[tensor_id].transpose_(*site_indices)
+            self.tensor_ids.append(tensor_id)
+            self.site_indices.append(site_indices)
+        self.stored_arrays = [
+            mps.tensor_map[tensor_id].data for tensor_id in self.tensor_ids
+        ]
+        self.loaded_arrays = {}
+        self.center = kernels.move_center(self, n_sites - 1, 0)
 
     def __len__(self) -> int:
-        return self.L
+        """The number of sites."""
+        return self.n_sites
 
-    def __getitem__(self, i: int) -> np.ndarray:
-        if i not in self.loaded:
-            data = np.asarray(self.stored[i])
-            if self.L == 1:
-                data = data[None, :, None]
-            elif i == 0:
-                data = data.T[None]  # (r, p) -> (1, p, r)
-            elif i == self.L - 1:
-                data = data[:, :, None]  # (l, p) -> (l, p, 1)
+    def __getitem__(self, site: int) -> np.ndarray:
+        """
+        The array of ``site`` in the kernels' ``(left, phys, right)`` layout.
+
+        quimb's array is converted on first access (adding the size-1 bonds
+        missing at the chain ends) and kept for later accesses.
+        """
+        if site not in self.loaded_arrays:
+            site_array = np.asarray(self.stored_arrays[site])
+            if self.n_sites == 1:
+                site_array = site_array[None, :, None]  # (p,) -> (1, p, 1)
+            elif site == 0:
+                site_array = site_array.T[None]  # (r, p) -> (1, p, r)
+            elif site == self.n_sites - 1:
+                site_array = site_array[:, :, None]  # (l, p) -> (l, p, 1)
             else:
-                data = data.transpose(0, 2, 1)  # (l, r, p) -> (l, p, r)
-            self.loaded[i] = data
-        return self.loaded[i]
+                site_array = site_array.transpose(0, 2, 1)  # (l, r, p) -> (l, p, r)
+            self.loaded_arrays[site] = site_array
+        return self.loaded_arrays[site]
 
-    def __setitem__(self, i: int, array: np.ndarray):
-        self.loaded[i] = array
-        self.stored[i] = None  # dirty
+    def __setitem__(self, site: int, array: np.ndarray):
+        """
+        Replace the array of ``site`` (``(left, phys, right)`` layout); it
+        reaches the MPS only on :meth:`commit`.
+        """
+        self.loaded_arrays[site] = array
+        self.stored_arrays[site] = None  # dirty: write back on commit
 
     def commit(self):
-        """Write the changed arrays back to the MPS and cache the gauge."""
-        tensor_map, L = self.mps.tensor_map, self.L
-        for i, array in self.loaded.items():
-            if self.stored[i] is not None:
-                continue
-            if L == 1:
-                data = array[0, :, 0]
-            elif i == 0:
-                data = array[0].T
-            elif i == L - 1:
-                data = array[:, :, 0]
+        """
+        Write the changed arrays back to the MPS and cache the gauge.
+
+        Each assigned site is converted back to quimb's layout and stored in
+        its tensor. All site arrays are then made read-only and recorded on
+        the MPS with the current center, so the next view can trust the
+        canonical form without recomputing it.
+        """
+        tensor_map, n_sites = self.mps.tensor_map, self.n_sites
+        for site, array in self.loaded_arrays.items():
+            if self.stored_arrays[site] is not None:
+                continue  # loaded but not changed
+            if n_sites == 1:
+                quimb_array = array[0, :, 0]  # (1, p, 1) -> (p,)
+            elif site == 0:
+                quimb_array = array[0].T  # (1, p, r) -> (r, p)
+            elif site == n_sites - 1:
+                quimb_array = array[:, :, 0]  # (l, p, 1) -> (l, p)
             else:
-                data = array.transpose(0, 2, 1)
-            tensor = tensor_map[self.tids[i]]
-            tensor.modify(data=data, inds=self.inds[i])
-            self.stored[i] = tensor.data
+                quimb_array = array.transpose(0, 2, 1)  # (l, p, r) -> (l, r, p)
+            tensor = tensor_map[self.tensor_ids[site]]
+            tensor.modify(data=quimb_array, inds=self.site_indices[site])
+            self.stored_arrays[site] = tensor.data
         # Read-only, so an in-place write raises instead of silently
         # invalidating the cached gauge, here or on a ``copy_state`` copy
         # sharing these arrays.
-        for array in self.stored:
-            array.flags.writeable = False
+        for stored_array in self.stored_arrays:
+            stored_array.flags.writeable = False
         setattr(
             self.mps,
             _GAUGE_ATTR,
-            (self.center, self.tids, tuple(self.stored), self.inds),
+            (
+                self.center,
+                self.tensor_ids,
+                tuple(self.stored_arrays),
+                self.site_indices,
+            ),
         )
 
 
@@ -202,41 +285,65 @@ def _mpo_to_sites(mpo: MatrixProductOperator) -> list[np.ndarray]:
     """
     The MPO's site tensors as ``(left, 4, right)`` complex arrays, the middle
     index being ``2 * out + in`` (quimb's upper index is the output).
+
+    Merging the two physical indices into one makes an operator look like an
+    MPS with physical dimension 4, so the same kernels can canonicalize and
+    truncate it.
+
+    Args:
+        mpo: a quimb MPO.
+
+    Returns:
+        One array per site, with size-1 bonds at the chain ends.
     """
-    L = mpo.L
-    sites = []
-    for i in range(L):
-        inds = [mpo.upper_ind(i), mpo.lower_ind(i)]
-        if i > 0:
-            inds.insert(0, mpo.bond(i - 1, i))
-        if i < L - 1:
-            inds.append(mpo.bond(i, i + 1))
-        data = np.asarray(mpo[i].transpose(*inds).data, dtype=complex)
-        if i == 0:
-            data = data[None]
-        if i == L - 1:
-            data = data[..., None]
-        left, right = data.shape[0], data.shape[-1]
-        sites.append(data.reshape(left, 4, right))
-    return sites
+    n_sites = mpo.L
+    operator_sites = []
+    for site in range(n_sites):
+        index_order = [mpo.upper_ind(site), mpo.lower_ind(site)]
+        if site > 0:
+            index_order.insert(0, mpo.bond(site - 1, site))
+        if site < n_sites - 1:
+            index_order.append(mpo.bond(site, site + 1))
+        site_array = np.asarray(mpo[site].transpose(*index_order).data, dtype=complex)
+        if site == 0:
+            site_array = site_array[None]  # add the missing left bond
+        if site == n_sites - 1:
+            site_array = site_array[..., None]  # add the missing right bond
+        left_bond, right_bond = site_array.shape[0], site_array.shape[-1]
+        operator_sites.append(site_array.reshape(left_bond, 4, right_bond))
+    return operator_sites
 
 
 def _sites_to_mpo(sites: list[np.ndarray], like: MatrixProductOperator):
-    """Inverse of :func:`_mpo_to_sites`, with ``like``'s index names and tags."""
-    L = len(sites)
-    arrays = []
-    for i, site in enumerate(sites):
-        tensor = site.reshape(site.shape[0], 2, 2, site.shape[-1])  # (l, k, b, r)
-        if L == 1:
-            arrays.append(tensor[0, :, :, 0])
-        elif i == 0:
-            arrays.append(tensor[0].transpose(2, 0, 1))  # (r, k, b)
-        elif i == L - 1:
-            arrays.append(tensor[..., 0])  # (l, k, b)
+    """
+    Inverse of :func:`_mpo_to_sites`: a quimb MPO from ``(left, 4, right)``
+    site arrays.
+
+    Args:
+        sites: one ``(left, 4, right)`` array per site, middle index
+            ``2 * out + in``.
+        like: the MPO whose index names and tags the result copies.
+
+    Returns:
+        A quimb ``MatrixProductOperator``.
+    """
+    n_sites = len(sites)
+    quimb_arrays = []
+    # Index letters: l/r left/right bond, k upper (output), b lower (input).
+    for site, site_array in enumerate(sites):
+        split_array = site_array.reshape(
+            site_array.shape[0], 2, 2, site_array.shape[-1]
+        )  # (l, k, b, r)
+        if n_sites == 1:
+            quimb_arrays.append(split_array[0, :, :, 0])
+        elif site == 0:
+            quimb_arrays.append(split_array[0].transpose(2, 0, 1))  # (r, k, b)
+        elif site == n_sites - 1:
+            quimb_arrays.append(split_array[..., 0])  # (l, k, b)
         else:
-            arrays.append(tensor.transpose(0, 3, 1, 2))  # (l, r, k, b)
+            quimb_arrays.append(split_array.transpose(0, 3, 1, 2))  # (l, r, k, b)
     return MatrixProductOperator(
-        arrays,
+        quimb_arrays,
         shape="lrud",
         upper_ind_id=like.upper_ind_id,
         lower_ind_id=like.lower_ind_id,
@@ -245,23 +352,26 @@ def _sites_to_mpo(sites: list[np.ndarray], like: MatrixProductOperator):
     )
 
 
-def _qibo_circuit_to_quimb(nqubits: int, qibo_circ, **circuit_kwargs) -> CircuitMPS:
+def _qibo_circuit_to_quimb(nqubits: int, qibo_circuit, **circuit_kwargs) -> CircuitMPS:
     """
-    Convert a qibo circuit into a quimb ``CircuitMPS``. Measurement gates are
-    skipped.
+    Convert a qibo circuit into a quimb ``CircuitMPS``, applying its gates one
+    by one. Measurement gates are skipped.
 
     Args:
         nqubits: circuit width.
-        qibo_circ: the qibo circuit to convert.
+        qibo_circuit: the qibo circuit to convert.
         circuit_kwargs: forwarded to the ``CircuitMPS`` constructor, e.g.
             ``max_bond`` and ``to_backend``.
+
+    Returns:
+        The quimb circuit; its ``psi`` attribute is the final MPS.
 
     Raises:
         ValueError: on a gate with no quimb equivalent in :data:`GATE_MAP`.
     """
     circuit = CircuitMPS(nqubits, **circuit_kwargs)
 
-    for gate in qibo_circ.queue:
+    for gate in qibo_circuit.queue:
         name = getattr(gate, "name", None)
         quimb_name = GATE_MAP.get(name)
         if quimb_name == "measure":
@@ -271,6 +381,8 @@ def _qibo_circuit_to_quimb(nqubits: int, qibo_circ, **circuit_kwargs) -> Circuit
 
         parameters = getattr(gate, "parameters", ())
         qubits = getattr(gate, "qubits", ())
+        # Trainable parametrized gates are marked so autodiff backends can
+        # differentiate through their parameters.
         parametrized = isinstance(gate, ParametrizedGate) and getattr(
             gate, "trainable", True
         )
@@ -286,26 +398,54 @@ def _pauli_sum_mpo(paulis: list[str], coefficients) -> MatrixProductOperator:
     """
     ``sum_t c_t P_t`` as an MPO: block-diagonal site tensors, one block per
     string, compressed once to its exact rank.
+
+    Each Pauli string is a bond-1 MPO; stacking ``T`` of them along a new bond
+    index gives a bond-``T`` MPO that is their sum, with the coefficients
+    folded into the first site. The first site is a row (one entry per term),
+    the last a column, the middle ones diagonal in the term index.
+
+    Args:
+        paulis: Pauli strings of equal length.
+        coefficients: one coefficient per string.
+
+    Returns:
+        A quimb ``MatrixProductOperator``, compressed with :data:`_EXACT_CUTOFF`.
     """
     nqubits = len(paulis[0])
     coefficients = np.asarray(coefficients, dtype=complex)
-    sites = [np.stack([PAULI_MATRICES[p[j]] for p in paulis]) for j in range(nqubits)]
-    sites[0] = sites[0] * coefficients[:, None, None]  # (term, up, down)
+    # site_stacks[site][term] is the 2x2 Pauli matrix of that term on that site.
+    site_stacks = [
+        np.stack([PAULI_MATRICES[pauli[site]] for pauli in paulis])
+        for site in range(nqubits)
+    ]
+    site_stacks[0] = site_stacks[0] * coefficients[:, None, None]  # (term, up, down)
     if nqubits == 1:
-        return MatrixProductOperator([sites[0].sum(axis=0)])
-    arrays = [sites[0]]
-    for site in sites[1:-1]:
-        block = np.zeros((len(paulis), *site.shape), dtype=complex)
-        block[np.arange(len(paulis)), np.arange(len(paulis))] = site
-        arrays.append(block)  # (left, right, up, down)
-    arrays.append(sites[-1])
-    operator = MatrixProductOperator(arrays)
+        return MatrixProductOperator([site_stacks[0].sum(axis=0)])
+    quimb_arrays = [site_stacks[0]]
+    for site_stack in site_stacks[1:-1]:
+        block = np.zeros((len(paulis), *site_stack.shape), dtype=complex)
+        block[np.arange(len(paulis)), np.arange(len(paulis))] = site_stack
+        quimb_arrays.append(block)  # (left, right, up, down)
+    quimb_arrays.append(site_stacks[-1])
+    operator = MatrixProductOperator(quimb_arrays)
     operator.compress(cutoff=_EXACT_CUTOFF)
     return operator
 
 
 def _array_module(backend: str):
-    """The array module of a quimb backend: numpy, ``jax.numpy`` or torch."""
+    """
+    The array module of a quimb backend.
+
+    Args:
+        backend: ``"numpy"``, ``"jax"`` or ``"torch"``.
+
+    Returns:
+        ``numpy``, ``jax.numpy`` or ``torch``.
+
+    Raises:
+        ValueError: on an unknown backend name.
+        ImportError: if the backend's package is not installed.
+    """
     if backend == "numpy":
         return np
     if backend not in ("jax", "torch"):
@@ -321,7 +461,7 @@ def _array_module(backend: str):
     if backend == "jax":
         # jax's SVD derivative is nan on repeated zero singular values, which
         # an MPS evolved from a product state hits at its first compressions.
-        _install_jax_linalg()
+        _jax_linalg.install()
     return module
 
 
@@ -338,6 +478,13 @@ class QuimbEngine(TensorNetworkEngine):
     :class:`~mpstab.engines.TensorNetworkEngine`. The jax and torch backends,
     which may need to differentiate through the state, run quimb's own
     contractions and compressions instead.
+
+    Attributes:
+        backend: the quimb array backend, ``"numpy"``, ``"jax"`` or
+            ``"torch"``.
+        np: the array module of ``backend`` (``numpy``, ``jax.numpy`` or
+            ``torch``).
+        svd_cutoff: see :attr:`TensorNetworkEngine.svd_cutoff`.
     """
 
     def __init__(
@@ -353,12 +500,17 @@ class QuimbEngine(TensorNetworkEngine):
                 and ``0.0`` truncates only through ``max_bond_dimension``. Many
                 small-angle rotations leave Schmidt values below the default,
                 so exact comparisons need ``0.0``.
+
+        Raises:
+            ValueError: on an unknown backend.
+            ImportError: if the backend's package is not installed.
         """
         self.svd_cutoff = svd_cutoff
         self.np = _array_module(backend)
         self.backend = backend
 
     def __getstate__(self):
+        """The engine's attributes for pickling, without the array module."""
         # The array module does not pickle, which sending the engine to another
         # process (noisy_expectation with n_workers) needs; the backend name
         # is enough to restore it.
@@ -367,31 +519,53 @@ class QuimbEngine(TensorNetworkEngine):
         return state
 
     def __setstate__(self, state):
+        """Restore a pickled engine, re-importing its array module."""
         self.__dict__.update(state)
         self.np = _array_module(self.backend)
 
     def _to_backend(self, mpo):
-        """Move an MPO's arrays onto the engine's backend, when it needs it."""
+        """
+        Move an MPO's arrays onto the engine's backend, when it needs it.
+
+        quimb builds MPOs from numpy arrays; jax accepts them as they are, but
+        torch needs its own tensors.
+
+        Args:
+            mpo: a quimb MPO, modified in place.
+
+        Returns:
+            The same MPO.
+        """
         if self.backend == "torch":
             mpo.apply_to_arrays(self.np.as_tensor)
         return mpo
 
-    def _pauli_exp(self, pauli_string: str, theta: float):
+    def _pauli_exp(self, pauli_string: str, angle: float):
         """
-        The backend MPO for ``exp(-i theta/2 P)``, from Euler's formula
-        ``cos(theta/2) I - i sin(theta/2) P``.
+        The backend MPO for ``exp(-i angle/2 P)``, from Euler's formula
+        ``cos(angle/2) I - i sin(angle/2) P`` (valid because ``P^2 = I``).
+
+        The sum of two bond-1 MPOs is a bond-2 MPO, built with the backend's
+        ``cos`` and ``sin`` so autodiff can follow ``angle``.
+
+        Args:
+            pauli_string: the Pauli string ``P``.
+            angle: the rotation angle (a backend scalar on jax and torch).
+
+        Returns:
+            A quimb MPO on the engine's backend.
         """
         identity = self._to_backend(MPO_identity(len(pauli_string), phys_dim=2))
         pauli = self._to_backend(_pauli_product_mpo(pauli_string))
         if self.backend == "torch":
-            theta = self.np.as_tensor(theta)
+            angle = self.np.as_tensor(angle)
 
-        return (self.np.cos(theta / 2) * identity).add_MPO(
-            -1j * self.np.sin(theta / 2) * pauli
+        return (self.np.cos(angle / 2) * identity).add_MPO(
+            -1j * self.np.sin(angle / 2) * pauli
         )
 
     @property
-    def _fast(self) -> bool:
+    def _uses_shared_kernels(self) -> bool:
         """
         Whether the shared site-array algorithms apply. They run on plain
         NumPy, so the jax and torch backends, which may need to differentiate
@@ -402,12 +576,12 @@ class QuimbEngine(TensorNetworkEngine):
     @property
     def has_site_view(self) -> bool:
         """Only on numpy: jax and torch run quimb's own, differentiable path."""
-        return self._fast
+        return self._uses_shared_kernels
 
     @property
     def has_operator_sites(self) -> bool:
         """Only on numpy: jax and torch run quimb's own, differentiable path."""
-        return self._fast
+        return self._uses_shared_kernels
 
     # -- representation --------------------------------------------------
 
@@ -417,23 +591,50 @@ class QuimbEngine(TensorNetworkEngine):
         initial_state_circuit: Any,
         max_bond_dimension: int | None = None,
     ):
-        """Build the MPS by running ``initial_state_circuit`` through quimb."""
+        """
+        Build the MPS by running ``initial_state_circuit`` through quimb.
+
+        Args:
+            n: number of qubits.
+            initial_state_circuit: the qibo circuit preparing the state.
+            max_bond_dimension: truncation cap, or ``None`` for no cap.
+
+        Returns:
+            A quimb ``MatrixProductState`` on the engine's backend.
+        """
         return _qibo_circuit_to_quimb(
             nqubits=n,
-            qibo_circ=initial_state_circuit,
+            qibo_circuit=initial_state_circuit,
             max_bond=max_bond_dimension,
             to_backend=self.np.asarray,
         ).psi
 
     def pauli_mpo(self, pauli_string: str | object):
-        """Build the MPO for a Pauli string."""
+        """
+        Build the MPO for a Pauli string, tagged with the string itself so
+        :meth:`pauli_string_of` can recognise it later.
+
+        Args:
+            pauli_string: one letter among ``I``, ``X``, ``Y``, ``Z`` per qubit.
+
+        Returns:
+            A bond-1 quimb ``MatrixProductOperator`` on the engine's backend.
+        """
         mpo = _pauli_product_mpo(pauli_string)
         mpo.add_tag("MPO")
         setattr(mpo, _PAULI_ATTR, "".join(pauli_string).upper())
         return self._to_backend(mpo)
 
     def pauli_string_of(self, operator: MatrixProductOperator) -> str | None:
-        """The string a :meth:`pauli_mpo` result stands for; ``None`` otherwise."""
+        """
+        The string a :meth:`pauli_mpo` result stands for.
+
+        Args:
+            operator: a quimb MPO.
+
+        Returns:
+            The upper-case Pauli string, or ``None`` for any other MPO.
+        """
         return getattr(operator, _PAULI_ATTR, None)
 
     def state_sites(self, state_circuit: MatrixProductState) -> _CanonicalMPS:
@@ -443,8 +644,17 @@ class QuimbEngine(TensorNetworkEngine):
         consecutive operations do not re-canonicalize it; a state with no valid
         cache (fresh, or changed outside the engine) is canonicalized in place
         first, a gauge change that leaves the state itself untouched.
+
+        Args:
+            state_circuit: a quimb MPS.
+
+        Returns:
+            The site view of the MPS.
+
+        Raises:
+            NotImplementedError: on the jax and torch backends.
         """
-        if not self._fast:
+        if not self._uses_shared_kernels:
             raise NotImplementedError(
                 f"The site view is plain NumPy; the {self.backend!r} backend "
                 "runs quimb's own contractions instead."
@@ -452,26 +662,55 @@ class QuimbEngine(TensorNetworkEngine):
         return _CanonicalMPS(state_circuit)
 
     def operator_sites(self, operator: MatrixProductOperator) -> list:
-        """The MPO as ``(left, 4, right)`` arrays, middle index ``2 * out + in``."""
+        """
+        The MPO as ``(left, 4, right)`` arrays, middle index ``2 * out + in``.
+
+        Args:
+            operator: a quimb MPO.
+
+        Returns:
+            One complex numpy array per site.
+        """
         return _mpo_to_sites(operator)
 
     def operator_from_sites(self, sites: list, like: MatrixProductOperator):
-        """A quimb MPO from site arrays, with ``like``'s index names and tags."""
+        """
+        A quimb MPO from ``(left, 4, right)`` site arrays.
+
+        Args:
+            sites: one array per site, middle index ``2 * out + in``.
+            like: the MPO whose index names and tags the result copies.
+
+        Returns:
+            A quimb ``MatrixProductOperator``.
+        """
         return _sites_to_mpo(sites, like)
 
     def state_from_sites(self, sites: list, center: int = 0) -> MatrixProductState:
         """
         A quimb MPS from ``(left, phys, right)`` site arrays, two sites or more.
-        The gauge (``center``) is not carried over: the next site view
-        re-canonicalizes.
+
+        Args:
+            sites: one array per site.
+            center: orthogonality center of ``sites``. It is not carried over:
+                the next site view re-canonicalizes.
+
+        Returns:
+            A quimb ``MatrixProductState``.
+
+        Raises:
+            ValueError: on fewer than two sites.
         """
-        L = len(sites)
-        if L < 2:
+        n_sites = len(sites)
+        if n_sites < 2:
             raise ValueError("A quimb MPS from site arrays needs two sites or more.")
-        data = [sites[0][0].T]  # (1, p, r) -> (r, p)
-        data += [site.transpose(0, 2, 1) for site in sites[1 : L - 1]]
-        data.append(sites[-1][:, :, 0])  # (l, p, 1) -> (l, p)
-        return MatrixProductState(data, shape="lrp")
+        # quimb's "lrp" layout drops the size-1 bonds at the chain ends.
+        quimb_arrays = [sites[0][0].T]  # (1, p, r) -> (r, p)
+        quimb_arrays += [
+            site_array.transpose(0, 2, 1) for site_array in sites[1 : n_sites - 1]
+        ]  # (l, p, r) -> (l, r, p)
+        quimb_arrays.append(sites[-1][:, :, 0])  # (l, p, 1) -> (l, p)
+        return MatrixProductState(quimb_arrays, shape="lrp")
 
     def copy_state(self, state_circuit: MatrixProductState):
         """
@@ -482,14 +721,20 @@ class QuimbEngine(TensorNetworkEngine):
         tensor's array rather than write into it, so neither state can change
         the other. The cached canonical form is carried over, so the copy
         needs no re-canonicalization. Other backends get a deep copy.
+
+        Args:
+            state_circuit: a quimb MPS.
+
+        Returns:
+            A new quimb MPS.
         """
-        if not self._fast:
+        if not self._uses_shared_kernels:
             return copy.deepcopy(state_circuit)
-        state = state_circuit.copy()
+        state_copy = state_circuit.copy()
         gauge = getattr(state_circuit, _GAUGE_ATTR, None)
         if gauge is not None:
-            setattr(state, _GAUGE_ATTR, gauge)
-        return state
+            setattr(state_copy, _GAUGE_ATTR, gauge)
+        return state_copy
 
     # -- quimb's own path on the autodiff backends -------------------------
 
@@ -506,11 +751,21 @@ class QuimbEngine(TensorNetworkEngine):
         meet the output. Reindexing the bra instead would evaluate
         ``<psi|O^T|psi>``, which differs for any operator with an odd number
         of Y's.
+
+        Args:
+            state_circuit: a quimb MPS.
+            operator: a quimb MPO on as many sites.
+
+        Returns:
+            The real expectation value: a float on numpy, a backend scalar
+            otherwise.
         """
-        if self._fast:
+        if self._uses_shared_kernels:
             return super().expval(state_circuit, operator)
         norm = self.squared_norm(state_circuit).real
-        ket = state_circuit.reindex({f"k{i}": f"b{i}" for i in range(state_circuit.L)})
+        ket = state_circuit.reindex(
+            {f"k{site}": f"b{site}" for site in range(state_circuit.L)}
+        )
         bra = state_circuit.H
         return (bra & operator & ket).contract(
             backend=self.backend, optimize="greedy"
@@ -518,13 +773,19 @@ class QuimbEngine(TensorNetworkEngine):
 
     def pauli_expvals(self, state_circuit: MatrixProductState, paulis):
         """
-        Normalised expectation values of many Pauli strings on one state: a
-        real array on the numpy backend, a list of backend scalars otherwise,
-        so jax and torch values stay traced for autodiff.
+        Normalised expectation values of many Pauli strings on one state.
+
+        Args:
+            state_circuit: a quimb MPS.
+            paulis: iterable of Pauli strings.
+
+        Returns:
+            A real array on the numpy backend, a list of backend scalars
+            otherwise, so jax and torch values stay traced for autodiff.
         """
-        if self._fast:
+        if self._uses_shared_kernels:
             return super().pauli_expvals(state_circuit, paulis)
-        return [self.expval(state_circuit, self.pauli_mpo(p)) for p in paulis]
+        return [self.expval(state_circuit, self.pauli_mpo(pauli)) for pauli in paulis]
 
     def pauli_transitions(
         self,
@@ -534,11 +795,19 @@ class QuimbEngine(TensorNetworkEngine):
         normalize: bool = True,
     ):
         """
-        Transition amplitudes ``<bra|P|ket>``, with ``normalize`` divided by the
-        norms of both states: a complex array on the numpy backend, a list of
-        backend scalars otherwise.
+        Transition amplitudes ``<bra|P|ket>`` of many Pauli strings.
+
+        Args:
+            bra_state: a quimb MPS for ``<bra|``.
+            ket_state: a quimb MPS for ``|ket>``.
+            paulis: iterable of Pauli strings.
+            normalize: divide by the norms of both states.
+
+        Returns:
+            A complex array on the numpy backend, a list of backend scalars
+            otherwise.
         """
-        if self._fast:
+        if self._uses_shared_kernels:
             return super().pauli_transitions(bra_state, ket_state, paulis, normalize)
         norm = (
             np.sqrt(
@@ -547,13 +816,15 @@ class QuimbEngine(TensorNetworkEngine):
             if normalize
             else 1.0
         )
-        ket = ket_state.reindex({f"k{i}": f"b{i}" for i in range(ket_state.L)})
+        # Same index convention as expval: the ket's physical index becomes
+        # the operator's input index b{site}.
+        ket = ket_state.reindex({f"k{site}": f"b{site}" for site in range(ket_state.L)})
         return [
-            (bra_state.H & self.pauli_mpo(p) & ket).contract(
+            (bra_state.H & self.pauli_mpo(pauli) & ket).contract(
                 backend=self.backend, optimize="greedy"
             )
             / norm
-            for p in paulis
+            for pauli in paulis
         ]
 
     def apply_pauli_sum(
@@ -569,7 +840,17 @@ class QuimbEngine(TensorNetworkEngine):
         The terms are stacked into block-diagonal MPOs of
         :data:`_PAULI_SUM_CHUNK` terms each, compressed exactly and summed (a
         sum of local strings keeps a small bond), and the result is applied to
-        the state and compressed to ``max_bond_dimension``.
+        the state and compressed to ``max_bond_dimension``. Chunking bounds
+        the bond dimension of each uncompressed block.
+
+        Args:
+            state_circuit: a quimb MPS (left untouched).
+            paulis: iterable of Pauli strings ``P_t``.
+            coefficients: iterable of the matching coefficients ``c_t``.
+            max_bond_dimension: bond cap of the result, or ``None``.
+
+        Returns:
+            A new quimb MPS.
         """
         paulis, coefficients = list(paulis), list(coefficients)
         operator = None
@@ -589,10 +870,16 @@ class QuimbEngine(TensorNetworkEngine):
 
     def squared_norm(self, state_circuit: MatrixProductState):
         """
-        ``<psi|psi>``: a float read off the canonical center on the numpy
-        backend, quimb's backend scalar otherwise so it stays differentiable.
+        ``<psi|psi>`` of a quimb MPS.
+
+        Args:
+            state_circuit: a quimb MPS.
+
+        Returns:
+            A float read off the canonical center on the numpy backend,
+            quimb's backend scalar otherwise so it stays differentiable.
         """
-        if self._fast:
+        if self._uses_shared_kernels:
             return super().squared_norm(state_circuit)
         return state_circuit.norm(squared=True)
 
@@ -608,8 +895,14 @@ class QuimbEngine(TensorNetworkEngine):
         compress: the shared windowed kernel on the numpy backend, quimb's
         ``gate_with_mpo`` (which recompresses the whole chain, with the same
         truncation rule) otherwise.
+
+        Args:
+            state_circuit: a quimb MPS, modified in place.
+            generator: the Pauli string generating the rotation.
+            angle: the rotation angle.
+            max_bond_dimension: bond cap after compression.
         """
-        if self._fast:
+        if self._uses_shared_kernels:
             return super().pauli_rot(
                 state_circuit, generator, angle, max_bond_dimension
             )
@@ -619,11 +912,17 @@ class QuimbEngine(TensorNetworkEngine):
 
     def rotation_operator(self, generator: str, angle: float):
         """
-        ``exp(-i angle/2 generator)`` in a form :meth:`apply_rotation` accepts:
-        a ``(generator, angle)`` tuple on the numpy backend, the backend MPO
-        otherwise.
+        ``exp(-i angle/2 generator)`` in a form :meth:`apply_rotation` accepts.
+
+        Args:
+            generator: the Pauli string generating the rotation.
+            angle: the rotation angle.
+
+        Returns:
+            A ``(generator, angle)`` tuple on the numpy backend, the backend
+            MPO otherwise.
         """
-        if self._fast:
+        if self._uses_shared_kernels:
             return generator.upper(), float(angle)
         return self._pauli_exp(generator, angle)
 
@@ -633,7 +932,14 @@ class QuimbEngine(TensorNetworkEngine):
         rotation,
         max_bond_dimension: int | None,
     ):
-        """Apply a :meth:`rotation_operator` result to the state in place."""
+        """
+        Apply a :meth:`rotation_operator` result to the state in place.
+
+        Args:
+            state_circuit: a quimb MPS, modified in place.
+            rotation: a ``(generator, angle)`` tuple or a backend MPO.
+            max_bond_dimension: bond cap after compression, or ``None``.
+        """
         if isinstance(rotation, tuple):
             generator, angle = rotation
             return self.pauli_rot(state_circuit, generator, angle, max_bond_dimension)
@@ -653,8 +959,17 @@ class QuimbEngine(TensorNetworkEngine):
         ``R^dag . operator . R`` for ``R = exp(-i angle/2 generator)``: the
         shared windowed kernel on the numpy backend, two compressed quimb
         MPO-MPO products otherwise (``R(angle)^dag == R(-angle)``).
+
+        Args:
+            operator: a quimb MPO.
+            generator: the Pauli string generating the rotation.
+            angle: the rotation angle.
+            max_bond_dimension: bond cap after each compression.
+
+        Returns:
+            The conjugated quimb MPO.
         """
-        if self._fast:
+        if self._uses_shared_kernels:
             return super().conjugate_operator(
                 operator, generator, angle, max_bond_dimension
             )
@@ -673,43 +988,72 @@ class QuimbEngine(TensorNetworkEngine):
     # -- everything else -----------------------------------------------------
 
     def bond_dimension(self, state_circuit: MatrixProductState) -> int:
-        """The largest bond dimension of the MPS."""
+        """
+        The largest bond dimension of the MPS.
+
+        Args:
+            state_circuit: a quimb MPS.
+
+        Returns:
+            Its largest bond.
+        """
         return state_circuit.max_bond()
 
     def operator_site_arrays(self, operator: MatrixProductOperator) -> list:
         """
         The MPO's site tensors as numpy arrays ordered ``(left, right, k, b)``,
-        ``k`` the upper (output) and ``b`` the lower (input) index.
+        ``k`` the upper (output) and ``b`` the lower (input) index, boundary
+        bonds as singleton axes.
+
+        Args:
+            operator: a quimb MPO.
+
+        Returns:
+            One complex numpy array per site.
         """
-        arrays = []
+        site_arrays = []
         for site in range(operator.L):
             tensor = operator[site]
-            left = list(bonds(operator[site - 1], tensor)) if site > 0 else []
-            right = (
+            left_bond_indices = (
+                list(bonds(operator[site - 1], tensor)) if site > 0 else []
+            )
+            right_bond_indices = (
                 list(bonds(tensor, operator[site + 1])) if site < operator.L - 1 else []
             )
-            order = left + right + [operator.upper_ind(site), operator.lower_ind(site)]
-            array = np.asarray(tensor.transpose(*order).data, dtype=complex)
-            if not left:
-                array = array[None, ...]
-            if not right:
-                array = array[:, None, ...]
-            arrays.append(array)
-        return arrays
+            index_order = (
+                left_bond_indices
+                + right_bond_indices
+                + [operator.upper_ind(site), operator.lower_ind(site)]
+            )
+            site_array = np.asarray(tensor.transpose(*index_order).data, dtype=complex)
+            if not left_bond_indices:
+                site_array = site_array[None, ...]
+            if not right_bond_indices:
+                site_array = site_array[:, None, ...]
+            site_arrays.append(site_array)
+        return site_arrays
 
     def pauli_sum_mpo(self, terms: dict) -> MatrixProductOperator:
         """
-        The MPO of ``sum_P c_P P``.
+        The MPO of ``sum_P c_P P``, summed with quimb's MPO addition.
+
+        Args:
+            terms: ``{pauli_string: c_P}`` map.
+
+        Returns:
+            A quimb ``MatrixProductOperator``.
 
         Raises:
             ValueError: if ``terms`` is empty.
         """
         if not terms:
             raise ValueError("Cannot build the MPO of an empty Pauli sum.")
-        mpos = [c * self.pauli_mpo(p) for p, c in terms.items()]
-        total = mpos[0]
-        for mpo in mpos[1:]:
-            total = total + mpo
+        term_mpos = [
+            coefficient * self.pauli_mpo(pauli) for pauli, coefficient in terms.items()
+        ]
+        total = term_mpos[0]
+        for term_mpo in term_mpos[1:]:
+            total = total + term_mpo
         return total
 
     def minimize_energy(
@@ -722,7 +1066,22 @@ class QuimbEngine(TensorNetworkEngine):
         max_sweeps: int,
         verbosity: int,
     ) -> dict:
-        """Two-site DMRG with quimb's ``DMRG2``, on a copy of ``initial_state``."""
+        """
+        Two-site DMRG with quimb's ``DMRG2``, on a copy of ``initial_state``.
+
+        Args:
+            operator: the Hamiltonian MPO.
+            initial_state: the starting MPS (left untouched).
+            bond_dims: bond dimension of each sweep.
+            cutoff: singular-value cutoff of the sweeps.
+            tol: energy tolerance that declares convergence.
+            max_sweeps: maximum number of sweeps.
+            verbosity: quimb's verbosity level.
+
+        Returns:
+            A dict with the optimized ``state``, its ``energy``, whether it
+            ``converged`` and the per-sweep ``energy_history``.
+        """
         dmrg = DMRG2(
             operator,
             bond_dims=bond_dims,
@@ -735,14 +1094,27 @@ class QuimbEngine(TensorNetworkEngine):
             "energy": float(np.real(dmrg.energy)),
             "converged": converged,
             "energy_history": [
-                float(np.real(e)) for e in getattr(dmrg, "energies", None) or []
+                float(np.real(sweep_energy))
+                for sweep_energy in getattr(dmrg, "energies", None) or []
             ],
         }
 
     def circuit_truncation_fidelity(
         self, nqubits: int, circuit, max_bond_dimension: int | None
     ) -> float:
-        """quimb's ``CircuitMPS.fidelity_estimate`` after running ``circuit``."""
+        """
+        quimb's ``CircuitMPS.fidelity_estimate`` after running ``circuit``
+        gate by gate as a plain MPS: the product of the fidelities kept at
+        each truncation.
+
+        Args:
+            nqubits: circuit width.
+            circuit: the qibo circuit.
+            max_bond_dimension: bond cap of the plain MPS, or ``None``.
+
+        Returns:
+            The estimated fidelity with the exact state.
+        """
         return _qibo_circuit_to_quimb(
-            nqubits=nqubits, qibo_circ=circuit, max_bond=max_bond_dimension
+            nqubits=nqubits, qibo_circuit=circuit, max_bond=max_bond_dimension
         ).fidelity_estimate()
