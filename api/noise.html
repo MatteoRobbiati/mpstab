@@ -225,6 +225,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -1206,7 +1207,10 @@ distinct patterns are split into contiguous blocks, so the result is
 identical for any value; each extra process costs a start-up of
 about a second, so it pays off only when there are many patterns or
 the MPS is large. Transition amplitudes are evaluated in this
-process.</p></li>
+process. Workers start the way the tensor-network engine asks
+(<code class="xref py py-attr docutils literal notranslate"><span class="pre">process_start_method</span></code>):
+<code class="docutils literal notranslate"><span class="pre">&quot;spawn&quot;</span></code> for a GPU engine, which needs the calling script’s
+<code class="docutils literal notranslate"><span class="pre">if</span> <span class="pre">__name__</span> <span class="pre">==</span> <span class="pre">&quot;__main__&quot;:</span></code> guard.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>

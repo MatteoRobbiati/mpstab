@@ -225,6 +225,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -363,7 +364,9 @@ resynthesis cost grows as more of the circuit is included:</p>
     <span class="nb">print</span><span class="p">(</span><span class="n">resynth</span><span class="o">.</span><span class="n">n_gates</span><span class="p">,</span> <span class="n">resynth</span><span class="o">.</span><span class="n">n_two_qubit_gates</span><span class="p">)</span>
 </pre></div>
 </div>
-<p>A partial cut leaves a pure-Clifford residual (<code class="docutils literal notranslate"><span class="pre">resynth.residual_tableau</span></code>): the
+<p>A partial cut leaves a pure-Clifford residual (<code class="docutils literal notranslate"><span class="pre">resynth.residual_circuit</span></code>, a
+qibo circuit; <code class="docutils literal notranslate"><span class="pre">hs.stab_engine.is_identity(resynth.residual_circuit)</span></code> tells
+whether it is trivial): the
 <code class="docutils literal notranslate"><span class="pre">&quot;pauli&quot;</span></code> route of <a class="reference internal" href="../../api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.expectation_at_cut" title="mpstab.evolutors.hqsmpo.HQSMPO.expectation_at_cut"><code class="xref py py-meth docutils literal notranslate"><span class="pre">expectation_at_cut()</span></code></a>
 folds it into the sampled Pauli terms automatically before grouping (see the
 module docstring of <a class="reference internal" href="../../api/evolutors.html#module-mpstab.evolutors.hqsmpo" title="mpstab.evolutors.hqsmpo"><code class="xref py py-mod docutils literal notranslate"><span class="pre">mpstab.evolutors.hqsmpo</span></code></a>); the <code class="docutils literal notranslate"><span class="pre">&quot;shadows&quot;</span></code>

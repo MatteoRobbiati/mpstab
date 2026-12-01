@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Using Ansätze" href="using_ansatze.html"><link rel="prev" title="MPSTAB as a Qibo Backend Provider" href="qibo_backend_provider.html">
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Running on a GPU" href="running_on_gpu.html"><link rel="prev" title="MPSTAB as a Qibo Backend Provider" href="qibo_backend_provider.html">
         <link rel="prefetch" href="../_static/logo/mpstab_logo_light.svg" as="image">
         <link rel="prefetch" href="../_static/logo/mpstab_logo_dark.svg" as="image">
 
@@ -225,6 +225,7 @@
 <ul class="current">
 <li class="toctree-l1"><a class="reference internal" href="qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -372,6 +373,37 @@ network. Engines are passed at construction, or swapped later with
 <span class="c1"># Uses Quimb tensor network engine by default</span>
 </pre></div>
 </div>
+<dl class="simple">
+<dt><strong>cuTensorNet Engine</strong></dt><dd><ul class="simple">
+<li><p>Runs on: an NVIDIA GPU, through CuPy and
+<a class="reference external" href="https://docs.nvidia.com/cuda/cuquantum/latest/cutensornet/">cuTensorNet</a></p></li>
+<li><p>Same algorithms and truncation rule as the Quimb engine, so the same
+results up to roundoff; <code class="docutils literal notranslate"><span class="pre">dtype=&quot;complex64&quot;</span></code> trades accuracy for speed</p></li>
+<li><p>Meant for: large bond dimensions, where the QR and SVD of the bond-doubled
+windows dominate the run time. At small bond dimensions the cost of each
+GPU call dominates instead. Timings and setup: <a class="reference internal" href="running_on_gpu.html#running-on-gpu"><span class="std std-ref">Running on a GPU</span></a>.</p></li>
+<li><p>Not covered: DMRG, <code class="docutils literal notranslate"><span class="pre">truncation_fidelity_pure_tn</span></code>, the adjoint gradient
+(<code class="docutils literal notranslate"><span class="pre">gradient(method=&quot;flips&quot;)</span></code> works), entangled initial states</p></li>
+<li><p>Install: <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;mpstab[cutensornet]&quot;</span></code> (CUDA 12)</p></li>
+</ul>
+</dd>
+</dl>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab</span><span class="w"> </span><span class="kn">import</span> <span class="n">HQSMPO</span><span class="p">,</span> <span class="n">HSMPO</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines</span><span class="w"> </span><span class="kn">import</span> <span class="n">CuTensorNetEngine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">HardwareEfficient</span>
+
+<span class="n">ansatz</span> <span class="o">=</span> <span class="n">HardwareEfficient</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">40</span><span class="p">,</span> <span class="n">nlayers</span><span class="o">=</span><span class="mi">6</span><span class="p">)</span>
+<span class="n">simulator</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span>
+    <span class="n">ansatz</span><span class="o">=</span><span class="n">ansatz</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="o">=</span><span class="mi">256</span><span class="p">,</span> <span class="n">tn_engine</span><span class="o">=</span><span class="n">CuTensorNetEngine</span><span class="p">()</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">simulator</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="s2">&quot;Z&quot;</span> <span class="o">*</span> <span class="mi">40</span><span class="p">))</span>
+
+<span class="c1"># The head/tail split runs on the GPU too.</span>
+<span class="n">split</span> <span class="o">=</span> <span class="n">HQSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">,</span> <span class="n">tn_engine</span><span class="o">=</span><span class="n">CuTensorNetEngine</span><span class="p">(</span><span class="n">svd_cutoff</span><span class="o">=</span><span class="mf">0.0</span><span class="p">))</span>
+</pre></div>
+</div>
+<p>The engine runs on CuPy’s current device; <code class="docutils literal notranslate"><span class="pre">cupy.cuda.Device(1).use()</span></code>
+selects another GPU.</p>
 </section>
 <section id="native-engines">
 <h3>Native Engines<a class="headerlink" href="#native-engines" title="Link to this heading">¶</a></h3>
@@ -415,6 +447,33 @@ tensor-network engine supports neither DMRG nor the head/tail split of
 </pre></div>
 </div>
 </section>
+<section id="writing-a-tensor-network-engine">
+<h2>Writing a Tensor-Network Engine<a class="headerlink" href="#writing-a-tensor-network-engine" title="Link to this heading">¶</a></h2>
+<p>A new tensor-network engine describes how it stores states and operators;
+the MPS algorithms come from <code class="xref py py-class docutils literal notranslate"><span class="pre">TensorNetworkEngine</span></code>.
+It implements:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">build_circuit_mps</span></code> and <code class="docutils literal notranslate"><span class="pre">pauli_mpo</span></code>;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">state_sites</span></code>: the state as a sequence of <code class="docutils literal notranslate"><span class="pre">(left,</span> <span class="pre">phys,</span> <span class="pre">right)</span></code> arrays
+in mixed canonical form, with a <code class="docutils literal notranslate"><span class="pre">center</span></code> attribute and a <code class="docutils literal notranslate"><span class="pre">commit()</span></code>
+that writes changed sites back;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">operator_sites</span></code> / <code class="docutils literal notranslate"><span class="pre">operator_from_sites</span></code> / <code class="docutils literal notranslate"><span class="pre">operator_site_arrays</span></code> for
+the operator side (the head/tail split of <code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code>);</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">linalg</span></code>, if its arrays are not NumPy: a <a class="reference internal" href="../api/engines.html#mpstab.engines.Linalg" title="mpstab.engines.Linalg"><code class="xref py py-class docutils literal notranslate"><span class="pre">Linalg</span></code></a>
+with the array module and the <code class="docutils literal notranslate"><span class="pre">qr</span></code> and <code class="docutils literal notranslate"><span class="pre">svd</span></code> the kernels call.</p></li>
+</ul>
+<p>An engine that keeps its own arrays can store its states as
+<a class="reference internal" href="../api/engines.html#mpstab.engines.SiteMPS" title="mpstab.engines.SiteMPS"><code class="xref py py-class docutils literal notranslate"><span class="pre">SiteMPS</span></code></a>, which is already a site view (its
+<code class="docutils literal notranslate"><span class="pre">state_sites</span></code> returns the state itself), and its operators as
+<a class="reference internal" href="../api/engines.html#mpstab.engines.SiteMPO" title="mpstab.engines.SiteMPO"><code class="xref py py-class docutils literal notranslate"><span class="pre">SiteMPO</span></code></a>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">CuTensorNetEngine</span></code> is a complete example: it implements only these hooks
+and inherits every algorithm.</p>
+<p>An engine that runs its own algorithms instead, as the native one does, can
+skip the site view: it then implements <code class="docutils literal notranslate"><span class="pre">expval</span></code>, <code class="docutils literal notranslate"><span class="pre">pauli_rot</span></code> and
+<code class="docutils literal notranslate"><span class="pre">squared_norm</span></code> itself (and <code class="docutils literal notranslate"><span class="pre">conjugate_operator</span></code> for <code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code>), and the
+base class uses them in place of the shared kernels
+(<code class="docutils literal notranslate"><span class="pre">has_site_view</span></code> / <code class="docutils literal notranslate"><span class="pre">has_operator_sites</span></code> are then <code class="docutils literal notranslate"><span class="pre">False</span></code>).</p>
+</section>
 <section id="tips-for-efficient-simulation">
 <h2>Tips for Efficient Simulation<a class="headerlink" href="#tips-for-efficient-simulation" title="Link to this heading">¶</a></h2>
 <ol class="arabic simple">
@@ -449,6 +508,7 @@ tensor-network engine supports neither DMRG nor the head/tail split of
 <h2>Further Reading<a class="headerlink" href="#further-reading" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p><a class="reference external" href="https://quimb.readthedocs.io/">Quimb Documentation</a></p></li>
+<li><p><a class="reference external" href="https://docs.nvidia.com/cuda/cuquantum/latest/cutensornet/">cuTensorNet Documentation</a></p></li>
 <li><p><a class="reference external" href="https://quantumlib.org/reference/python/stim/">Stim Documentation</a></p></li>
 <li><p><a class="reference internal" href="../api/engines.html"><span class="doc">Engines</span></a></p></li>
 </ul>
@@ -460,12 +520,12 @@ tensor-network engine supports neither DMRG nor the head/tail split of
       <footer>
         
         <div class="related-pages">
-          <a class="next-page" href="using_ansatze.html">
+          <a class="next-page" href="running_on_gpu.html">
               <div class="page-info">
                 <div class="context">
                   <span>Next</span>
                 </div>
-                <div class="title">Using Ansätze</div>
+                <div class="title">Running on a GPU</div>
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
@@ -525,6 +585,7 @@ tensor-network engine supports neither DMRG nor the head/tail split of
 </ul>
 </li>
 <li><a class="reference internal" href="#engine-configuration">Engine Configuration</a></li>
+<li><a class="reference internal" href="#writing-a-tensor-network-engine">Writing a Tensor-Network Engine</a></li>
 <li><a class="reference internal" href="#tips-for-efficient-simulation">Tips for Efficient Simulation</a></li>
 <li><a class="reference internal" href="#example-adaptive-bond-dimension">Example: Adaptive Bond Dimension</a></li>
 <li><a class="reference internal" href="#further-reading">Further Reading</a></li>

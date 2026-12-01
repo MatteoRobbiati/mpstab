@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -303,7 +304,6 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">stim</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.measurement.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">ExpectationResult</span><span class="p">,</span>
@@ -313,7 +313,7 @@
     <span class="n">weighted_mean_and_variance</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.measurement.pauli_expansion</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-    <span class="n">fold_pool_through_tableau</span><span class="p">,</span>
+    <span class="n">fold_pool_through_residual</span><span class="p">,</span>
     <span class="n">fold_truncation_l2</span><span class="p">,</span>
     <span class="n">pool_pauli_terms</span><span class="p">,</span>
     <span class="n">sample_pauli_strings</span><span class="p">,</span>
@@ -564,8 +564,10 @@
             <span class="n">diagnostics</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">abs</span><span class="p">(</span><span class="n">coefficient</span><span class="p">),</span> <span class="n">l1</span><span class="p">,</span> <span class="n">l2</span><span class="p">,</span> <span class="n">ensemble</span><span class="o">.</span><span class="n">retained_weight</span><span class="p">))</span>
 
         <span class="n">pooled</span> <span class="o">=</span> <span class="n">pool_pauli_terms</span><span class="p">(</span><span class="n">ensembles</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_tableau</span> <span class="o">!=</span> <span class="n">stim</span><span class="o">.</span><span class="n">Tableau</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">nqubits</span><span class="p">):</span>
-            <span class="n">pooled</span> <span class="o">=</span> <span class="n">fold_pool_through_tableau</span><span class="p">(</span><span class="n">pooled</span><span class="p">,</span> <span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_tableau</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">is_identity</span><span class="p">(</span><span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_circuit</span><span class="p">):</span>
+            <span class="n">pooled</span> <span class="o">=</span> <span class="n">fold_pool_through_residual</span><span class="p">(</span>
+                <span class="n">pooled</span><span class="p">,</span> <span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_circuit</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span>
+            <span class="p">)</span>
 
         <span class="n">truncation_l1</span><span class="p">,</span> <span class="n">truncation_l2</span><span class="p">,</span> <span class="n">retained_weight</span> <span class="o">=</span> <span class="n">_aggregate_truncation</span><span class="p">(</span>
             <span class="n">diagnostics</span>

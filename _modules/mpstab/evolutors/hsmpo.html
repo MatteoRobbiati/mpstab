@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -298,7 +299,6 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">stim</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">tqdm.auto</span><span class="w"> </span><span class="kn">import</span> <span class="n">tqdm</span>
 
@@ -315,7 +315,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">Ansatz</span><span class="p">,</span> <span class="n">CircuitAnsatz</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.compile</span><span class="w"> </span><span class="kn">import</span> <span class="n">compile_noise</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.mc_noise_estimator</span><span class="w"> </span><span class="kn">import</span> <span class="n">noisy_expectation</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">conjugate</span><span class="p">,</span> <span class="n">pauli_light_cone</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">pauli_light_cone</span>
 
 
 <div class="viewcode-block" id="HSMPO">
@@ -447,29 +447,6 @@
             <span class="n">max_bond_dimension</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="p">,</span>
         <span class="p">)</span></div>
 
-
-    <span class="nd">@staticmethod</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_conjugate_rotation</span><span class="p">(</span>
-        <span class="n">rotation</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">],</span> <span class="n">tableau</span><span class="p">:</span> <span class="n">stim</span><span class="o">.</span><span class="n">Tableau</span>
-    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        Conjugate a Pauli rotation by a Clifford tableau:</span>
-<span class="sd">        ``U exp(-i angle/2 G) U^dag = exp(-i angle/2 U G U^dag)``.</span>
-
-<span class="sd">        ``U G U^dag = +-G&#39;`` is again a Pauli string, so the sign moves into the</span>
-<span class="sd">        angle and the result is still a ``(generator, angle)`` rotation.</span>
-
-<span class="sd">        Args:</span>
-<span class="sd">            rotation: ``(generator, angle)``, the generator a Pauli string.</span>
-<span class="sd">            tableau: the Clifford ``U``. Pass ``tableau.inverse()`` to get</span>
-<span class="sd">                ``U^dag R U``, as in :func:`~mpstab.pauli.conjugate`.</span>
-
-<span class="sd">        Returns:</span>
-<span class="sd">            ``(generator, angle)`` for the conjugated rotation.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span> <span class="o">=</span> <span class="n">rotation</span>
-        <span class="n">conjugated</span><span class="p">,</span> <span class="n">sign</span> <span class="o">=</span> <span class="n">conjugate</span><span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">tableau</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">conjugated</span><span class="p">,</span> <span class="n">sign</span> <span class="o">*</span> <span class="n">angle</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_partition</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
@@ -930,11 +907,17 @@
 <span class="n">_PROGRESS_DELAY</span> <span class="o">=</span> <span class="mf">1.0</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_progress_bar</span><span class="p">(</span><span class="n">rotations</span><span class="p">,</span> <span class="n">bond</span><span class="p">,</span> <span class="n">description</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">enabled</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_progress_bar</span><span class="p">(</span>
+    <span class="n">rotations</span><span class="p">,</span>
+    <span class="n">bond</span><span class="p">,</span>
+    <span class="n">description</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">enabled</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">delay</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">_PROGRESS_DELAY</span><span class="p">,</span>
+<span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Iterate over ``rotations``, drawing a progress bar once the loop has run</span>
-<span class="sd">    for :data:`_PROGRESS_DELAY` seconds, with the bond dimension ``bond()``</span>
-<span class="sd">    returns when it is not ``None``.</span>
+<span class="sd">    for ``delay`` seconds (:data:`_PROGRESS_DELAY` by default), with the bond</span>
+<span class="sd">    dimension ``bond()`` returns when it is not ``None``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">rotations</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">rotations</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">enabled</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">rotations</span><span class="p">:</span>
@@ -945,7 +928,7 @@
         <span class="n">total</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">),</span>
         <span class="n">desc</span><span class="o">=</span><span class="n">description</span><span class="p">,</span>
         <span class="n">unit</span><span class="o">=</span><span class="s2">&quot;rot&quot;</span><span class="p">,</span>
-        <span class="n">delay</span><span class="o">=</span><span class="n">_PROGRESS_DELAY</span><span class="p">,</span>
+        <span class="n">delay</span><span class="o">=</span><span class="n">delay</span><span class="p">,</span>
         <span class="n">ascii</span><span class="o">=</span><span class="s2">&quot; ━&quot;</span><span class="p">,</span>
         <span class="n">colour</span><span class="o">=</span><span class="s2">&quot;green&quot;</span><span class="p">,</span>
         <span class="n">bar_format</span><span class="o">=</span><span class="s2">&quot;</span><span class="si">{desc}</span><span class="s2"> </span><span class="si">{bar}</span><span class="s2"> </span><span class="si">{n_fmt}</span><span class="s2">/</span><span class="si">{total_fmt}</span><span class="s2"> rotations &quot;</span>

@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -301,8 +302,9 @@
 <span class="sd">    target = U(residual) . U(head)</span>
 <span class="sd">    &lt;target|O|target&gt; = &lt;head 0| residual^dag . O . residual |head 0&gt;</span>
 
-<span class="sd">The residual is therefore reabsorbed into the observable with a Clifford</span>
-<span class="sd">simulator (:func:`~mpstab.pauli.conjugate`), never with dense matrices.</span>
+<span class="sd">The residual is therefore reabsorbed into the observable by the model&#39;s</span>
+<span class="sd">stabilizers engine, which backpropagates the observable through the residual</span>
+<span class="sd">circuit, never with dense matrices.</span>
 
 <span class="sd">A synthesiser is a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`</span>
 <span class="sd">holding its own options. Three are available, one module each:</span>
@@ -314,9 +316,8 @@
 <span class="sd">- :class:`~mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis`: the textbook</span>
 <span class="sd">  decomposition, with an identity residual.</span>
 
-<span class="sd">``synthesize(paulis, angles)`` returns ``(head, residual_tableau,</span>
-<span class="sd">residual_gates)``, with ``head`` in the gate-list format of</span>
-<span class="sd">:mod:`~mpstab.qpu.synthesis.utils`.</span>
+<span class="sd">``synthesize(paulis, angles)`` returns ``(head, residual_gates)``, both in the</span>
+<span class="sd">gate-list format of :mod:`~mpstab.qpu.synthesis.utils`.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">HeadSynthesis</span>

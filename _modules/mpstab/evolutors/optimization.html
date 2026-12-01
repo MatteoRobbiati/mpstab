@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -299,7 +300,8 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks</span><span class="w"> </span><span class="kn">import</span> <span class="n">_mps_kernels</span> <span class="k">as</span> <span class="n">kernels</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core</span><span class="w"> </span><span class="kn">import</span> <span class="n">kernels</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core.linalg</span><span class="w"> </span><span class="kn">import</span> <span class="n">NUMPY</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
 
 
@@ -408,12 +410,15 @@
 <span class="sd">    ``psi_j``; the backward pass applies the inverse rotations to the</span>
 <span class="sd">    costate and takes one transition amplitude per rotation in ``sites``.</span>
 
-<span class="sd">    Everything runs on the windowed kernels of :mod:`._mps_kernels`, on plain</span>
+<span class="sd">    Everything runs on the windowed kernels of :mod:`._core.kernels`, on plain</span>
 <span class="sd">    lists of site arrays: a checkpoint is a shallow copy of the list, since the</span>
 <span class="sd">    kernels replace arrays rather than write into them.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        engine: a :class:`~mpstab.engines.QuimbEngine` on the numpy backend.</span>
+<span class="sd">        engine: a tensor-network engine with a site view, state import and</span>
+<span class="sd">            Pauli sums (:attr:`~mpstab.engines.TensorNetworkEngine.has_site_view`,</span>
+<span class="sd">            :attr:`~mpstab.engines.TensorNetworkEngine.has_pauli_sum`); the</span>
+<span class="sd">            kernels run on its arrays (:attr:`~mpstab.engines.TensorNetworkEngine.linalg`).</span>
 <span class="sd">        initial_state: the initial MPS, left untouched.</span>
 <span class="sd">        generators, angles: the chain, ``exp(-i angle/2 generator)`` in order.</span>
 <span class="sd">        sites: increasing indices of the rotations to differentiate.</span>
@@ -428,27 +433,32 @@
 <span class="sd">        the state and of the costate.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">cutoff</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">truncation_cutoff</span>
+    <span class="n">linalg</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">linalg</span>
     <span class="n">arrays</span><span class="p">,</span> <span class="n">center</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">site_arrays</span><span class="p">(</span><span class="n">initial_state</span><span class="p">)</span>
     <span class="n">checkpoints</span> <span class="o">=</span> <span class="p">[(</span><span class="nb">list</span><span class="p">(</span><span class="n">arrays</span><span class="p">),</span> <span class="n">center</span><span class="p">)]</span>
     <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">generators</span><span class="p">,</span> <span class="n">angles</span><span class="p">):</span>
         <span class="n">center</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">pauli_rotation</span><span class="p">(</span>
-            <span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">,</span> <span class="n">cutoff</span>
+            <span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">,</span> <span class="n">linalg</span>
         <span class="p">)</span>
         <span class="n">checkpoints</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">list</span><span class="p">(</span><span class="n">arrays</span><span class="p">),</span> <span class="n">center</span><span class="p">))</span>
-    <span class="n">norm</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">)</span>
+    <span class="n">norm</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">linalg</span><span class="p">)</span>
     <span class="n">value</span> <span class="o">=</span> <span class="p">(</span>
         <span class="nb">float</span><span class="p">(</span>
-            <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">_expectations</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">arrays</span><span class="p">),</span> <span class="n">center</span><span class="p">,</span> <span class="n">observables</span><span class="p">)))</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span>
+                    <span class="n">weights</span><span class="p">,</span> <span class="n">_expectations</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">arrays</span><span class="p">),</span> <span class="n">center</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">linalg</span><span class="p">)</span>
+                <span class="p">)</span>
+            <span class="p">)</span>
         <span class="p">)</span>
         <span class="o">/</span> <span class="n">norm</span>
     <span class="p">)</span>
 
     <span class="n">costate</span><span class="p">,</span> <span class="n">costate_center</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">site_arrays</span><span class="p">(</span>
         <span class="n">engine</span><span class="o">.</span><span class="n">apply_pauli_sum</span><span class="p">(</span>
-            <span class="n">engine</span><span class="o">.</span><span class="n">state_from_arrays</span><span class="p">(</span><span class="n">arrays</span><span class="p">),</span> <span class="n">observables</span><span class="p">,</span> <span class="n">weights</span><span class="p">,</span> <span class="n">costate_bond</span>
+            <span class="n">engine</span><span class="o">.</span><span class="n">state_from_sites</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">),</span> <span class="n">observables</span><span class="p">,</span> <span class="n">weights</span><span class="p">,</span> <span class="n">costate_bond</span>
         <span class="p">)</span>
     <span class="p">)</span>
-    <span class="n">initial</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">costate</span><span class="p">,</span> <span class="n">costate_center</span><span class="p">)</span>
+    <span class="n">initial</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">costate</span><span class="p">,</span> <span class="n">costate_center</span><span class="p">,</span> <span class="n">linalg</span><span class="p">)</span>
     <span class="n">derivatives</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">generators</span><span class="p">))</span>
     <span class="n">wanted</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">sites</span><span class="p">)</span>
     <span class="n">n_rotations</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">generators</span><span class="p">)</span>
@@ -461,19 +471,24 @@
                 <span class="o">-</span><span class="n">angles</span><span class="p">[</span><span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">],</span>
                 <span class="n">costate_bond</span><span class="p">,</span>
                 <span class="n">cutoff</span><span class="p">,</span>
+                <span class="n">linalg</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="n">n_rotations</span> <span class="o">+=</span> <span class="mi">1</span>
         <span class="k">if</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">wanted</span><span class="p">:</span>
             <span class="n">amplitude</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">pauli_transitions</span><span class="p">(</span>
-                <span class="n">costate</span><span class="p">,</span> <span class="n">checkpoints</span><span class="p">[</span><span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">][</span><span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="n">generators</span><span class="p">[</span><span class="n">j</span><span class="p">]]</span>
+                <span class="n">costate</span><span class="p">,</span> <span class="n">checkpoints</span><span class="p">[</span><span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">][</span><span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="n">generators</span><span class="p">[</span><span class="n">j</span><span class="p">]],</span> <span class="n">linalg</span>
             <span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
             <span class="n">derivatives</span><span class="p">[</span><span class="n">j</span><span class="p">]</span> <span class="o">=</span> <span class="n">amplitude</span><span class="o">.</span><span class="n">imag</span> <span class="o">/</span> <span class="n">norm</span>
-    <span class="n">kept</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">costate</span><span class="p">,</span> <span class="n">costate_center</span><span class="p">)</span> <span class="o">/</span> <span class="n">initial</span> <span class="k">if</span> <span class="n">initial</span> <span class="k">else</span> <span class="mf">1.0</span>
+    <span class="n">kept</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">kernels</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">costate</span><span class="p">,</span> <span class="n">costate_center</span><span class="p">,</span> <span class="n">linalg</span><span class="p">)</span> <span class="o">/</span> <span class="n">initial</span>
+        <span class="k">if</span> <span class="n">initial</span>
+        <span class="k">else</span> <span class="mf">1.0</span>
+    <span class="p">)</span>
     <span class="k">return</span> <span class="n">value</span><span class="p">,</span> <span class="n">derivatives</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">,</span> <span class="p">[</span><span class="n">norm</span><span class="p">,</span> <span class="n">kept</span><span class="p">]</span></div>
 
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_expectations</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">paulis</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_expectations</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">linalg</span><span class="o">=</span><span class="n">NUMPY</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Unnormalized ``&lt;psi|P|psi&gt;`` for each string, visiting them in order of</span>
 <span class="sd">    their first non-identity site so the center sweeps the chain once.</span>
@@ -486,8 +501,8 @@
     <span class="p">):</span>
         <span class="n">window</span> <span class="o">=</span> <span class="n">windows</span><span class="p">[</span><span class="n">k</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">window</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">window</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">center</span> <span class="o">&lt;=</span> <span class="n">window</span><span class="p">[</span><span class="mi">1</span><span class="p">]:</span>
-            <span class="n">center</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">move_center</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">window</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
-        <span class="n">values</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">pauli_expectation</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">paulis</span><span class="p">[</span><span class="n">k</span><span class="p">])</span>
+            <span class="n">center</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">move_center</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">window</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">linalg</span><span class="p">)</span>
+        <span class="n">values</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">pauli_expectation</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">paulis</span><span class="p">[</span><span class="n">k</span><span class="p">],</span> <span class="n">linalg</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">values</span>
 </pre></div>
         </article>
