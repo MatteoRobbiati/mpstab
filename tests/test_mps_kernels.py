@@ -1,6 +1,8 @@
 """The BLAS-heavy factorizations behind the windowed MPS kernels: Cholesky QR
 and the Gram-matrix truncation must agree with Householder QR and the SVD."""
 
+import itertools
+
 import numpy as np
 import pytest
 from qibo import Circuit
@@ -281,6 +283,24 @@ def test_batched_rotations_match_one_at_a_time():
     for generator, angle in rotations:
         engine.pauli_rot(single, generator, angle, None)
     probes = ["ZIIIII", "XYIIZI", "IIIZZZ", "YIXIZX"]
+    np.testing.assert_allclose(
+        engine.pauli_expvals(batched, probes),
+        engine.pauli_expvals(single, probes),
+        atol=1e-12,
+    )
+
+
+def test_fusion_does_not_move_a_rotation_past_a_later_gate():
+    """A rotation fused into a gate must not reset its other site: ``IXI`` must
+    stay after the ``IYZ`` gate, which acts on site 1 after the ``XXI`` gate."""
+    rotations = [("XXI", 0.7), ("IYZ", 0.9), ("ZII", 0.4), ("IXI", 1.3)]
+    engine = QuimbEngine(svd_cutoff=0.0)
+    batched = engine.build_circuit_mps(3, Circuit(3), None)
+    single = engine.build_circuit_mps(3, Circuit(3), None)
+    engine.pauli_rots(batched, rotations, None)
+    for generator, angle in rotations:
+        engine.pauli_rot(single, generator, angle, None)
+    probes = ["".join(p) for p in itertools.product("IXYZ", repeat=3)]
     np.testing.assert_allclose(
         engine.pauli_expvals(batched, probes),
         engine.pauli_expvals(single, probes),
