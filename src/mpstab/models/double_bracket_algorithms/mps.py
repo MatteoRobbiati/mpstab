@@ -4,28 +4,27 @@ from typing import Sequence
 
 import numpy as np
 import quimb.tensor as qtn
-import scipy.linalg as sla
+
+from mpstab.engines.tensor_networks._core.linalg import Linalg, NumpyLinalg
 
 
-def svd(matrix: np.ndarray):
-    """Thin SVD, falling back to LAPACK's ``gesvd`` when ``gesdd`` does not converge."""
-    try:
-        return np.linalg.svd(matrix, full_matrices=False)
-    except np.linalg.LinAlgError:
-        return sla.svd(matrix, full_matrices=False, lapack_driver="gesvd")
-
-
-def n_kept(singular_values: np.ndarray, chi: int | None, cutoff: float) -> int:
+class ExactSVDLinalg(NumpyLinalg):
     """
-    Number of singular values kept: those above ``cutoff`` times the largest,
-    at most ``chi``, at least one.
+    NumPy factorizations whose truncations go through a true SVD.
+
+    :class:`~mpstab.engines.tensor_networks._core.linalg.NumpyLinalg` reads
+    singular values off a Gram matrix, which cannot resolve them below about
+    ``sqrt(eps)`` of the largest; over thousands of Trotter gates that leaves
+    an error floor near ``1e-6``. This backend keeps NumPy's QR and uses the
+    base class's SVD splits, resolved to machine precision.
     """
-    keep = len(singular_values)
-    if cutoff:
-        keep = max(1, int(np.sum(singular_values > cutoff * singular_values[0])))
-    if chi is not None:
-        keep = min(keep, chi)
-    return keep
+
+    split_left_isometry = Linalg.split_left_isometry
+    split_right_isometry = Linalg.split_right_isometry
+
+
+#: The default backend of the double-bracket emulators.
+EXACT_SVD = ExactSVDLinalg()
 
 
 class ArrayMPS:
@@ -33,18 +32,26 @@ class ArrayMPS:
     An MPS as a list of ``(left, physical, right)`` arrays with a tracked
     orthogonality center.
 
-    Every truncation goes through a true SVD (no Gram-matrix shortcut), so
-    singular values are resolved down to machine precision, and the discarded
-    weight is accumulated in :attr:`discarded`.
+    Factorizations run on a pluggable
+    :class:`~mpstab.engines.tensor_networks._core.linalg.Linalg` backend (true
+    SVD on the CPU by default, :data:`EXACT_SVD`), and the weight discarded by
+    every truncation is accumulated in :attr:`discarded`.
 
     Args:
         arrays: the site tensors, ``(left, 2, right)`` each.
         center: the orthogonality center if the arrays are already in mixed
             canonical form around it; ``None`` canonicalizes them, and ``-1``
             leaves them as given (only for contractions such as overlaps).
+        linalg: the factorization backend.
     """
 
-    def __init__(self, arrays: Sequence[np.ndarray], center: int | None = None):
+    def __init__(
+        self,
+        arrays: Sequence[np.ndarray],
+        center: int | None = None,
+        linalg: Linalg = EXACT_SVD,
+    ):
+        self.linalg = linalg
         self.arrays = [np.asarray(a, dtype=complex) for a in arrays]
         self.discarded = 0.0
         if center is None:
@@ -65,7 +72,10 @@ class ArrayMPS:
 
     @classmethod
     def from_quimb(
-        cls, mps: qtn.MatrixProductState, canonical: bool = True
+        cls,
+        mps: qtn.MatrixProductState,
+        canonical: bool = True,
+        linalg: Linalg = EXACT_SVD,
     ) -> "ArrayMPS":
         """Read a quimb MPS; ``canonical=False`` skips the canonicalization."""
         size = mps.L
@@ -80,7 +90,8 @@ class ArrayMPS:
             if i == size - 1:
                 data = data[..., None]
             arrays.append(np.asarray(data))
-        return cls(arrays) if canonical else cls(arrays, center=-1)
+        center = None if canonical else -1
+        return cls(arrays, center=center, linalg=linalg)
 
     def to_quimb(self) -> qtn.MatrixProductState:
         """The same state as a quimb MPS."""
@@ -107,23 +118,39 @@ class ArrayMPS:
         while self.center < target:
             i = self.center
             left, phys, right = A[i].shape
-            q, r = np.linalg.qr(A[i].reshape(left * phys, right))
+            q, r = self.linalg.qr(A[i].reshape(left * phys, right))
             A[i] = q.reshape(left, phys, -1)
             A[i + 1] = np.tensordot(r, A[i + 1], axes=(1, 0))
             self.center += 1
         while self.center > target:
             i = self.center
             left, phys, right = A[i].shape
-            q, r = np.linalg.qr(A[i].reshape(left, phys * right).T)
+            q, r = self.linalg.qr(A[i].reshape(left, phys * right).T)
             A[i] = q.T.reshape(-1, phys, right)
             A[i - 1] = np.tensordot(A[i - 1], r.T, axes=(2, 0))
             self.center -= 1
 
-    def record(self, singular_values: np.ndarray, keep: int):
-        """Add the weight of the dropped singular values to :attr:`discarded`."""
-        if keep < len(singular_values):
-            weights = singular_values * singular_values
-            self.discarded += float(weights[keep:].sum() / weights.sum())
+    def split(self, matrix: np.ndarray, chi: int | None, cutoff: float, left=True):
+        """
+        Truncated split ``matrix ~ isometry @ rest`` (``left``) or
+        ``rest @ isometry``, through :attr:`linalg`, adding the discarded
+        weight to :attr:`discarded`.
+
+        Returns:
+            ``(isometry, rest)`` for a left split, ``(rest, isometry)``
+            otherwise.
+        """
+        total = float(np.vdot(matrix, matrix).real)
+        if left:
+            iso, rest = self.linalg.split_left_isometry(matrix, cutoff, chi)
+            pair = (iso, rest)
+        else:
+            rest, iso = self.linalg.split_right_isometry(matrix, cutoff, chi)
+            pair = (rest, iso)
+        if total > 0:
+            kept = float(np.vdot(rest, rest).real)
+            self.discarded += max(0.0, 1.0 - kept / total)
+        return pair
 
 
 def overlap(bra: Sequence[np.ndarray], ket: Sequence[np.ndarray], conjugated=False):

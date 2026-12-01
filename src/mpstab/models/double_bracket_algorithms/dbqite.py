@@ -7,9 +7,10 @@ import numpy as np
 import quimb.tensor as qtn
 
 from mpstab.engines import QuimbEngine
+from mpstab.engines.tensor_networks._core.linalg import Linalg
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.double_bracket_algorithms.evolution import BlockTEBD
-from mpstab.models.double_bracket_algorithms.mps import ArrayMPS, overlap
+from mpstab.models.double_bracket_algorithms.mps import EXACT_SVD, ArrayMPS, overlap
 
 
 class DBQITE:
@@ -43,12 +44,17 @@ class DBQITE:
         max_bond_dimension: bond cap of every operation, ``None`` for none.
         dt: Trotter step of the evolutions.
         order: Trotter order, 2 or 4.
-        cutoff: relative singular-value cutoff of every truncation.
+        cutoff: truncation cutoff, relative discarded squared weight
+            (mpstab's ``"rsum2"`` rule).
         trotter_steps: a fixed number of Trotter steps per evolution, whatever
             its duration, as a compiled circuit does; ``None`` uses steps of
             at most ``dt``.
         reverse_layers: layer order of the Trotter steps, see
             :class:`~mpstab.models.double_bracket_algorithms.evolution.BlockTEBD`.
+        linalg: factorization backend of the evolutions; true SVD on the CPU
+            by default, a GPU backend such as
+            :class:`~mpstab.engines.tensor_networks._core.linalg.CupyLinalg`
+            to run them on a GPU.
 
     Example::
 
@@ -71,11 +77,12 @@ class DBQITE:
         max_bond_dimension: int | None = 64,
         dt: float = 0.05,
         order: int = 4,
-        cutoff: float = 1e-13,
+        cutoff: float = 1e-16,
         trotter_steps: int | None = None,
         reverse_layers: bool = False,
+        linalg: Linalg = EXACT_SVD,
     ):
-        self.trotter_steps = trotter_steps
+        self.trotter_steps, self.linalg = trotter_steps, linalg
         self.nqubits = nqubits
         self.constant, self.terms = pauli_terms(hamiltonian, nqubits)
         self.chi, self.dt, self.cutoff = max_bond_dimension, dt, cutoff
@@ -124,7 +131,7 @@ class DBQITE:
         """One DB-QITE step of duration ``s``; returns its history record."""
         start = time.perf_counter()
         t = float(np.sqrt(s))
-        evolved = ArrayMPS.from_quimb(self.state)
+        evolved = ArrayMPS.from_quimb(self.state, linalg=self.linalg)
         self.evolution.evolve(
             evolved, t, self.dt, self.chi, self.cutoff, self.trotter_steps
         )
@@ -181,7 +188,7 @@ class DBQITE:
         ]
         h_state = self.hamiltonian_mpo.apply(self.state)
         h_bra = [a.conj() for a in ArrayMPS.from_quimb(h_state, canonical=False).arrays]
-        evolved = ArrayMPS.from_quimb(self.state)
+        evolved = ArrayMPS.from_quimb(self.state, linalg=self.linalg)
         best_energy, best_t, best_state = energy, 0.0, None
         rising, previous = 0, 0.0
         checkpoint = t_min
@@ -198,7 +205,9 @@ class DBQITE:
             predicted = (energy + 2 * (c * h).real + abs(c) ** 2 * energy) / norm2
             if predicted < best_energy:
                 best_energy, best_t = predicted, checkpoint
-                best_state = ArrayMPS(evolved.arrays, center=evolved.center)
+                best_state = ArrayMPS(
+                    evolved.arrays, center=evolved.center, linalg=self.linalg
+                )
                 best_state.discarded = evolved.discarded
                 rising = 0
             elif best_state is not None:

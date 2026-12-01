@@ -5,7 +5,7 @@ from functools import reduce
 import numpy as np
 from scipy.linalg import expm
 
-from mpstab.models.double_bracket_algorithms.mps import ArrayMPS, n_kept, svd
+from mpstab.models.double_bracket_algorithms.mps import ArrayMPS
 
 _PAULI = {
     "I": np.eye(2, dtype=complex),
@@ -161,20 +161,20 @@ def apply_block(
     if center_right:
         rest, bond = theta.reshape(left, -1), left
         for i in range(width - 1):
-            u, s, vh = svd(rest.reshape(bond * 2, -1))
-            keep = n_kept(s, chi, cutoff)
-            state.record(s, keep)
-            A[j + i] = u[:, :keep].reshape(bond, 2, keep)
-            rest, bond = s[:keep, None] * vh[:keep], keep
+            isometry, rest = state.split(rest.reshape(bond * 2, -1), chi, cutoff)
+            keep = isometry.shape[1]
+            A[j + i] = isometry.reshape(bond, 2, keep)
+            bond = keep
         A[j + width - 1] = rest.reshape(bond, 2, right)
         state.center = j + width - 1
         return
     rest, bond = theta.reshape(-1, right), right
     for i in range(width - 1, 0, -1):
-        u, s, vh = svd(rest.reshape(-1, 2 * bond))
-        keep = n_kept(s, chi, cutoff)
-        state.record(s, keep)
-        A[j + i] = vh[:keep].reshape(keep, 2, bond)
-        rest, bond = u[:, :keep] * s[:keep], keep
+        rest, isometry = state.split(
+            rest.reshape(-1, 2 * bond), chi, cutoff, left=False
+        )
+        keep = isometry.shape[0]
+        A[j + i] = isometry.reshape(keep, 2, bond)
+        bond = keep
     A[j] = rest.reshape(left, 2, bond)
     state.center = j
