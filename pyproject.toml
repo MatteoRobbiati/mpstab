@@ -37,6 +37,7 @@ dependencies = [
 [project.optional-dependencies]
 pytorch = ["torch"]
 jax = ["jax"]
+cutensornet = ["cupy-cuda12x", "cuquantum-python-cu12"]
 
 [project.urls]
 Documentation = "https://matteorobbiati.github.io/mpstab/"
