@@ -16,7 +16,18 @@ _BASIS_STATES = {
 
 
 def basis(state_name: str) -> np.ndarray:
-    """A single-qubit basis state, one of ``"0"``, ``"1"``, ``"+"`` or ``"-"``."""
+    """
+    A single-qubit basis state, one of ``"0"``, ``"1"``, ``"+"`` or ``"-"``.
+
+    Args:
+        state_name: the state's label.
+
+    Returns:
+        Its two amplitudes in the Z basis.
+
+    Raises:
+        ValueError: on an unknown label.
+    """
     if state_name not in _BASIS_STATES:
         raise ValueError(
             f'Unknown basis state "{state_name}", expected one of 0, 1, + or -.'
@@ -26,13 +37,28 @@ def basis(state_name: str) -> np.ndarray:
 
 @lru_cache(maxsize=None)
 def theta_state(theta: float) -> np.ndarray:
-    """The state ``RY(theta)|0>``, which carries a rotation's angle into an MPO."""
+    """
+    The vector ``(cos(theta/2), -i sin(theta/2))``, which carries a rotation's
+    angle into an MPO.
+
+    It is ``RX(theta)|0>``; as the left boundary of
+    :class:`~mpstab.engines.tensor_networks.native.operators.gates.PauliExp` it gives
+    the weights of ``I`` and ``P`` in ``exp(-i theta/2 P)``.
+
+    Args:
+        theta: the rotation angle.
+    """
     return np.array([np.cos(theta / 2), -1j * np.sin(theta / 2)])
 
 
 @lru_cache(maxsize=None)
 def x_state() -> np.ndarray:
-    """The un-normalised ``|+>`` state, which closes a rotation MPO's bond."""
+    """
+    The un-normalised ``|+>`` state ``(1, 1)``, which closes a rotation MPO's bond.
+
+    Contracting a bond with it sums over the bond's values, adding up the
+    ``I`` and ``P`` terms of the rotation.
+    """
     return np.array([1.0, 1.0])
 
 
@@ -42,16 +68,26 @@ def _s_tensor(pauli: str) -> np.ndarray:
 
     Contracting one S-tensor per site against :func:`theta_state` and
     :func:`x_state` builds ``cos(theta/2) I - i sin(theta/2) P`` as an MPO. Axes
-    are ordered ``(i, j, alpha, beta)``: ``i`` and ``j`` index the Pauli matrix in
-    the Z basis, ``alpha`` and ``beta`` are the copy tensor's bonds.
-    """
-    tn = TensorNetwork()
-    tn.add_pauli_pair("gamma", p0="I", p1=pauli)
-    tn.add_copy_tensor("copy", n=2)
+    are ordered ``(row, column, bond_a, bond_b)``: ``row`` and ``column`` index
+    the Pauli matrix in the Z basis, ``bond_a`` and ``bond_b`` are the copy
+    tensor's two free axes. Both bonds carry the same value ``b``: the tensor
+    is ``I`` when ``b = 0`` and ``P`` when ``b = 1``.
 
-    tn.add_edge("gamma", "copy", "link", (0, 0))
-    tn.contract("gamma", "copy", "link", "S")
-    return tn.tensornet.nodes["S"]["tensor"]
+    Args:
+        pauli: one of ``"I"``, ``"X"``, ``"Y"``, ``"Z"``.
+
+    Returns:
+        The S-tensor, shape ``(2, 2, 2, 2)``.
+    """
+    network = TensorNetwork()
+    # (selector, row, column): selector 0 is I, 1 is P.
+    network.add_pauli_pair("gamma", p0="I", p1=pauli)
+    network.add_copy_tensor("copy", n=2)
+
+    # Tie the selector to the copy tensor, which hands it to both bonds.
+    network.add_edge("gamma", "copy", "link", (0, 0))
+    network.contract("gamma", "copy", "link", "S")
+    return network.tensornet.nodes["S"]["tensor"]
 
 
 #: One :func:`_s_tensor` per Pauli label, built once at import.

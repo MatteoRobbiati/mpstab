@@ -1,4 +1,13 @@
-"""The interface a tensor-network engine must implement."""
+"""
+The interface a tensor-network engine must implement.
+
+A tensor-network engine stores the quantum state as a matrix product state
+(MPS) and observables as matrix product operators (MPO). This module defines
+:class:`TensorNetworkEngine`, the abstract base class every such engine derives
+from. It separates *how* an engine stores its objects (engine-specific) from
+*what* is computed with them (shared): an engine that can present its states
+and operators as plain site arrays inherits every algorithm implemented here.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +18,12 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
+from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines.tensor_networks._core.linalg import (
+    DEFAULT_SVD_CUTOFF,
+    NUMPY,
+    Linalg,
+)
 
 #: What each method takes and returns is engine-specific: an engine may
 #: represent states and operators however it likes, as long as the objects it
@@ -36,9 +50,14 @@ class TensorNetworkEngine(ABC):
     - :attr:`linalg`: the array module and factorizations those arrays live
       on, NumPy by default.
 
+    Here ``left`` and ``right`` are the bond dimensions linking a site to its
+    neighbours (1 at the two ends of the chain), ``phys`` is the physical
+    dimension of a qubit (2), and the ``4`` of an operator site is its output
+    and input qubit indices flattened together as ``2 * out + in``.
+
     **Algorithms** (shared, concrete). Expectation values, rotations, norms,
     transition amplitudes and operator conjugation are implemented once here,
-    by the windowed kernels of :mod:`._mps_kernels`, on top of that site view.
+    by the windowed kernels of :mod:`._core.kernels`, on top of that site view.
     An engine that provides the representation hooks gets all of them, with
     the same truncation rule (:attr:`svd_cutoff`); it may still override any of
     them, e.g. to keep a differentiable code path, as
@@ -54,7 +73,7 @@ class TensorNetworkEngine(ABC):
 
     #: Singular-value cutoff (``"rsum2"`` mode, relative) when compressing after
     #: a rotation or a conjugation. ``None`` keeps quimb's default
-    #: (:data:`~._mps_kernels.DEFAULT_SVD_CUTOFF`), and ``0.0`` truncates only
+    #: (:data:`~._core.linalg.base.DEFAULT_SVD_CUTOFF`), and ``0.0`` truncates only
     #: through ``max_bond_dimension``.
     svd_cutoff: float | None = None
 
@@ -65,7 +84,18 @@ class TensorNetworkEngine(ABC):
     process_start_method: str | None = None
 
     def _overrides(self, method: str) -> bool:
-        """Whether the engine's class overrides a method of this base class."""
+        """
+        Whether the engine's class overrides a method of this base class.
+
+        The capability flags (:attr:`has_site_view`, ...) are derived from this:
+        an engine advertises a feature simply by implementing its hook.
+
+        Args:
+            method: name of a method defined on :class:`TensorNetworkEngine`.
+
+        Returns:
+            ``True`` if ``type(self)`` defines its own version of ``method``.
+        """
         return getattr(type(self), method) is not getattr(TensorNetworkEngine, method)
 
     @property
@@ -116,6 +146,14 @@ class TensorNetworkEngine(ABC):
         """
         The error an optional method raises on an engine without it, naming
         the engines that do have it.
+
+        Args:
+            feature: human-readable name of the missing feature.
+            supported_by: end of the sentence naming the engines that have it.
+            hint: extra text appended to the message, e.g. a workaround.
+
+        Returns:
+            A ``NotImplementedError`` for the caller to raise.
         """
         return NotImplementedError(
             f"{type(self).__name__} does not implement {feature}; "
@@ -125,12 +163,16 @@ class TensorNetworkEngine(ABC):
     def worker_context(self):
         """
         The ``multiprocessing`` context to start the engine's worker processes
-        in, from :attr:`process_start_method`; ``None`` for the platform
-        default. Every process pool that receives the engine (noisy
-        expectations, gradients) starts in it.
+        in, from :attr:`process_start_method`. Every process pool that receives
+        the engine (noisy expectations, gradients) starts in it.
+
+        Returns:
+            A ``multiprocessing`` context, or ``None`` for the platform default.
         """
-        method = self.process_start_method
-        return None if method is None else multiprocessing.get_context(method)
+        start_method = self.process_start_method
+        return (
+            None if start_method is None else multiprocessing.get_context(start_method)
+        )
 
     # ------------------------------------------------------------------
     # Representation: what every engine defines for itself.
@@ -150,31 +192,51 @@ class TensorNetworkEngine(ABC):
             n: number of qubits.
             initial_state_circuit: the qibo circuit preparing the state.
             max_bond_dimension: truncation cap, or ``None`` for no cap.
+
+        Returns:
+            The engine's state object, which every other state method accepts.
         """
 
     @abstractmethod
     def pauli_mpo(self, pauli_string: str | Any):
-        """Build the MPO for a Pauli string."""
+        """
+        Build the MPO for a Pauli string.
+
+        Args:
+            pauli_string: one letter among ``I``, ``X``, ``Y``, ``Z`` per qubit,
+                as a string or any iterable of letters.
+
+        Returns:
+            The engine's operator object, which every operator method accepts.
+        """
 
     @property
-    def linalg(self) -> kernels.Linalg:
+    def linalg(self) -> Linalg:
         """
         The array module and factorizations of the engine's site arrays: the
         kernels run on whatever arrays :meth:`state_sites` hands them, with
         these routines. NumPy unless the engine keeps its arrays elsewhere.
         """
-        return kernels.NUMPY
+        return NUMPY
 
     @property
     def truncation_cutoff(self) -> float:
-        """The relative singular-value cutoff the kernels truncate with."""
+        """
+        The relative singular-value cutoff the kernels truncate with:
+        :attr:`svd_cutoff`, or the library default when that is ``None``.
+        """
         cutoff = self.svd_cutoff
-        return kernels.DEFAULT_SVD_CUTOFF if cutoff is None else cutoff
+        return DEFAULT_SVD_CUTOFF if cutoff is None else cutoff
 
     def state_sites(self, state_circuit: Any):
         """
         The state as a mutable sequence of ``(left, phys, right)`` site arrays
         in mixed canonical form, the shared algorithms' view of it.
+
+        Mixed canonical form means every site left of the orthogonality center
+        is a left isometry and every site right of it a right isometry, so the
+        whole state's norm and any local quantity can be read off the sites
+        near the center alone.
 
         The returned view has an integer ``center`` attribute, the
         orthogonality center, which the algorithms update; ``len``, item access
@@ -182,6 +244,15 @@ class TensorNetworkEngine(ABC):
         once an algorithm is done, which writes the changed sites back into
         the state (a no-op for an engine whose state is the view itself).
         Assigned arrays replace the old ones, which are never written into.
+
+        Args:
+            state_circuit: the engine's state object.
+
+        Returns:
+            The site view described above.
+
+        Raises:
+            NotImplementedError: if the engine has no site view.
         """
         raise self._unsupported("the canonical site view (state_sites)")
 
@@ -190,44 +261,82 @@ class TensorNetworkEngine(ABC):
         The operator as ``(left, 4, right)`` site arrays on :attr:`linalg`, the
         middle index ``2 * out + in``, in any gauge.
 
-        The default converts :meth:`operator_site_arrays`.
+        The default converts the ``(left, right, out, in)`` arrays of
+        :meth:`operator_site_arrays`: it moves ``right`` to the end and merges
+        ``out`` and ``in`` into the single middle index.
+
+        Args:
+            operator: the engine's operator object.
+
+        Returns:
+            One array per site, on the engine's array module.
         """
-        sites = []
-        for array in self.operator_site_arrays(operator):
-            left, right = array.shape[0], array.shape[1]
-            sites.append(
-                self.linalg.asarray(array.transpose(0, 2, 3, 1)).reshape(left, 4, right)
+        operator_sites = []
+        for site_array in self.operator_site_arrays(operator):
+            left_bond, right_bond = site_array.shape[0], site_array.shape[1]
+            operator_sites.append(
+                self.linalg.asarray(site_array.transpose(0, 2, 3, 1)).reshape(
+                    left_bond, 4, right_bond
+                )
             )
-        return sites
+        return operator_sites
 
     def operator_from_sites(self, sites: list, like: Any):
         """
         The engine's operator for ``(left, 4, right)`` site arrays, inverse of
-        :meth:`operator_sites`. ``like`` is the operator the sites came from,
-        whose metadata (index names, tags) the result may copy.
+        :meth:`operator_sites`.
+
+        Args:
+            sites: one ``(left, 4, right)`` array per site.
+            like: the operator the sites came from, whose metadata (index
+                names, tags) the result may copy.
+
+        Returns:
+            The engine's operator object.
+
+        Raises:
+            NotImplementedError: if the engine cannot import operators.
         """
         raise self._unsupported("operator import (operator_from_sites)")
 
     def state_from_sites(self, sites: list, center: int):
         """
         The engine's state for ``(left, phys, right)`` site arrays in mixed
-        canonical form around ``center``, inverse of :meth:`site_arrays`: what
-        an algorithm that works on plain site arrays hands back to the engine.
+        canonical form, inverse of :meth:`site_arrays`: what an algorithm that
+        works on plain site arrays hands back to the engine.
+
+        Args:
+            sites: one ``(left, phys, right)`` array per site.
+            center: the orthogonality center of ``sites``.
+
+        Returns:
+            The engine's state object.
+
+        Raises:
+            NotImplementedError: if the engine cannot import states.
         """
         raise self._unsupported("state import (state_from_sites)")
 
     def site_arrays(self, state_circuit: Any) -> tuple[list, int]:
         """
-        A snapshot of the state's site view: a list of its
-        ``(left, phys, right)`` arrays in mixed canonical form, and the
-        orthogonality center. The arrays are shared with the state, which the
-        kernels never write into, so the list is a cheap checkpoint.
+        A snapshot of the state's site view.
+
+        The arrays are shared with the state, which the kernels never write
+        into, so the list is a cheap checkpoint: later operations on the state
+        replace its arrays and leave the snapshot as it was.
+
+        Args:
+            state_circuit: the engine's state object.
+
+        Returns:
+            The list of the state's ``(left, phys, right)`` arrays in mixed
+            canonical form, and the orthogonality center.
         """
         view = self.state_sites(state_circuit)
-        arrays = [view[i] for i in range(len(view))]
+        mps_sites = [view[site] for site in range(len(view))]
         center = view.center
         view.commit()
-        return arrays, center
+        return mps_sites, center
 
     def operator_site_arrays(self, operator: Any) -> list:
         """
@@ -238,14 +347,31 @@ class TensorNetworkEngine(ABC):
         the shadow estimator and the operator norms in
         :mod:`~mpstab.qpu.measurement.pauli_expansion` all work on these
         arrays, whatever engine folded the operator.
+
+        Args:
+            operator: the engine's operator object.
+
+        Returns:
+            One host (numpy) array per site.
+
+        Raises:
+            NotImplementedError: if the engine cannot export operators.
         """
         raise self._unsupported("operator export (operator_site_arrays)")
 
     def pauli_string_of(self, operator: Any) -> str | None:
         """
-        The Pauli string an operator built by :meth:`pauli_mpo` stands for, or
-        ``None`` for any other operator. A known string lets :meth:`expval`
-        take the windowed path instead of a full contraction.
+        The Pauli string an operator built by :meth:`pauli_mpo` stands for.
+
+        A known string lets :meth:`expval` take the windowed path instead of a
+        full contraction.
+
+        Args:
+            operator: the engine's operator object.
+
+        Returns:
+            The upper-case string, or ``None`` for any other operator (and
+            always ``None`` by default).
         """
         return None
 
@@ -256,13 +382,25 @@ class TensorNetworkEngine(ABC):
 
         The default is a deep copy; engines whose operations never write into
         existing arrays override it with a cheaper one that shares them.
+
+        Args:
+            state_circuit: the engine's state object.
+
+        Returns:
+            A new state object.
         """
         return copy.deepcopy(state_circuit)
 
     def bond_dimension(self, state_circuit: Any) -> int | None:
         """
         The largest bond dimension of the state, shown in progress bars.
-        ``None`` (the default) when the engine does not report it.
+
+        Args:
+            state_circuit: the engine's state object.
+
+        Returns:
+            The largest bond, or ``None`` (the default) when the engine does
+            not report it.
         """
         return None
 
@@ -273,8 +411,16 @@ class TensorNetworkEngine(ABC):
     def squared_norm(self, state_circuit: Any):
         """
         ``<psi|psi>``: 1 for an exact state, lower by the weight truncation
-        has discarded. Read off the orthogonality center of the canonical
-        form, no full contraction needed.
+        has discarded.
+
+        In mixed canonical form every site but the center is an isometry, so
+        the norm is that of the center tensor alone: no full contraction.
+
+        Args:
+            state_circuit: the engine's state object.
+
+        Returns:
+            The squared norm, a real number.
         """
         view = self.state_sites(state_circuit)
         norm = kernels.squared_norm(view, view.center, self.linalg)
@@ -283,40 +429,53 @@ class TensorNetworkEngine(ABC):
 
     def pauli_expvals(self, state_circuit: Any, paulis) -> np.ndarray:
         """
-        Normalised expectation values of many Pauli strings on one state, in
-        order, as a real array. An engine without a site view gets one
-        :meth:`expval` per string.
+        Normalised expectation values of many Pauli strings on one state.
 
         The strings are grouped by their first non-identity site, with the
         orthogonality center moved to each group in turn, and the strings of a
         group share the environments of their common prefixes
-        (:func:`~._mps_kernels.pauli_expectations_from`): a whole Hamiltonian
+        (:func:`~._core.kernels.pauli_expectations_from`): a whole Hamiltonian
         costs one sweep of the chain plus each string past the prefix it
         shares, rather than a full contraction per term. Moving the center is
-        a pure gauge change that leaves the state itself untouched.
+        a pure gauge change that leaves the state itself untouched. An engine
+        without a site view gets one :meth:`expval` per string instead.
+
+        Args:
+            state_circuit: the engine's state object.
+            paulis: iterable of Pauli strings, each as long as the chain.
+
+        Returns:
+            A real array with one value per string, in the input order.
         """
         paulis = list(paulis)
         if not self.has_site_view:
             # An engine with its own algorithms: one expectation value each.
             return np.array(
-                [np.real(self.expval(state_circuit, self.pauli_mpo(p))) for p in paulis]
+                [
+                    np.real(self.expval(state_circuit, self.pauli_mpo(pauli)))
+                    for pauli in paulis
+                ]
             )
         linalg = self.linalg
         view = self.state_sites(state_circuit)
         norm = kernels.squared_norm(view, view.center, linalg)
         values = np.empty(len(paulis))
 
+        # First non-identity site -> indices of the strings starting there;
+        # the identity (no window) is filed under None.
         groups = {}
-        for k, pauli in enumerate(paulis):
+        for pauli_index, pauli in enumerate(paulis):
             window = kernels.bounds(pauli)
-            groups.setdefault(None if window is None else window[0], []).append(k)
+            first_site = None if window is None else window[0]
+            groups.setdefault(first_site, []).append(pauli_index)
         if None in groups:
             values[groups.pop(None)] = norm
-        for start in sorted(groups):
-            view.center = kernels.move_center(view, view.center, start, linalg)
-            members = groups[start]
+        # Left to right, so the center only sweeps forward.
+        for first_site in sorted(groups):
+            view.center = kernels.move_center(view, view.center, first_site, linalg)
+            members = groups[first_site]
             values[members] = kernels.pauli_expectations_from(
-                view, view.center, [paulis[k] for k in members], linalg
+                view, view.center, [paulis[index] for index in members], linalg
             ).real
         view.commit()
         return values / norm
@@ -330,20 +489,32 @@ class TensorNetworkEngine(ABC):
         A Pauli string (:meth:`pauli_string_of`) goes through
         :meth:`pauli_expvals`; any other operator is contracted site by site
         against the state (:meth:`_operator_expectation`).
+
+        Args:
+            state_circuit: the engine's state object.
+            operator: the engine's operator object, on as many sites as the
+                state.
+
+        Returns:
+            ``<psi|O|psi> / <psi|psi>``, its real part.
+
+        Raises:
+            ValueError: if the operator and the state differ in length.
         """
         view = self.state_sites(state_circuit)
         pauli = self.pauli_string_of(operator)
         if pauli is not None and len(pauli) == len(view):
             view.commit()
             return self.pauli_expvals(state_circuit, [pauli])[0]
-        sites = self.operator_sites(operator)
-        if len(sites) != len(view):
+        operator_sites = self.operator_sites(operator)
+        if len(operator_sites) != len(view):
             view.commit()
             raise ValueError(
-                f"The operator acts on {len(sites)} sites, the state has {len(view)}."
+                f"The operator acts on {len(operator_sites)} sites, "
+                f"the state has {len(view)}."
             )
         norm = kernels.squared_norm(view, view.center, self.linalg)
-        value = self._operator_expectation(view, sites)
+        value = self._operator_expectation(view, operator_sites)
         view.commit()
         return np.real(value) / norm
 
@@ -351,6 +522,13 @@ class TensorNetworkEngine(ABC):
         """
         Unnormalized ``<psi|O|psi>`` from the two sets of site arrays. Engines
         with a tensor-network contractor may override it.
+
+        Args:
+            state_sites: the state's ``(left, phys, right)`` site arrays.
+            operator_sites: the operator's ``(left, 4, right)`` site arrays.
+
+        Returns:
+            The complex contraction value.
         """
         return kernels.operator_expectation(state_sites, operator_sites, self.linalg)
 
@@ -359,12 +537,23 @@ class TensorNetworkEngine(ABC):
     ):
         """
         Transition amplitudes ``<bra|P|ket>`` of many Pauli strings between two
-        states, in order, as a complex array. With ``normalize`` each state is
-        divided by its own norm.
+        states.
 
         The identity environments from both ends are built once for all the
-        strings (:func:`~._mps_kernels.pauli_transitions`), so each string
+        strings (:func:`~._core.kernels.pauli_transitions`), so each string
         only contracts its own support.
+
+        Args:
+            bra_state: the engine's state object for ``<bra|``.
+            ket_state: the engine's state object for ``|ket>``.
+            paulis: iterable of Pauli strings.
+            normalize: divide each state by its own norm.
+
+        Returns:
+            A complex array with one amplitude per string, in the input order.
+
+        Raises:
+            NotImplementedError: if the engine has no site view.
         """
         if not self.has_site_view:
             raise NotImplementedError(
@@ -396,8 +585,14 @@ class TensorNetworkEngine(ABC):
 
         Only the sites between the first and last non-identity letter of the
         generator are touched, and that window alone is recompressed
-        (:func:`~._mps_kernels.pauli_rotation`), with the ``"rsum2"`` cutoff
+        (:func:`~._core.kernels.pauli_rotation`), with the ``"rsum2"`` cutoff
         :attr:`svd_cutoff` and the cap ``max_bond_dimension``.
+
+        Args:
+            state_circuit: the engine's state object, modified in place.
+            generator: the Pauli string generating the rotation.
+            angle: the rotation angle.
+            max_bond_dimension: bond cap after compression, or ``None``.
         """
         view = self.state_sites(state_circuit)
         view.center = kernels.pauli_rotation(
@@ -422,37 +617,44 @@ class TensorNetworkEngine(ABC):
         makes long chains of rotations on many qubits cheap, and spares a GPU
         engine a synchronisation per rotation. Rotations on one site or two
         neighbouring ones are first fused into dense gates
-        (:func:`~._mps_kernels.fuse_local_rotations`): without truncation the
+        (:func:`~._core.kernels.fuse_local_rotations`): without truncation the
         state is the one a :meth:`pauli_rot` each gives, and with it each gate
         is compressed once instead of once per rotation. Without a site view it
         is a loop over :meth:`pauli_rot`. An engine whose :meth:`pauli_rot`
         runs its own algorithm on a site view overrides this too.
+
+        Args:
+            state_circuit: the engine's state object, modified in place.
+            rotations: ``(generator, angle)`` pairs, in the order applied.
+            max_bond_dimension: bond cap after compression, or ``None``.
         """
         if not self.has_site_view:
             for generator, angle in rotations:
                 self.pauli_rot(state_circuit, generator, angle, max_bond_dimension)
             return
-        ops = kernels.fuse_local_rotations(
+        operations = kernels.fuse_local_rotations(
             [(generator.upper(), float(angle)) for generator, angle in rotations]
         )
         view = self.state_sites(state_circuit)
-        for kind, first, second in ops:
-            if kind == "gate":
+        for operation in operations:
+            if operation[0] == "gate":
+                _, first_site, gate_matrix = operation
                 view.center = kernels.apply_gate(
                     view,
                     view.center,
-                    first,
-                    second,
+                    first_site,
+                    gate_matrix,
                     max_bond_dimension,
                     self.truncation_cutoff,
                     self.linalg,
                 )
                 continue
+            _, generator, angle = operation
             view.center = kernels.pauli_rotation(
                 view,
                 view.center,
-                first,
-                second,
+                generator,
+                angle,
                 max_bond=max_bond_dimension,
                 cutoff=self.truncation_cutoff,
                 linalg=self.linalg,
@@ -466,7 +668,13 @@ class TensorNetworkEngine(ABC):
         for the state whatever the engine: a chain whose bound stays within a
         cap is never truncated by it. Rotations on neighbouring sites count as
         the gates :meth:`pauli_rots` fuses them into, by operator Schmidt rank
-        (:func:`~._mps_kernels.bond_bound`).
+        (:func:`~._core.kernels.bond_bound`).
+
+        Args:
+            rotations: ``(generator, angle)`` pairs, in the order applied.
+
+        Returns:
+            ``(max, sum)`` over the cuts of the ``log2`` bond-dimension bound.
         """
         rotations = [
             (generator.upper(), _concrete_angle(angle))
@@ -487,6 +695,13 @@ class TensorNetworkEngine(ABC):
         The default just stores the arguments, which is all the windowed
         kernel needs; engines with a costly operator construction override
         both methods.
+
+        Args:
+            generator: the Pauli string generating the rotation.
+            angle: the rotation angle.
+
+        Returns:
+            An opaque rotation object, by default ``(generator, angle)``.
         """
         return generator, angle
 
@@ -495,6 +710,11 @@ class TensorNetworkEngine(ABC):
         Apply a rotation built by :meth:`rotation_operator` to the state, in
         place. Must give the same state as :meth:`pauli_rot` with the same
         generator and angle.
+
+        Args:
+            state_circuit: the engine's state object, modified in place.
+            rotation: a :meth:`rotation_operator` result.
+            max_bond_dimension: bond cap after compression, or ``None``.
         """
         generator, angle = rotation
         self.pauli_rot(state_circuit, generator, angle, max_bond_dimension)
@@ -509,6 +729,15 @@ class TensorNetworkEngine(ABC):
         Folds the rotation into the observable so that
         ``<R psi| O |R psi> = <psi| R^dag O R |psi>``, compressing to
         ``max_bond_dimension`` with the cutoff :attr:`svd_cutoff`.
+
+        Args:
+            operator: the engine's operator object (left untouched).
+            generator: the Pauli string generating the rotation.
+            angle: the rotation angle.
+            max_bond_dimension: bond cap after compression.
+
+        Returns:
+            The conjugated operator, a new operator object.
         """
         return self.conjugate_operator_many(
             operator, [(generator, angle)], max_bond_dimension
@@ -524,7 +753,7 @@ class TensorNetworkEngine(ABC):
 
         The operator is unpacked once into canonical site arrays
         (:meth:`operator_sites`), and each conjugation touches only its
-        generator's window (:func:`~._mps_kernels.operator_conjugation`), so a
+        generator's window (:func:`~._core.kernels.operator_conjugation`), so a
         whole tail costs about as much as evolving a state through it.
 
         An engine without operator site arrays but with its own
@@ -534,6 +763,17 @@ class TensorNetworkEngine(ABC):
         operator rank of a scrambled observable grows exponentially, so folding
         a long tail accrues truncation error; see
         :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.tail_truncation` to quantify it.
+
+        Args:
+            operator: the engine's operator object.
+            rotations: iterable of ``(generator, angle)`` pairs.
+            max_bond_dimension: bond cap after each compression, or ``None``.
+
+        Returns:
+            The conjugated operator, a new operator object.
+
+        Raises:
+            NotImplementedError: if the engine supports neither path.
         """
         if not self.has_operator_sites:
             if not self._overrides("conjugate_operator"):
@@ -545,11 +785,13 @@ class TensorNetworkEngine(ABC):
                 )
             return operator
         linalg = self.linalg
-        sites = list(self.operator_sites(operator))
-        center = kernels.move_center(sites, len(sites) - 1, 0, linalg)
+        operator_sites = list(self.operator_sites(operator))
+        # The operator sites come in any gauge: canonicalize them (center at
+        # site 0) so the windowed kernel can truncate optimally.
+        center = kernels.move_center(operator_sites, len(operator_sites) - 1, 0, linalg)
         for generator, angle in rotations:
             center = kernels.operator_conjugation(
-                sites,
+                operator_sites,
                 center,
                 generator.upper(),
                 float(angle),
@@ -557,7 +799,7 @@ class TensorNetworkEngine(ABC):
                 cutoff=self.truncation_cutoff,
                 linalg=linalg,
             )
-        return self.operator_from_sites(sites, operator)
+        return self.operator_from_sites(operator_sites, operator)
 
     # ------------------------------------------------------------------
     # Optional features.
@@ -568,8 +810,20 @@ class TensorNetworkEngine(ABC):
     ):
         """
         A new state ``sum_t c_t P_t |state>``, compressed to
-        ``max_bond_dimension``; the input state is left untouched. The adjoint
-        method of the analytic gradient needs it.
+        ``max_bond_dimension``. The adjoint method of the analytic gradient
+        needs it.
+
+        Args:
+            state_circuit: the engine's state object (left untouched).
+            paulis: iterable of Pauli strings ``P_t``.
+            coefficients: iterable of the matching coefficients ``c_t``.
+            max_bond_dimension: bond cap of the result, or ``None``.
+
+        Returns:
+            A new state object.
+
+        Raises:
+            NotImplementedError: if the engine does not support it.
         """
         raise self._unsupported(
             "Pauli sums applied to a state (apply_pauli_sum)",
@@ -579,8 +833,16 @@ class TensorNetworkEngine(ABC):
 
     def pauli_sum_mpo(self, terms: dict):
         """
-        One MPO for ``sum_P c_P P`` from a ``{pauli_string: c_P}`` map, for
-        :meth:`minimize_energy`.
+        One MPO for ``sum_P c_P P``, for :meth:`minimize_energy`.
+
+        Args:
+            terms: ``{pauli_string: c_P}`` map.
+
+        Returns:
+            The engine's operator object.
+
+        Raises:
+            NotImplementedError: if the engine does not support it.
         """
         raise self._unsupported("Pauli-sum MPOs (pauli_sum_mpo)", "QuimbEngine does")
 
@@ -595,13 +857,23 @@ class TensorNetworkEngine(ABC):
         verbosity: int,
     ) -> dict:
         """
-        Minimize ``<psi|operator|psi>`` over MPS, starting from ``initial_state``
-        (which must be left untouched), with bond dimensions growing per sweep
-        along ``bond_dims``.
+        Minimize ``<psi|operator|psi>`` over MPS (DMRG).
+
+        Args:
+            operator: the Hamiltonian, e.g. from :meth:`pauli_sum_mpo`.
+            initial_state: starting MPS, which must be left untouched.
+            bond_dims: bond dimension of each sweep, growing along the list.
+            cutoff: singular-value cutoff of the sweeps.
+            tol: energy tolerance that declares convergence.
+            max_sweeps: maximum number of sweeps.
+            verbosity: verbosity level of the solver.
 
         Returns:
             A dict with the optimized ``state``, its ``energy``, whether it
             ``converged`` and the per-sweep ``energy_history``.
+
+        Raises:
+            NotImplementedError: if the engine does not support it.
         """
         raise self._unsupported("DMRG (minimize_energy)", "QuimbEngine does")
 
@@ -611,6 +883,17 @@ class TensorNetworkEngine(ABC):
         """
         Fidelity estimate of simulating the whole qibo ``circuit`` gate by gate
         as a plain MPS capped at ``max_bond_dimension``.
+
+        Args:
+            nqubits: circuit width.
+            circuit: the qibo circuit.
+            max_bond_dimension: bond cap of the plain MPS, or ``None``.
+
+        Returns:
+            The estimated fidelity with the exact state.
+
+        Raises:
+            NotImplementedError: if the engine does not support it.
         """
         raise self._unsupported("plain-MPS circuit simulation", "QuimbEngine does")
 

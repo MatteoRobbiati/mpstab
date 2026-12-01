@@ -36,6 +36,19 @@ class NativeTensorNetworkEngine(TensorNetworkEngine):
         """
         Build a :class:`CircuitMPS` in the product state a qibo circuit of
         one-qubit gates prepares, simulating each qubit on its own.
+
+        Because the preparation circuit has no entangling gates, its state is a
+        product of one-qubit states: the light cone of each qubit is a tiny
+        one-qubit circuit whose state vector is that qubit's amplitudes.
+
+        Args:
+            n: number of qubits.
+            initial_state_circuit: qibo circuit of one-qubit gates.
+            max_bond_dimension: bond cap the returned state applies at every
+                SVD, or ``None`` for no cap.
+
+        Returns:
+            The :class:`CircuitMPS` of the prepared product state.
         """
         amplitudes = []
         for qubit in range(n):
@@ -48,11 +61,29 @@ class NativeTensorNetworkEngine(TensorNetworkEngine):
         )
 
     def pauli_mpo(self, pauli_string: str | object):
-        """Build the :class:`PauliMPO` for a Pauli string."""
+        """
+        Build the :class:`PauliMPO` for a Pauli string.
+
+        Args:
+            pauli_string: the Pauli string, as text (e.g. ``"XZI"``) or a
+                :class:`~mpstab.engines.stabilizers.native.pauli_string.Pauli`.
+
+        Returns:
+            The bond-dimension-1 MPO of the string.
+        """
         return PauliMPO(pauli_string)
 
     def expval(self, state_circuit: CircuitMPS, operator: PauliMPO):
-        """Expectation value of ``operator`` on ``state_circuit``."""
+        """
+        Expectation value of ``operator`` on ``state_circuit``.
+
+        Args:
+            state_circuit: the state.
+            operator: the observable, as an MPO over every qubit.
+
+        Returns:
+            The real expectation value ``<psi| operator |psi>``.
+        """
         return state_circuit.expval(operator)
 
     def pauli_rot(
@@ -67,10 +98,27 @@ class NativeTensorNetworkEngine(TensorNetworkEngine):
 
         The bond cap comes from the :class:`CircuitMPS` itself, set at
         construction, so ``max_bond_dimension`` is ignored here.
+
+        Args:
+            state_circuit: the state, updated in place.
+            generator: the Pauli string generating the rotation.
+            angle: the rotation angle.
+            max_bond_dimension: ignored; see above.
+
+        Returns:
+            ``None``; the state is modified in place.
         """
         return state_circuit.pauli_rot(generator, angle)
 
     def squared_norm(self, state_circuit: CircuitMPS) -> float:
-        """``<psi|psi>``, the expectation value of the identity."""
+        """
+        ``<psi|psi>``, the expectation value of the identity.
+
+        Args:
+            state_circuit: the state.
+
+        Returns:
+            The squared norm, as a float.
+        """
         identity = PauliMPO("I" * state_circuit.n_qubits)
         return float(np.real(state_circuit.expval(identity)))

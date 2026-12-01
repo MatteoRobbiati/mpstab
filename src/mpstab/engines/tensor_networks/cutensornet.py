@@ -5,7 +5,7 @@ States and operators live on the GPU as CuPy site arrays (:class:`SiteMPS`,
 :class:`SiteMPO`). The engine supplies only the representation hooks of
 :class:`~mpstab.engines.TensorNetworkEngine`; every algorithm (windowed Pauli
 rotations, expectation values, operator conjugation, transition amplitudes) is
-the shared one, run on the GPU through a :class:`~._mps_kernels.Linalg` whose
+the shared one, run on the GPU through a :class:`~mpstab.engines.Linalg` whose
 QR and SVD are cuTensorNet's tensor decompositions
 (``cuquantum.tensornet.tensor.decompose``). Expectation values of general
 operators are contracted as one network by cuTensorNet's ``contract``, with
@@ -28,8 +28,8 @@ from typing import Any, Callable
 
 import numpy as np
 
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
-from mpstab.engines.tensor_networks._sites import (
+from mpstab.engines.tensor_networks._core.linalg import CuTensorNetLinalg
+from mpstab.engines.tensor_networks._core.sites import (
     SiteMPO,
     SiteMPS,
     pauli_mpo_sites,
@@ -90,6 +90,12 @@ def _load_cuquantum() -> CuQuantumAPI:
     """
     cupy and cuTensorNet's Python API, as imported at module load.
 
+    The handle functions are optional: without them every decomposition
+    creates its own cuTensorNet handle.
+
+    Returns:
+        The :class:`CuQuantumAPI` of the installed packages.
+
     Raises:
         ImportError: if either package is missing.
     """
@@ -100,69 +106,6 @@ def _load_cuquantum() -> CuQuantumAPI:
     return CuQuantumAPI(
         cupy, contract, decompose, QRMethod, SVDMethod, create_handle, destroy_handle
     )
-
-
-class CuTensorNetLinalg(kernels.Linalg):
-    """
-    The kernels' factorizations on the GPU: CuPy arrays, QR and SVD by
-    cuTensorNet's tensor decompositions. The truncated splits are the
-    :class:`~._mps_kernels.Linalg` defaults, so truncation follows the shared
-    ``"rsum2"`` rule.
-    """
-
-    def __init__(self, cuquantum: CuQuantumAPI, reuse_handle: bool = True):
-        self._cq = cuquantum
-        self.xp = cuquantum.cupy
-        self.reuse_handle = reuse_handle and cuquantum.create_handle is not None
-        #: One cuTensorNet handle per device, created on first use there.
-        self._handles: dict = {}
-
-    @property
-    def options(self) -> dict | None:
-        """
-        The options of every cuTensorNet call: the current device's handle,
-        so switching devices with ``cupy.cuda.Device(i).use()`` is followed.
-        """
-        if not self.reuse_handle:
-            return None
-        device = self.xp.cuda.runtime.getDevice()
-        handle = self._handles.get(device)
-        if handle is None:
-            handle = self._handles[device] = self._cq.create_handle()
-        return {"handle": handle}
-
-    def close(self):
-        """Destroy the handles this backend created."""
-        handles, self._handles = self._handles, {}
-        if self._cq.destroy_handle is None:
-            return
-        for device, handle in handles.items():
-            with self.xp.cuda.Device(device):
-                self._cq.destroy_handle(handle)
-
-    def __del__(self):
-        try:
-            self.close()
-        except Exception:  # interpreter shutdown: CUDA may already be gone
-            pass
-
-    def asarray(self, array):
-        return self.xp.asarray(array)
-
-    def to_numpy(self, array) -> np.ndarray:
-        return self.xp.asnumpy(array)
-
-    def qr(self, matrix):
-        q, r = self._cq.decompose(
-            "ij->ik,kj", matrix, method=self._cq.QRMethod(), options=self.options
-        )
-        return q, r
-
-    def svd(self, matrix):
-        u, s, vh = self._cq.decompose(
-            "ij->ik,kj", matrix, method=self._cq.SVDMethod(), options=self.options
-        )
-        return u, s, vh
 
 
 class CuTensorNetEngine(TensorNetworkEngine):
@@ -219,23 +162,34 @@ class CuTensorNetEngine(TensorNetworkEngine):
         self.svd_cutoff = svd_cutoff
         self.dtype = dtype
         self.reuse_handle = reuse_handle
-        self._api = cuquantum
+        self._injected_cuquantum = cuquantum
         self._setup()
 
     def _setup(self):
-        """Import the GPU stack and build the linear-algebra backend."""
-        self._cq = self._api if self._api is not None else _load_cuquantum()
-        self._linalg = CuTensorNetLinalg(self._cq, self.reuse_handle)
+        """
+        Import the GPU stack and build the linear-algebra backend.
+
+        Kept separate from ``__init__`` because an unpickled engine (in a
+        worker process) has to redo exactly this step.
+        """
+        self._cuquantum = (
+            self._injected_cuquantum
+            if self._injected_cuquantum is not None
+            else _load_cuquantum()
+        )
+        self._linalg = CuTensorNetLinalg(self._cuquantum, self.reuse_handle)
 
     def __getstate__(self):
+        """The engine's attributes for pickling, without modules and handles."""
         # Modules and handles do not pickle, which sending the engine to
         # another process (noisy_expectation with n_workers) needs: the child
         # imports the packages again, or unpickles an injected API.
         state = self.__dict__.copy()
-        del state["_cq"], state["_linalg"]
+        del state["_cuquantum"], state["_linalg"]
         return state
 
     def __setstate__(self, state):
+        """Restore a pickled engine, rebuilding its GPU stack."""
         self.__dict__.update(state)
         self._setup()
 
@@ -247,11 +201,23 @@ class CuTensorNetEngine(TensorNetworkEngine):
 
     @property
     def linalg(self) -> CuTensorNetLinalg:
+        """
+        CuPy arrays with cuTensorNet's QR and SVD: what the shared kernels
+        run on for this engine.
+        """
         return self._linalg
 
     def _device(self, array):
-        """A host array on the GPU, in the engine's dtype."""
-        return self._cq.cupy.asarray(array, dtype=self.dtype)
+        """
+        Copy a host (numpy) array to the GPU, in the engine's dtype.
+
+        Args:
+            array: a numpy array.
+
+        Returns:
+            A CuPy array on the current device.
+        """
+        return self._cuquantum.cupy.asarray(array, dtype=self.dtype)
 
     # -- representation --------------------------------------------------
 
@@ -266,22 +232,61 @@ class CuTensorNetEngine(TensorNetworkEngine):
         bond-1 :class:`SiteMPS` on the GPU (every site is normalized, so any
         center is canonical).
 
+        Args:
+            n: number of qubits.
+            initial_state_circuit: the qibo circuit of one-qubit gates.
+            max_bond_dimension: unused, a product state has bond 1.
+
+        Returns:
+            A :class:`SiteMPS` with center 0.
+
         Raises:
             ValueError: if the circuit entangles any pair of qubits.
         """
-        sites = product_state_sites(n, initial_state_circuit)
-        return SiteMPS([self._device(site) for site in sites], center=0)
+        host_sites = product_state_sites(n, initial_state_circuit)
+        return SiteMPS([self._device(host_site) for host_site in host_sites], center=0)
 
     def pauli_mpo(self, pauli_string: str | object) -> SiteMPO:
-        """The bond-1 :class:`SiteMPO` of a Pauli string."""
+        """
+        The bond-1 :class:`SiteMPO` of a Pauli string, which remembers the
+        string so :meth:`pauli_string_of` can recognise it.
+
+        Args:
+            pauli_string: one letter among ``I``, ``X``, ``Y``, ``Z`` per qubit.
+
+        Returns:
+            A :class:`SiteMPO` on the GPU.
+        """
         pauli = "".join(pauli_string).upper()
-        return SiteMPO([self._device(s) for s in pauli_mpo_sites(pauli)], pauli)
+        return SiteMPO(
+            [self._device(host_site) for host_site in pauli_mpo_sites(pauli)], pauli
+        )
 
     def pauli_string_of(self, operator: SiteMPO) -> str | None:
+        """
+        The Pauli string a :meth:`pauli_mpo` result stands for.
+
+        Args:
+            operator: a :class:`SiteMPO`.
+
+        Returns:
+            The string, or ``None`` for an operator not built from one.
+        """
         return operator.pauli if isinstance(operator, SiteMPO) else None
 
     def state_sites(self, state_circuit: SiteMPS) -> SiteMPS:
-        """The state itself: a :class:`SiteMPS` is its own canonical view."""
+        """
+        The state itself: a :class:`SiteMPS` is its own canonical view.
+
+        Args:
+            state_circuit: a :class:`SiteMPS`.
+
+        Returns:
+            The same object.
+
+        Raises:
+            TypeError: if the state is not a :class:`SiteMPS`.
+        """
         if not isinstance(state_circuit, SiteMPS):
             raise TypeError(
                 f"{type(self).__name__} states are SiteMPS, got "
@@ -290,32 +295,90 @@ class CuTensorNetEngine(TensorNetworkEngine):
         return state_circuit
 
     def state_from_sites(self, sites: list, center: int) -> SiteMPS:
-        """A :class:`SiteMPS` on the given site arrays."""
+        """
+        A :class:`SiteMPS` on the given site arrays.
+
+        Args:
+            sites: one ``(left, phys, right)`` CuPy array per site.
+            center: their orthogonality center.
+
+        Returns:
+            A :class:`SiteMPS` holding ``sites`` (not copied).
+        """
         return SiteMPS(sites, center)
 
     def operator_sites(self, operator: SiteMPO) -> list:
+        """
+        The operator's ``(left, 4, right)`` CuPy site arrays.
+
+        Args:
+            operator: a :class:`SiteMPO`.
+
+        Returns:
+            A new list holding the operator's arrays (not copied).
+        """
         return list(operator.sites)
 
     def operator_from_sites(self, sites: list, like: Any) -> SiteMPO:
+        """
+        A :class:`SiteMPO` on the given site arrays.
+
+        Args:
+            sites: one ``(left, 4, right)`` CuPy array per site.
+            like: unused, a :class:`SiteMPO` carries no metadata to copy.
+
+        Returns:
+            A :class:`SiteMPO` with no Pauli string attached.
+        """
         return SiteMPO(sites)
 
     def operator_site_arrays(self, operator: SiteMPO) -> list:
-        """The MPO's sites as numpy ``(left, right, out, in)`` arrays."""
-        arrays = []
-        for site in operator.sites:
-            left, _, right = site.shape
-            arrays.append(
-                self._cq.cupy.asnumpy(
-                    site.reshape(left, 2, 2, right).transpose(0, 3, 1, 2)
+        """
+        The MPO's sites as numpy ``(left, right, out, in)`` arrays, copied
+        from the GPU to the host.
+
+        Args:
+            operator: a :class:`SiteMPO`.
+
+        Returns:
+            One complex numpy array per site.
+        """
+        host_arrays = []
+        for operator_site in operator.sites:
+            left_bond, _, right_bond = operator_site.shape
+            # (left, 2 * out + in, right) -> (left, out, in, right)
+            # -> (left, right, out, in)
+            host_arrays.append(
+                self._cuquantum.cupy.asnumpy(
+                    operator_site.reshape(left_bond, 2, 2, right_bond).transpose(
+                        0, 3, 1, 2
+                    )
                 ).astype(complex)
             )
-        return arrays
+        return host_arrays
 
     def copy_state(self, state_circuit: SiteMPS) -> SiteMPS:
-        """A copy sharing the site arrays, which no operation writes into."""
+        """
+        A copy sharing the site arrays, which no operation writes into.
+
+        Args:
+            state_circuit: a :class:`SiteMPS`.
+
+        Returns:
+            A new :class:`SiteMPS`.
+        """
         return state_circuit.copy()
 
     def bond_dimension(self, state_circuit: SiteMPS) -> int:
+        """
+        The largest bond dimension of the state.
+
+        Args:
+            state_circuit: a :class:`SiteMPS`.
+
+        Returns:
+            Its largest bond.
+        """
         return state_circuit.max_bond()
 
     # -- cuTensorNet contraction -------------------------------------------
@@ -324,29 +387,63 @@ class CuTensorNetEngine(TensorNetworkEngine):
         """
         Unnormalized ``<psi|O|psi>`` as one network, ``bra - MPO - ket``,
         contracted by cuTensorNet with its own path optimizer.
-        """
-        L = len(state_sites)
 
-        def mode(kind: int, j: int) -> int:
-            # kinds: 0 bra bond, 1 operator bond, 2 ket bond, 3 out, 4 in
-            return kind * (L + 1) + j
+        The network is handed to ``contract`` in its interleaved form: each
+        operand followed by the list of integer labels ("modes") of its
+        indices; equal labels are summed over. Each kind of index gets a block
+        of ``n_sites + 1`` consecutive labels, one per position along the
+        chain, so the bond between sites ``site`` and ``site + 1`` is labelled
+        by position ``site + 1``.
+
+        Args:
+            state_sites: the state's ``(left, phys, right)`` site arrays.
+            operator_sites: the operator's ``(left, 4, right)`` site arrays.
+
+        Returns:
+            The complex contraction value.
+        """
+        n_sites = len(state_sites)
+        # The kinds of index in the network: the bonds of the bra, of the
+        # operator and of the ket, and the operator's output (shared with the
+        # bra) and input (shared with the ket) qubit indices.
+        bra_bond, operator_bond, ket_bond, output_qubit, input_qubit = range(5)
+
+        def mode_label(index_kind: int, position: int) -> int:
+            """The integer label of the index of ``index_kind`` at ``position``."""
+            return index_kind * (n_sites + 1) + position
 
         operands = []
-        for j in range(L):
-            ket = state_sites[j]
-            site = operator_sites[j]
-            left, _, right = site.shape
+        for site in range(n_sites):
+            ket_site = state_sites[site]
+            operator_site = operator_sites[site]
+            left_bond, _, right_bond = operator_site.shape
             operands += [
-                ket.conj(),
-                [mode(0, j), mode(3, j), mode(0, j + 1)],
-                site.reshape(left, 2, 2, right),
-                [mode(1, j), mode(3, j), mode(4, j), mode(1, j + 1)],
-                ket,
-                [mode(2, j), mode(4, j), mode(2, j + 1)],
+                ket_site.conj(),
+                [
+                    mode_label(bra_bond, site),
+                    mode_label(output_qubit, site),
+                    mode_label(bra_bond, site + 1),
+                ],
+                operator_site.reshape(left_bond, 2, 2, right_bond),
+                [
+                    mode_label(operator_bond, site),
+                    mode_label(output_qubit, site),
+                    mode_label(input_qubit, site),
+                    mode_label(operator_bond, site + 1),
+                ],
+                ket_site,
+                [
+                    mode_label(ket_bond, site),
+                    mode_label(input_qubit, site),
+                    mode_label(ket_bond, site + 1),
+                ],
             ]
         # The open boundary bonds are size 1: list them as output modes and
         # read the single entry.
-        boundary = [mode(k, 0) for k in range(3)] + [mode(k, L) for k in range(3)]
+        bond_kinds = (bra_bond, operator_bond, ket_bond)
+        boundary = [mode_label(bond_kind, 0) for bond_kind in bond_kinds] + [
+            mode_label(bond_kind, n_sites) for bond_kind in bond_kinds
+        ]
         options = self._linalg.options
-        value = self._cq.contract(*operands, boundary, options=options)
+        value = self._cuquantum.contract(*operands, boundary, options=options)
         return complex(value.reshape(-1)[0])

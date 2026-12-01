@@ -5,7 +5,8 @@ from typing import Union
 
 import numpy as np
 
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
+from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines.tensor_networks._core.linalg import NUMPY
 from mpstab.hamiltonians import Observable, pauli_terms
 
 
@@ -109,7 +110,7 @@ def adjoint_kernel(
     ``psi_j``; the backward pass applies the inverse rotations to the
     costate and takes one transition amplitude per rotation in ``sites``.
 
-    Everything runs on the windowed kernels of :mod:`._mps_kernels`, on plain
+    Everything runs on the windowed kernels of :mod:`._core.kernels`, on plain
     lists of site arrays: a checkpoint is a shallow copy of the list, since the
     kernels replace arrays rather than write into them.
 
@@ -186,7 +187,7 @@ def adjoint_kernel(
     return value, derivatives, n_rotations, [norm, kept]
 
 
-def _expectations(arrays, center, paulis, linalg=kernels.NUMPY):
+def _expectations(arrays, center, paulis, linalg=NUMPY):
     """
     Unnormalized ``<psi|P|psi>`` for each string, visiting them in order of
     their first non-identity site so the center sweeps the chain once.

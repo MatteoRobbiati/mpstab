@@ -8,7 +8,8 @@ from scipy.linalg import expm
 from utils import pauli_matrix
 
 from mpstab.engines import QuimbEngine
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
+from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines.tensor_networks._core.linalg import base, cpu, gpu
 
 RNG = np.random.default_rng(7)
 
@@ -32,7 +33,7 @@ def _decaying(rows, cols, decay=0.2):
 @pytest.mark.parametrize("shape", [(40, 40), (64, 20), (12, 1)])
 def test_cholesky_qr_matches_householder(shape):
     m = _complex(*shape)
-    q, r = kernels._cholesky_qr(m)
+    q, r = cpu._cholesky_qr(m)
     np.testing.assert_allclose(q.conj().T @ q, np.eye(shape[1]), atol=1e-12)
     np.testing.assert_allclose(q @ r, m, atol=1e-12)
     np.testing.assert_allclose(np.triu(r), r)
@@ -40,15 +41,15 @@ def test_cholesky_qr_matches_householder(shape):
 
 def test_cholesky_qr_recovers_orthogonality_of_ill_conditioned_input():
     m = _decaying(60, 30, decay=0.5)  # condition number ~ e^15 ~ 3e6
-    q, r = kernels._cholesky_qr(m)
+    q, r = cpu._cholesky_qr(m)
     np.testing.assert_allclose(q.conj().T @ q, np.eye(30), atol=1e-12)
     np.testing.assert_allclose(q @ r, m, atol=1e-12)
 
 
 @pytest.mark.parametrize("m", [_complex(10, 20), _complex(20, 10, rank=4)])
 def test_cholesky_qr_declines_wide_or_rank_deficient(m):
-    assert kernels._cholesky_qr(m) is None
-    q, r = kernels._qr(m)  # falls back to Householder
+    assert cpu._cholesky_qr(m) is None
+    q, r = cpu._qr(m)  # falls back to Householder
     np.testing.assert_allclose(q @ r, m, atol=1e-12)
 
 
@@ -58,22 +59,22 @@ def test_splits_match_svd_truncation(shape, max_bond):
     m = _decaying(*shape)
     cutoff = 1e-10
     u, s, vh = np.linalg.svd(m, full_matrices=False)
-    k = kernels.n_kept(s, cutoff, max_bond)
+    k = base.n_kept(s, cutoff, max_bond)
     best = (u[:, :k] * s[:k]) @ vh[:k]
 
-    iso, rest = kernels._split_left_isometry(m, cutoff, max_bond)
+    iso, rest = cpu._split_left_isometry(m, cutoff, max_bond)
     assert iso.shape[1] == k
     np.testing.assert_allclose(iso.conj().T @ iso, np.eye(k), atol=1e-12)
     np.testing.assert_allclose(iso @ rest, best, atol=1e-10)
 
-    rest, iso = kernels._split_right_isometry(m, cutoff, max_bond)
+    rest, iso = cpu._split_right_isometry(m, cutoff, max_bond)
     assert iso.shape[0] == k
     np.testing.assert_allclose(iso @ iso.conj().T, np.eye(k), atol=1e-12)
     np.testing.assert_allclose(rest @ iso, best, atol=1e-10)
 
 
 def test_split_of_zero_matrix_keeps_one_value():
-    iso, rest = kernels._split_left_isometry(np.zeros((6, 9), complex), 1e-10, None)
+    iso, rest = cpu._split_left_isometry(np.zeros((6, 9), complex), 1e-10, None)
     assert iso.shape == (6, 1)
     np.testing.assert_allclose(iso @ rest, 0.0)
 
@@ -124,7 +125,7 @@ def test_single_conjugation_matches_many():
 def test_zero_cutoff_keeps_the_exact_rank(shape):
     """Gram eigenvalues at roundoff level are zeros, not directions to keep."""
     m = _complex(*shape, rank=7)
-    for split in (kernels._split_left_isometry, kernels._split_right_isometry):
+    for split in (cpu._split_left_isometry, cpu._split_right_isometry):
         a, b = split(m, 0.0, None)
         assert min(a.shape + b.shape) == 7
         np.testing.assert_allclose(a @ b, m, atol=1e-10)
@@ -138,10 +139,10 @@ def _degenerate_hermitian(order):
     return (q * values) @ q.conj().T
 
 
-@pytest.mark.parametrize("order", [4, 2 * kernels._HEEVR_MIN_ORDER])
+@pytest.mark.parametrize("order", [4, 2 * cpu._HEEVR_MIN_ORDER])
 def test_eigh_is_orthonormal_on_a_degenerate_spectrum(order):
     hermitian = _degenerate_hermitian(order)
-    values, vectors = kernels._eigh(hermitian)
+    values, vectors = cpu._eigh(hermitian)
     np.testing.assert_allclose(vectors.conj().T @ vectors, np.eye(order), atol=1e-12)
     np.testing.assert_allclose(hermitian @ vectors, vectors * values, atol=1e-10)
 
@@ -149,9 +150,9 @@ def test_eigh_is_orthonormal_on_a_degenerate_spectrum(order):
 def test_eigh_falls_back_when_heevr_loses_orthogonality():
     """MRRR may return non-orthogonal eigenvectors on clustered eigenvalues;
     those must be recomputed, not handed to the splits as an isometry."""
-    order = 2 * kernels._HEEVR_MIN_ORDER
+    order = 2 * cpu._HEEVR_MIN_ORDER
     hermitian = _degenerate_hermitian(order)
-    heevr = kernels._HEEVR
+    heevr = cpu._HEEVR
 
     def skewed(*args, **kwargs):
         values, vectors, m, isuppz, info = heevr(*args, **kwargs)
@@ -159,11 +160,11 @@ def test_eigh_falls_back_when_heevr_loses_orthogonality():
         vectors[:, 1] += 1e-2 * vectors[:, 0]
         return values, vectors, m, isuppz, info
 
-    _, vectors = kernels._eigh(hermitian, heevr=skewed)
+    _, vectors = cpu._eigh(hermitian, heevr=skewed)
     np.testing.assert_allclose(vectors.conj().T @ vectors, np.eye(order), atol=1e-12)
 
 
-class _PlainSVD(kernels.Linalg):
+class _PlainSVD(base.Linalg):
     """The generic split, on Householder QR and the SVD (as on the GPU)."""
 
     def qr(self, matrix):
@@ -171,6 +172,20 @@ class _PlainSVD(kernels.Linalg):
 
     def svd(self, matrix):
         return np.linalg.svd(matrix, full_matrices=False)
+
+
+class _OnlyQR(base.Linalg):
+    """A backend that forgot its SVD."""
+
+    def qr(self, matrix):
+        return np.linalg.qr(matrix)
+
+
+def test_linalg_needs_qr_and_svd():
+    with pytest.raises(TypeError, match="qr"):
+        base.Linalg()
+    with pytest.raises(TypeError, match="svd"):
+        _OnlyQR()
 
 
 @pytest.mark.parametrize("cutoff", [0.0, 1e-10])
@@ -181,7 +196,7 @@ def test_generic_linalg_keeps_the_numpy_bonds(cutoff, max_bond):
     copies = [list(state), list(state)]
     centers = [0, 0]
     rotations = [("XYZIII", 0.4), ("IZZXYI", -0.9), ("ZIIIIX", 1.3), ("IYXXZI", 0.2)]
-    for k, linalg in enumerate((kernels.NUMPY, _PlainSVD())):
+    for k, linalg in enumerate((cpu.NUMPY, _PlainSVD())):
         for generator, angle in rotations:
             centers[k] = kernels.pauli_rotation(
                 copies[k], centers[k], generator, angle, max_bond, cutoff, linalg
@@ -288,3 +303,82 @@ def test_fused_gates_truncate_like_one_rotation_each_on_a_single_rotation():
         assert engine.squared_norm(gate) == pytest.approx(
             engine.squared_norm(rotation), abs=1e-12
         )
+
+
+# -- CupyLinalg -------------------------------------------------------------------
+
+
+class _NumpyAsCupy:
+    """cupy's array API, on numpy: CupyLinalg's logic without a GPU."""
+
+    asnumpy = staticmethod(np.asarray)
+
+    def __getattr__(self, name):
+        return getattr(np, name)
+
+
+def _cuda_available() -> bool:
+    if gpu.cupy is None:
+        return False
+    try:
+        return gpu.cupy.cuda.runtime.getDeviceCount() > 0
+    except Exception:  # cupy installed, but no usable CUDA driver or device
+        return False
+
+
+@pytest.fixture(
+    params=[
+        "numpy-stand-in",
+        pytest.param(
+            "gpu",
+            marks=pytest.mark.skipif(
+                not _cuda_available(), reason="needs cupy and a GPU"
+            ),
+        ),
+    ]
+)
+def cupy_linalg(request):
+    """CupyLinalg on the NumPy stand-in, or on the installed cupy."""
+    if request.param == "numpy-stand-in":
+        return gpu.CupyLinalg(_NumpyAsCupy())
+    return gpu.CupyLinalg()
+
+
+def test_cupy_linalg_factorizations(cupy_linalg):
+    m = _complex(12, 5)
+    q, r = cupy_linalg.qr(cupy_linalg.asarray(m))
+    q, r = cupy_linalg.to_numpy(q), cupy_linalg.to_numpy(r)
+    assert isinstance(q, np.ndarray) and q.shape == (12, 5)
+    np.testing.assert_allclose(q.conj().T @ q, np.eye(5), atol=1e-12)
+    np.testing.assert_allclose(q @ r, m, atol=1e-12)
+    u, s, vh = (
+        cupy_linalg.to_numpy(x) for x in cupy_linalg.svd(cupy_linalg.asarray(m))
+    )
+    assert np.all(np.diff(s) <= 0)
+    np.testing.assert_allclose((u * s) @ vh, m, atol=1e-12)
+
+
+@pytest.mark.parametrize("max_bond", [None, 3])
+def test_cupy_linalg_matches_numpy(cupy_linalg, max_bond):
+    state = [RNG.normal(size=(1, 2, 1)) + 0j for _ in range(6)]
+    host, device = list(state), [cupy_linalg.asarray(site) for site in state]
+    centers = [0, 0]
+    for generator, angle in [("XYZIII", 0.4), ("IZZXYI", -0.9), ("ZIIIIX", 1.3)]:
+        centers[0] = kernels.pauli_rotation(
+            host, centers[0], generator, angle, max_bond, 1e-10
+        )
+        centers[1] = kernels.pauli_rotation(
+            device, centers[1], generator, angle, max_bond, 1e-10, cupy_linalg
+        )
+    assert [a.shape for a in host] == [a.shape for a in device]
+    for pauli in ("ZIIIII", "XXIYZI", "IIIZZZ"):
+        expected = kernels.pauli_expectation(host, centers[0], pauli)
+        value = kernels.pauli_expectation(device, centers[1], pauli, cupy_linalg)
+        assert value == pytest.approx(expected, abs=1e-10)
+
+
+def test_cupy_linalg_needs_cupy():
+    if gpu.cupy is not None:
+        pytest.skip("cupy is installed")
+    with pytest.raises(ImportError, match="cupy"):
+        gpu.CupyLinalg()
