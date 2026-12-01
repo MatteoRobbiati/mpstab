@@ -105,3 +105,76 @@ def test_constant_offset_shifts_only_the_energy():
 def test_block_tebd_rejects_wide_terms():
     with pytest.raises(ValueError, match="spans 5 sites"):
         BlockTEBD({"XIIIX": 1.0}, 5)
+
+
+def test_quimb_initial_state_matches_bits():
+    terms = heisenberg(4)
+    bits = [0, 1, 1, 0]
+    a = DBQITE(terms, 4, bits, max_bond_dimension=None)
+    b = DBQITE(terms, 4, ArrayMPS.product(bits).to_quimb(), max_bond_dimension=None)
+    a.step(0.05)
+    b.step(0.05)
+    assert b.energy() == pytest.approx(a.energy(), abs=1e-12)
+
+
+def test_grid_step_keeps_the_best_candidate():
+    terms = heisenberg(6)
+    options = dict(max_bond_dimension=None, order=2, trotter_steps=2)
+    grid = [0.01, 0.05, 0.1, 0.2]
+    sim = DBQITE(terms, 6, [0, 1] * 3, reverse_layers=True, **options)
+    record = sim.grid_step(grid)
+    candidates = []
+    for s in grid:
+        single = DBQITE(terms, 6, [0, 1] * 3, reverse_layers=True, **options)
+        candidates.append(single.step(s)["energy"])
+    assert record["s"] == pytest.approx(grid[int(np.argmin(candidates))])
+    assert record["energy"] == pytest.approx(min(candidates), abs=1e-10)
+    assert sim.energy() == pytest.approx(record["energy"], abs=1e-10)
+    assert len(sim.history) == 2 and record["step"] == 1
+
+
+def test_greedy_step_on_an_eigenstate_does_nothing():
+    terms = {"I" * j + "Z" + "I" * (3 - j): 1.0 for j in range(4)}
+    sim = DBQITE(terms, 4, [1] * 4, max_bond_dimension=None)
+    record = sim.greedy_step()
+    assert record["s"] == 0.0
+    assert record["energy"] == pytest.approx(-4.0)
+    assert sim.energy() == pytest.approx(-4.0)
+
+
+@pytest.mark.parametrize("s", [None, 0.05, [0.05, 0.02, 0.03]])
+def test_run_greedy_constant_and_schedule(s):
+    sim = DBQITE(tfim(6), 6, [0] * 6, max_bond_dimension=16)
+    history = sim.run(3, s=s)
+    assert len(history) == 4
+    if s is not None:
+        expected = [s] * 3 if np.isscalar(s) else s
+        assert [r["s"] for r in history[1:]] == pytest.approx(expected)
+    assert history[-1]["energy"] < history[0]["energy"]
+
+
+@pytest.mark.parametrize("reverse_layers", [False, True])
+def test_block_tebd_is_second_order(reverse_layers):
+    terms = tfim(5)
+    exact = expm(0.4j * dense(terms)) @ basis([0] * 5)
+    errors = []
+    for dt in (0.1, 0.05):
+        state = ArrayMPS.product([0] * 5)
+        evolution = BlockTEBD(terms, 5, order=2, reverse_layers=reverse_layers)
+        evolution.evolve(state, 0.4, dt, None, 0.0)
+        errors.append(np.linalg.norm(statevector(state.to_quimb()) - exact))
+    assert 3 < errors[0] / errors[1] < 6
+
+
+def test_block_tebd_two_qubits_and_fixed_steps():
+    terms = {"XX": 0.7, "ZI": 0.3}
+    exact = expm(0.3j * dense(terms)) @ basis([0, 1])
+    state = ArrayMPS.product([0, 1])
+    BlockTEBD(terms, 2).evolve(state, 0.3, 1.0, None, 0.0, steps=1)
+    assert np.allclose(statevector(state.to_quimb()), exact, atol=1e-12)
+    assert state.nqubits == 2 and state.max_bond == 2
+
+
+def test_block_tebd_rejects_unknown_order():
+    with pytest.raises(ValueError, match="order must be 2 or 4"):
+        BlockTEBD(heisenberg(4), 4, order=3)

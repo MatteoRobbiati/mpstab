@@ -190,6 +190,8 @@ class DBQITE:
         h_bra = [a.conj() for a in ArrayMPS.from_quimb(h_state, canonical=False).arrays]
         evolved = ArrayMPS.from_quimb(self.state, linalg=self.linalg)
         best_energy, best_t, best_state = energy, 0.0, None
+        # round-off margin: an eigenstate must not take a do-nothing step
+        tolerance = 1e-12 * max(1.0, abs(energy))
         rising, previous = 0, 0.0
         checkpoint = t_min
         while checkpoint <= t_max + 1e-12:
@@ -203,7 +205,7 @@ class DBQITE:
             c = (np.exp(1j * checkpoint) - 1.0) * np.conj(g)
             norm2 = 1 + 2 * (c * g).real + abs(c) ** 2
             predicted = (energy + 2 * (c * h).real + abs(c) ** 2 * energy) / norm2
-            if predicted < best_energy:
+            if predicted < best_energy - tolerance:
                 best_energy, best_t = predicted, checkpoint
                 best_state = ArrayMPS(
                     evolved.arrays, center=evolved.center, linalg=self.linalg
