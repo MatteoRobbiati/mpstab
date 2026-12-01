@@ -194,6 +194,7 @@ Explore the documentation
 
    user_guide/qibo_backend_provider
    user_guide/working_with_engines
+   user_guide/running_on_gpu
    user_guide/using_ansatze
    user_guide/ansatze_catalogue
    user_guide/dmrg_optimization
