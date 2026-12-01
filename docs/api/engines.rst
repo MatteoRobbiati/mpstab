@@ -46,7 +46,7 @@ differentiable contractions. Its MPS also feeds quimb's DMRG.
 on, and a ready-made site-array state and operator.
 
 .. automodule:: mpstab.engines.tensor_networks.cutensornet
-   :members: CuTensorNetEngine, CuTensorNetLinalg, CuQuantumAPI
+   :members: CuTensorNetEngine, CuQuantumAPI
    :show-inheritance:
 
 **cuTensorNet Engine**: the same algorithms on an NVIDIA GPU, with CuPy site

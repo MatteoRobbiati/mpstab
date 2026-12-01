@@ -10,6 +10,11 @@ from typing import Any, Iterable
 import numpy as np
 
 from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines.tensor_networks._core.linalg import (
+    DEFAULT_SVD_CUTOFF,
+    NUMPY,
+    Linalg,
+)
 
 #: What each method takes and returns is engine-specific: an engine may
 #: represent states and operators however it likes, as long as the objects it
@@ -54,7 +59,7 @@ class TensorNetworkEngine(ABC):
 
     #: Singular-value cutoff (``"rsum2"`` mode, relative) when compressing after
     #: a rotation or a conjugation. ``None`` keeps quimb's default
-    #: (:data:`~._core.kernels.DEFAULT_SVD_CUTOFF`), and ``0.0`` truncates only
+    #: (:data:`~._core.linalg.base.DEFAULT_SVD_CUTOFF`), and ``0.0`` truncates only
     #: through ``max_bond_dimension``.
     svd_cutoff: float | None = None
 
@@ -157,19 +162,19 @@ class TensorNetworkEngine(ABC):
         """Build the MPO for a Pauli string."""
 
     @property
-    def linalg(self) -> kernels.Linalg:
+    def linalg(self) -> Linalg:
         """
         The array module and factorizations of the engine's site arrays: the
         kernels run on whatever arrays :meth:`state_sites` hands them, with
         these routines. NumPy unless the engine keeps its arrays elsewhere.
         """
-        return kernels.NUMPY
+        return NUMPY
 
     @property
     def truncation_cutoff(self) -> float:
         """The relative singular-value cutoff the kernels truncate with."""
         cutoff = self.svd_cutoff
-        return kernels.DEFAULT_SVD_CUTOFF if cutoff is None else cutoff
+        return DEFAULT_SVD_CUTOFF if cutoff is None else cutoff
 
     def state_sites(self, state_circuit: Any):
         """

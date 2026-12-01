@@ -6,6 +6,7 @@ from typing import Union
 import numpy as np
 
 from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines.tensor_networks._core.linalg import NUMPY
 from mpstab.hamiltonians import Observable, pauli_terms
 
 
@@ -186,7 +187,7 @@ def adjoint_kernel(
     return value, derivatives, n_rotations, [norm, kept]
 
 
-def _expectations(arrays, center, paulis, linalg=kernels.NUMPY):
+def _expectations(arrays, center, paulis, linalg=NUMPY):
     """
     Unnormalized ``<psi|P|psi>`` for each string, visiting them in order of
     their first non-identity site so the center sweeps the chain once.
