@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -298,7 +299,7 @@
 
 <span class="sd">``rustiq`` is optional and not on PyPI: this module imports without it, and</span>
 <span class="sd">synthesising raises an ``ImportError`` with the install hint</span>
-<span class="sd">``pip install &quot;mpstab[rustiq]&quot;``.</span>
+<span class="sd">``pip install git+https://github.com/smartiel/rustiq.git``.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -324,7 +325,7 @@
     <span class="k">if</span> <span class="n">synthesis</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
             <span class="s2">&quot;rustiq is required for Pauli-network resynthesis. Install it with: &quot;</span>
-            <span class="s1">&#39;pip install &quot;mpstab[rustiq]&quot;&#39;</span>
+            <span class="s2">&quot;pip install git+https://github.com/smartiel/rustiq.git&quot;</span>
         <span class="p">)</span>
 
 

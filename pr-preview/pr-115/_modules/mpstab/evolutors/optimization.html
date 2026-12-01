@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -299,7 +300,8 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks</span><span class="w"> </span><span class="kn">import</span> <span class="n">_mps_kernels</span> <span class="k">as</span> <span class="n">kernels</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core</span><span class="w"> </span><span class="kn">import</span> <span class="n">kernels</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core.linalg</span><span class="w"> </span><span class="kn">import</span> <span class="n">NUMPY</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
 
 
@@ -408,7 +410,7 @@
 <span class="sd">    ``psi_j``; the backward pass applies the inverse rotations to the</span>
 <span class="sd">    costate and takes one transition amplitude per rotation in ``sites``.</span>
 
-<span class="sd">    Everything runs on the windowed kernels of :mod:`._mps_kernels`, on plain</span>
+<span class="sd">    Everything runs on the windowed kernels of :mod:`._core.kernels`, on plain</span>
 <span class="sd">    lists of site arrays: a checkpoint is a shallow copy of the list, since the</span>
 <span class="sd">    kernels replace arrays rather than write into them.</span>
 
@@ -486,7 +488,7 @@
 
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_expectations</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">linalg</span><span class="o">=</span><span class="n">kernels</span><span class="o">.</span><span class="n">NUMPY</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_expectations</span><span class="p">(</span><span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">linalg</span><span class="o">=</span><span class="n">NUMPY</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Unnormalized ``&lt;psi|P|psi&gt;`` for each string, visiting them in order of</span>
 <span class="sd">    their first non-identity site so the center sweeps the chain once.</span>

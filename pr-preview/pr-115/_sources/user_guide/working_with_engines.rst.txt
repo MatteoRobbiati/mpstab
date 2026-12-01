@@ -77,8 +77,7 @@ Engines that handle the non-Clifford effects via MPO:
     results up to roundoff; ``dtype="complex64"`` trades accuracy for speed
   - Meant for: large bond dimensions, where the QR and SVD of the bond-doubled
     windows dominate the run time. At small bond dimensions the cost of each
-    GPU call dominates instead and quimb on the CPU is likely faster; the
-    crossover has not been benchmarked yet.
+    GPU call dominates instead. Timings and setup: :ref:`running_on_gpu`.
   - Not covered: DMRG, ``truncation_fidelity_pure_tn``, the adjoint gradient
     (``gradient(method="flips")`` works), entangled initial states
   - Install: ``pip install "mpstab[cutensornet]"`` (CUDA 12)

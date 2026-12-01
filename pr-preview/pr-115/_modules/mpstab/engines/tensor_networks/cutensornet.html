@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -299,7 +300,7 @@
 <span class="sd">:class:`SiteMPO`). The engine supplies only the representation hooks of</span>
 <span class="sd">:class:`~mpstab.engines.TensorNetworkEngine`; every algorithm (windowed Pauli</span>
 <span class="sd">rotations, expectation values, operator conjugation, transition amplitudes) is</span>
-<span class="sd">the shared one, run on the GPU through a :class:`~._mps_kernels.Linalg` whose</span>
+<span class="sd">the shared one, run on the GPU through a :class:`~mpstab.engines.Linalg` whose</span>
 <span class="sd">QR and SVD are cuTensorNet&#39;s tensor decompositions</span>
 <span class="sd">(``cuquantum.tensornet.tensor.decompose``). Expectation values of general</span>
 <span class="sd">operators are contracted as one network by cuTensorNet&#39;s ``contract``, with</span>
@@ -322,8 +323,8 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks</span><span class="w"> </span><span class="kn">import</span> <span class="n">_mps_kernels</span> <span class="k">as</span> <span class="n">kernels</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._sites</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core.linalg</span><span class="w"> </span><span class="kn">import</span> <span class="n">CuTensorNetLinalg</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core.sites</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">SiteMPO</span><span class="p">,</span>
     <span class="n">SiteMPS</span><span class="p">,</span>
     <span class="n">pauli_mpo_sites</span><span class="p">,</span>
@@ -387,6 +388,12 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    cupy and cuTensorNet&#39;s Python API, as imported at module load.</span>
 
+<span class="sd">    The handle functions are optional: without them every decomposition</span>
+<span class="sd">    creates its own cuTensorNet handle.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The :class:`CuQuantumAPI` of the installed packages.</span>
+
 <span class="sd">    Raises:</span>
 <span class="sd">        ImportError: if either package is missing.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -397,87 +404,6 @@
     <span class="k">return</span> <span class="n">CuQuantumAPI</span><span class="p">(</span>
         <span class="n">cupy</span><span class="p">,</span> <span class="n">contract</span><span class="p">,</span> <span class="n">decompose</span><span class="p">,</span> <span class="n">QRMethod</span><span class="p">,</span> <span class="n">SVDMethod</span><span class="p">,</span> <span class="n">create_handle</span><span class="p">,</span> <span class="n">destroy_handle</span>
     <span class="p">)</span>
-
-
-<div class="viewcode-block" id="CuTensorNetLinalg">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">CuTensorNetLinalg</span><span class="p">(</span><span class="n">kernels</span><span class="o">.</span><span class="n">Linalg</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The kernels&#39; factorizations on the GPU: CuPy arrays, QR and SVD by</span>
-<span class="sd">    cuTensorNet&#39;s tensor decompositions. The truncated splits are the</span>
-<span class="sd">    :class:`~._mps_kernels.Linalg` defaults, so truncation follows the shared</span>
-<span class="sd">    ``&quot;rsum2&quot;`` rule.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cuquantum</span><span class="p">:</span> <span class="n">CuQuantumAPI</span><span class="p">,</span> <span class="n">reuse_handle</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">):</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span> <span class="o">=</span> <span class="n">cuquantum</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">xp</span> <span class="o">=</span> <span class="n">cuquantum</span><span class="o">.</span><span class="n">cupy</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">reuse_handle</span> <span class="o">=</span> <span class="n">reuse_handle</span> <span class="ow">and</span> <span class="n">cuquantum</span><span class="o">.</span><span class="n">create_handle</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-        <span class="c1">#: One cuTensorNet handle per device, created on first use there.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">options</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The options of every cuTensorNet call: the current device&#39;s handle,</span>
-<span class="sd">        so switching devices with ``cupy.cuda.Device(i).use()`` is followed.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">reuse_handle</span><span class="p">:</span>
-            <span class="k">return</span> <span class="kc">None</span>
-        <span class="n">device</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">runtime</span><span class="o">.</span><span class="n">getDevice</span><span class="p">()</span>
-        <span class="n">handle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">device</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">handle</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">handle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span><span class="p">[</span><span class="n">device</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">create_handle</span><span class="p">()</span>
-        <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;handle&quot;</span><span class="p">:</span> <span class="n">handle</span><span class="p">}</span>
-
-<div class="viewcode-block" id="CuTensorNetLinalg.close">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.close">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Destroy the handles this backend created.&quot;&quot;&quot;</span>
-        <span class="n">handles</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span><span class="p">,</span> <span class="p">{}</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">destroy_handle</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span>
-        <span class="k">for</span> <span class="n">device</span><span class="p">,</span> <span class="n">handle</span> <span class="ow">in</span> <span class="n">handles</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">Device</span><span class="p">(</span><span class="n">device</span><span class="p">):</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">destroy_handle</span><span class="p">(</span><span class="n">handle</span><span class="p">)</span></div>
-
-
-    <span class="k">def</span><span class="w"> </span><span class="fm">__del__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>  <span class="c1"># interpreter shutdown: CUDA may already be gone</span>
-            <span class="k">pass</span>
-
-<div class="viewcode-block" id="CuTensorNetLinalg.asarray">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.asarray">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">asarray</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">array</span><span class="p">):</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">array</span><span class="p">)</span></div>
-
-
-<div class="viewcode-block" id="CuTensorNetLinalg.to_numpy">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.to_numpy">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">to_numpy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">array</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">asnumpy</span><span class="p">(</span><span class="n">array</span><span class="p">)</span></div>
-
-
-<div class="viewcode-block" id="CuTensorNetLinalg.qr">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.qr">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">qr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">matrix</span><span class="p">):</span>
-        <span class="n">q</span><span class="p">,</span> <span class="n">r</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">decompose</span><span class="p">(</span>
-            <span class="s2">&quot;ij-&gt;ik,kj&quot;</span><span class="p">,</span> <span class="n">matrix</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">QRMethod</span><span class="p">(),</span> <span class="n">options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">options</span>
-        <span class="p">)</span>
-        <span class="k">return</span> <span class="n">q</span><span class="p">,</span> <span class="n">r</span></div>
-
-
-<div class="viewcode-block" id="CuTensorNetLinalg.svd">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.svd">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">svd</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">matrix</span><span class="p">):</span>
-        <span class="n">u</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">vh</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">decompose</span><span class="p">(</span>
-            <span class="s2">&quot;ij-&gt;ik,kj&quot;</span><span class="p">,</span> <span class="n">matrix</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">SVDMethod</span><span class="p">(),</span> <span class="n">options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">options</span>
-        <span class="p">)</span>
-        <span class="k">return</span> <span class="n">u</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">vh</span></div>
-</div>
-
 
 
 <div class="viewcode-block" id="CuTensorNetEngine">
@@ -536,23 +462,34 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">svd_cutoff</span> <span class="o">=</span> <span class="n">svd_cutoff</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">dtype</span> <span class="o">=</span> <span class="n">dtype</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">reuse_handle</span> <span class="o">=</span> <span class="n">reuse_handle</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_api</span> <span class="o">=</span> <span class="n">cuquantum</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_injected_cuquantum</span> <span class="o">=</span> <span class="n">cuquantum</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_setup</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_setup</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Import the GPU stack and build the linear-algebra backend.&quot;&quot;&quot;</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_api</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_api</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_load_cuquantum</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_linalg</span> <span class="o">=</span> <span class="n">CuTensorNetLinalg</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">reuse_handle</span><span class="p">)</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Import the GPU stack and build the linear-algebra backend.</span>
+
+<span class="sd">        Kept separate from ``__init__`` because an unpickled engine (in a</span>
+<span class="sd">        worker process) has to redo exactly this step.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_cuquantum</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_injected_cuquantum</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_injected_cuquantum</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="n">_load_cuquantum</span><span class="p">()</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_linalg</span> <span class="o">=</span> <span class="n">CuTensorNetLinalg</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_cuquantum</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">reuse_handle</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__getstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The engine&#39;s attributes for pickling, without modules and handles.&quot;&quot;&quot;</span>
         <span class="c1"># Modules and handles do not pickle, which sending the engine to</span>
         <span class="c1"># another process (noisy_expectation with n_workers) needs: the child</span>
         <span class="c1"># imports the packages again, or unpickles an injected API.</span>
         <span class="n">state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-        <span class="k">del</span> <span class="n">state</span><span class="p">[</span><span class="s2">&quot;_cq&quot;</span><span class="p">],</span> <span class="n">state</span><span class="p">[</span><span class="s2">&quot;_linalg&quot;</span><span class="p">]</span>
+        <span class="k">del</span> <span class="n">state</span><span class="p">[</span><span class="s2">&quot;_cuquantum&quot;</span><span class="p">],</span> <span class="n">state</span><span class="p">[</span><span class="s2">&quot;_linalg&quot;</span><span class="p">]</span>
         <span class="k">return</span> <span class="n">state</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__setstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Restore a pickled engine, rebuilding its GPU stack.&quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_setup</span><span class="p">()</span>
 
@@ -564,11 +501,23 @@
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">linalg</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CuTensorNetLinalg</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        CuPy arrays with cuTensorNet&#39;s QR and SVD: what the shared kernels</span>
+<span class="sd">        run on for this engine.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_linalg</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_device</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">array</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;A host array on the GPU, in the engine&#39;s dtype.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">cupy</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">array</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Copy a host (numpy) array to the GPU, in the engine&#39;s dtype.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            array: a numpy array.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A CuPy array on the current device.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cuquantum</span><span class="o">.</span><span class="n">cupy</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">array</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
 
     <span class="c1"># -- representation --------------------------------------------------</span>
 
@@ -585,31 +534,70 @@
 <span class="sd">        bond-1 :class:`SiteMPS` on the GPU (every site is normalized, so any</span>
 <span class="sd">        center is canonical).</span>
 
+<span class="sd">        Args:</span>
+<span class="sd">            n: number of qubits.</span>
+<span class="sd">            initial_state_circuit: the qibo circuit of one-qubit gates.</span>
+<span class="sd">            max_bond_dimension: unused, a product state has bond 1.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A :class:`SiteMPS` with center 0.</span>
+
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: if the circuit entangles any pair of qubits.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">sites</span> <span class="o">=</span> <span class="n">product_state_sites</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">initial_state_circuit</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">SiteMPS</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">(</span><span class="n">site</span><span class="p">)</span> <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="n">sites</span><span class="p">],</span> <span class="n">center</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span></div>
+        <span class="n">host_sites</span> <span class="o">=</span> <span class="n">product_state_sites</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">initial_state_circuit</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">SiteMPS</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">(</span><span class="n">host_site</span><span class="p">)</span> <span class="k">for</span> <span class="n">host_site</span> <span class="ow">in</span> <span class="n">host_sites</span><span class="p">],</span> <span class="n">center</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="CuTensorNetEngine.pauli_mpo">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.pauli_mpo">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">pauli_mpo</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pauli_string</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SiteMPO</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The bond-1 :class:`SiteMPO` of a Pauli string.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The bond-1 :class:`SiteMPO` of a Pauli string, which remembers the</span>
+<span class="sd">        string so :meth:`pauli_string_of` can recognise it.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            pauli_string: one letter among ``I``, ``X``, ``Y``, ``Z`` per qubit.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A :class:`SiteMPO` on the GPU.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">pauli</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">pauli_string</span><span class="p">)</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span>
-        <span class="k">return</span> <span class="n">SiteMPO</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">(</span><span class="n">s</span><span class="p">)</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">pauli_mpo_sites</span><span class="p">(</span><span class="n">pauli</span><span class="p">)],</span> <span class="n">pauli</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="n">SiteMPO</span><span class="p">(</span>
+            <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_device</span><span class="p">(</span><span class="n">host_site</span><span class="p">)</span> <span class="k">for</span> <span class="n">host_site</span> <span class="ow">in</span> <span class="n">pauli_mpo_sites</span><span class="p">(</span><span class="n">pauli</span><span class="p">)],</span> <span class="n">pauli</span>
+        <span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="CuTensorNetEngine.pauli_string_of">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.pauli_string_of">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">pauli_string_of</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">:</span> <span class="n">SiteMPO</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The Pauli string a :meth:`pauli_mpo` result stands for.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            operator: a :class:`SiteMPO`.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The string, or ``None`` for an operator not built from one.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">operator</span><span class="o">.</span><span class="n">pauli</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">operator</span><span class="p">,</span> <span class="n">SiteMPO</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span></div>
 
 
 <div class="viewcode-block" id="CuTensorNetEngine.state_sites">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.state_sites">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">state_sites</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">SiteMPS</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SiteMPS</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The state itself: a :class:`SiteMPS` is its own canonical view.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The state itself: a :class:`SiteMPS` is its own canonical view.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a :class:`SiteMPS`.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The same object.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            TypeError: if the state is not a :class:`SiteMPS`.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">,</span> <span class="n">SiteMPS</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> states are SiteMPS, got &quot;</span>
@@ -621,47 +609,105 @@
 <div class="viewcode-block" id="CuTensorNetEngine.state_from_sites">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.state_from_sites">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">state_from_sites</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sites</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">center</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SiteMPS</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;A :class:`SiteMPS` on the given site arrays.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        A :class:`SiteMPS` on the given site arrays.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            sites: one ``(left, phys, right)`` CuPy array per site.</span>
+<span class="sd">            center: their orthogonality center.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A :class:`SiteMPS` holding ``sites`` (not copied).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">SiteMPS</span><span class="p">(</span><span class="n">sites</span><span class="p">,</span> <span class="n">center</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="CuTensorNetEngine.operator_sites">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.operator_sites">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">operator_sites</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">:</span> <span class="n">SiteMPO</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The operator&#39;s ``(left, 4, right)`` CuPy site arrays.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            operator: a :class:`SiteMPO`.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A new list holding the operator&#39;s arrays (not copied).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">operator</span><span class="o">.</span><span class="n">sites</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="CuTensorNetEngine.operator_from_sites">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.operator_from_sites">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">operator_from_sites</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sites</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">like</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SiteMPO</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        A :class:`SiteMPO` on the given site arrays.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            sites: one ``(left, 4, right)`` CuPy array per site.</span>
+<span class="sd">            like: unused, a :class:`SiteMPO` carries no metadata to copy.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A :class:`SiteMPO` with no Pauli string attached.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">SiteMPO</span><span class="p">(</span><span class="n">sites</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="CuTensorNetEngine.operator_site_arrays">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.operator_site_arrays">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">operator_site_arrays</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">:</span> <span class="n">SiteMPO</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The MPO&#39;s sites as numpy ``(left, right, out, in)`` arrays.&quot;&quot;&quot;</span>
-        <span class="n">arrays</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="n">operator</span><span class="o">.</span><span class="n">sites</span><span class="p">:</span>
-            <span class="n">left</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">right</span> <span class="o">=</span> <span class="n">site</span><span class="o">.</span><span class="n">shape</span>
-            <span class="n">arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">cupy</span><span class="o">.</span><span class="n">asnumpy</span><span class="p">(</span>
-                    <span class="n">site</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">right</span><span class="p">)</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The MPO&#39;s sites as numpy ``(left, right, out, in)`` arrays, copied</span>
+<span class="sd">        from the GPU to the host.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            operator: a :class:`SiteMPO`.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            One complex numpy array per site.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">host_arrays</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">operator_site</span> <span class="ow">in</span> <span class="n">operator</span><span class="o">.</span><span class="n">sites</span><span class="p">:</span>
+            <span class="n">left_bond</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">right_bond</span> <span class="o">=</span> <span class="n">operator_site</span><span class="o">.</span><span class="n">shape</span>
+            <span class="c1"># (left, 2 * out + in, right) -&gt; (left, out, in, right)</span>
+            <span class="c1"># -&gt; (left, right, out, in)</span>
+            <span class="n">host_arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_cuquantum</span><span class="o">.</span><span class="n">cupy</span><span class="o">.</span><span class="n">asnumpy</span><span class="p">(</span>
+                    <span class="n">operator_site</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">left_bond</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">right_bond</span><span class="p">)</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span>
+                        <span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span>
+                    <span class="p">)</span>
                 <span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">complex</span><span class="p">)</span>
             <span class="p">)</span>
-        <span class="k">return</span> <span class="n">arrays</span></div>
+        <span class="k">return</span> <span class="n">host_arrays</span></div>
 
 
 <div class="viewcode-block" id="CuTensorNetEngine.copy_state">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.copy_state">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">copy_state</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">SiteMPS</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SiteMPS</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;A copy sharing the site arrays, which no operation writes into.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        A copy sharing the site arrays, which no operation writes into.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a :class:`SiteMPS`.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A new :class:`SiteMPS`.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="CuTensorNetEngine.bond_dimension">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.bond_dimension">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">bond_dimension</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">SiteMPS</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The largest bond dimension of the state.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a :class:`SiteMPS`.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            Its largest bond.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">max_bond</span><span class="p">()</span></div>
 
 
@@ -671,31 +717,65 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Unnormalized ``&lt;psi|O|psi&gt;`` as one network, ``bra - MPO - ket``,</span>
 <span class="sd">        contracted by cuTensorNet with its own path optimizer.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">L</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">state_sites</span><span class="p">)</span>
 
-        <span class="k">def</span><span class="w"> </span><span class="nf">mode</span><span class="p">(</span><span class="n">kind</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">j</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-            <span class="c1"># kinds: 0 bra bond, 1 operator bond, 2 ket bond, 3 out, 4 in</span>
-            <span class="k">return</span> <span class="n">kind</span> <span class="o">*</span> <span class="p">(</span><span class="n">L</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">+</span> <span class="n">j</span>
+<span class="sd">        The network is handed to ``contract`` in its interleaved form: each</span>
+<span class="sd">        operand followed by the list of integer labels (&quot;modes&quot;) of its</span>
+<span class="sd">        indices; equal labels are summed over. Each kind of index gets a block</span>
+<span class="sd">        of ``n_sites + 1`` consecutive labels, one per position along the</span>
+<span class="sd">        chain, so the bond between sites ``site`` and ``site + 1`` is labelled</span>
+<span class="sd">        by position ``site + 1``.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_sites: the state&#39;s ``(left, phys, right)`` site arrays.</span>
+<span class="sd">            operator_sites: the operator&#39;s ``(left, 4, right)`` site arrays.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The complex contraction value.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">n_sites</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">state_sites</span><span class="p">)</span>
+        <span class="c1"># The kinds of index in the network: the bonds of the bra, of the</span>
+        <span class="c1"># operator and of the ket, and the operator&#39;s output (shared with the</span>
+        <span class="c1"># bra) and input (shared with the ket) qubit indices.</span>
+        <span class="n">bra_bond</span><span class="p">,</span> <span class="n">operator_bond</span><span class="p">,</span> <span class="n">ket_bond</span><span class="p">,</span> <span class="n">output_qubit</span><span class="p">,</span> <span class="n">input_qubit</span> <span class="o">=</span> <span class="nb">range</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">mode_label</span><span class="p">(</span><span class="n">index_kind</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">position</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">            </span><span class="sd">&quot;&quot;&quot;The integer label of the index of ``index_kind`` at ``position``.&quot;&quot;&quot;</span>
+            <span class="k">return</span> <span class="n">index_kind</span> <span class="o">*</span> <span class="p">(</span><span class="n">n_sites</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">+</span> <span class="n">position</span>
 
         <span class="n">operands</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">L</span><span class="p">):</span>
-            <span class="n">ket</span> <span class="o">=</span> <span class="n">state_sites</span><span class="p">[</span><span class="n">j</span><span class="p">]</span>
-            <span class="n">site</span> <span class="o">=</span> <span class="n">operator_sites</span><span class="p">[</span><span class="n">j</span><span class="p">]</span>
-            <span class="n">left</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">right</span> <span class="o">=</span> <span class="n">site</span><span class="o">.</span><span class="n">shape</span>
+        <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_sites</span><span class="p">):</span>
+            <span class="n">ket_site</span> <span class="o">=</span> <span class="n">state_sites</span><span class="p">[</span><span class="n">site</span><span class="p">]</span>
+            <span class="n">operator_site</span> <span class="o">=</span> <span class="n">operator_sites</span><span class="p">[</span><span class="n">site</span><span class="p">]</span>
+            <span class="n">left_bond</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">right_bond</span> <span class="o">=</span> <span class="n">operator_site</span><span class="o">.</span><span class="n">shape</span>
             <span class="n">operands</span> <span class="o">+=</span> <span class="p">[</span>
-                <span class="n">ket</span><span class="o">.</span><span class="n">conj</span><span class="p">(),</span>
-                <span class="p">[</span><span class="n">mode</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">j</span><span class="p">),</span> <span class="n">mode</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">j</span><span class="p">),</span> <span class="n">mode</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)],</span>
-                <span class="n">site</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">right</span><span class="p">),</span>
-                <span class="p">[</span><span class="n">mode</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">j</span><span class="p">),</span> <span class="n">mode</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">j</span><span class="p">),</span> <span class="n">mode</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="n">j</span><span class="p">),</span> <span class="n">mode</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)],</span>
-                <span class="n">ket</span><span class="p">,</span>
-                <span class="p">[</span><span class="n">mode</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">j</span><span class="p">),</span> <span class="n">mode</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="n">j</span><span class="p">),</span> <span class="n">mode</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)],</span>
+                <span class="n">ket_site</span><span class="o">.</span><span class="n">conj</span><span class="p">(),</span>
+                <span class="p">[</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">bra_bond</span><span class="p">,</span> <span class="n">site</span><span class="p">),</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">output_qubit</span><span class="p">,</span> <span class="n">site</span><span class="p">),</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">bra_bond</span><span class="p">,</span> <span class="n">site</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span>
+                <span class="p">],</span>
+                <span class="n">operator_site</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">left_bond</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">right_bond</span><span class="p">),</span>
+                <span class="p">[</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">operator_bond</span><span class="p">,</span> <span class="n">site</span><span class="p">),</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">output_qubit</span><span class="p">,</span> <span class="n">site</span><span class="p">),</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">input_qubit</span><span class="p">,</span> <span class="n">site</span><span class="p">),</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">operator_bond</span><span class="p">,</span> <span class="n">site</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span>
+                <span class="p">],</span>
+                <span class="n">ket_site</span><span class="p">,</span>
+                <span class="p">[</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">ket_bond</span><span class="p">,</span> <span class="n">site</span><span class="p">),</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">input_qubit</span><span class="p">,</span> <span class="n">site</span><span class="p">),</span>
+                    <span class="n">mode_label</span><span class="p">(</span><span class="n">ket_bond</span><span class="p">,</span> <span class="n">site</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span>
+                <span class="p">],</span>
             <span class="p">]</span>
         <span class="c1"># The open boundary bonds are size 1: list them as output modes and</span>
         <span class="c1"># read the single entry.</span>
-        <span class="n">boundary</span> <span class="o">=</span> <span class="p">[</span><span class="n">mode</span><span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)]</span> <span class="o">+</span> <span class="p">[</span><span class="n">mode</span><span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="n">L</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)]</span>
+        <span class="n">bond_kinds</span> <span class="o">=</span> <span class="p">(</span><span class="n">bra_bond</span><span class="p">,</span> <span class="n">operator_bond</span><span class="p">,</span> <span class="n">ket_bond</span><span class="p">)</span>
+        <span class="n">boundary</span> <span class="o">=</span> <span class="p">[</span><span class="n">mode_label</span><span class="p">(</span><span class="n">bond_kind</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="k">for</span> <span class="n">bond_kind</span> <span class="ow">in</span> <span class="n">bond_kinds</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span>
+            <span class="n">mode_label</span><span class="p">(</span><span class="n">bond_kind</span><span class="p">,</span> <span class="n">n_sites</span><span class="p">)</span> <span class="k">for</span> <span class="n">bond_kind</span> <span class="ow">in</span> <span class="n">bond_kinds</span>
+        <span class="p">]</span>
         <span class="n">options</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_linalg</span><span class="o">.</span><span class="n">options</span>
-        <span class="n">value</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">contract</span><span class="p">(</span><span class="o">*</span><span class="n">operands</span><span class="p">,</span> <span class="n">boundary</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">options</span><span class="p">)</span>
+        <span class="n">value</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cuquantum</span><span class="o">.</span><span class="n">contract</span><span class="p">(</span><span class="o">*</span><span class="n">operands</span><span class="p">,</span> <span class="n">boundary</span><span class="p">,</span> <span class="n">options</span><span class="o">=</span><span class="n">options</span><span class="p">)</span>
         <span class="k">return</span> <span class="nb">complex</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span></div>
 
 </pre></div>

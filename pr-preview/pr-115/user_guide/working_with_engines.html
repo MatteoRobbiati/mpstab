@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Using Ansätze" href="using_ansatze.html"><link rel="prev" title="MPSTAB as a Qibo Backend Provider" href="qibo_backend_provider.html">
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="Running on a GPU" href="running_on_gpu.html"><link rel="prev" title="MPSTAB as a Qibo Backend Provider" href="qibo_backend_provider.html">
         <link rel="prefetch" href="../_static/logo/mpstab_logo_light.svg" as="image">
         <link rel="prefetch" href="../_static/logo/mpstab_logo_dark.svg" as="image">
 
@@ -225,6 +225,7 @@
 <ul class="current">
 <li class="toctree-l1"><a class="reference internal" href="qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -380,8 +381,7 @@ network. Engines are passed at construction, or swapped later with
 results up to roundoff; <code class="docutils literal notranslate"><span class="pre">dtype=&quot;complex64&quot;</span></code> trades accuracy for speed</p></li>
 <li><p>Meant for: large bond dimensions, where the QR and SVD of the bond-doubled
 windows dominate the run time. At small bond dimensions the cost of each
-GPU call dominates instead and quimb on the CPU is likely faster; the
-crossover has not been benchmarked yet.</p></li>
+GPU call dominates instead. Timings and setup: <a class="reference internal" href="running_on_gpu.html#running-on-gpu"><span class="std std-ref">Running on a GPU</span></a>.</p></li>
 <li><p>Not covered: DMRG, <code class="docutils literal notranslate"><span class="pre">truncation_fidelity_pure_tn</span></code>, the adjoint gradient
 (<code class="docutils literal notranslate"><span class="pre">gradient(method=&quot;flips&quot;)</span></code> works), entangled initial states</p></li>
 <li><p>Install: <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;mpstab[cutensornet]&quot;</span></code> (CUDA 12)</p></li>
@@ -520,12 +520,12 @@ base class uses them in place of the shared kernels
       <footer>
         
         <div class="related-pages">
-          <a class="next-page" href="using_ansatze.html">
+          <a class="next-page" href="running_on_gpu.html">
               <div class="page-info">
                 <div class="context">
                   <span>Next</span>
                 </div>
-                <div class="title">Using Ansätze</div>
+                <div class="title">Running on a GPU</div>
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>

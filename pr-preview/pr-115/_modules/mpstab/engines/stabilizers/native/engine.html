@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -292,7 +293,19 @@
         </div>
         <article role="main" id="furo-main-content">
           <h1>Source code for mpstab.engines.stabilizers.native.engine</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;Pure-Python stabilizers engine.&quot;&quot;&quot;</span>
+<span></span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">Pure-Python stabilizers engine.</span>
+
+<span class="sd">Backpropagation in the Heisenberg picture: for a circuit ``U = G_k ... G_2 G_1``</span>
+<span class="sd">(``G_1`` applied first),</span>
+
+<span class="sd">    ``U^dag O U = G_1^dag ... G_k^dag  O  G_k ... G_1``,</span>
+
+<span class="sd">so the observable is conjugated by the inverse of the *last* gate first, then</span>
+<span class="sd">by the inverse of the one before, and so on back to the first gate. Each step</span>
+<span class="sd">is a single-gate conjugation ``G^dag P G``, read off the tableau of ``G^dag``</span>
+<span class="sd">in :mod:`~mpstab.engines.stabilizers.native.tableaus`.</span>
+<span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 
@@ -330,28 +343,62 @@
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_two_qubit_rotation</span><span class="p">(</span><span class="n">gate</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    ``RXX``, ``RYY`` or ``RZZ`` as one-qubit Cliffords around an ``RZZ``, and</span>
-<span class="sd">    ``RZZ(theta) = CNOT . RZ_target(theta) . CNOT``, in circuit order. The</span>
-<span class="sd">    identities are exact, so the Pauli frame and its sign come out right; the</span>
-<span class="sd">    ``RZ`` raises on a non-Clifford angle as usual.</span>
+<span class="sd">    ``RXX``, ``RYY`` or ``RZZ`` as an equivalent sequence of supported gates.</span>
+
+<span class="sd">    ``RZZ(theta) = CNOT . RZ_target(theta) . CNOT``: the CNOT copies the parity</span>
+<span class="sd">    of the two qubits onto the target, the ``RZ`` rotates by that parity, and</span>
+<span class="sd">    the second CNOT undoes the copy. ``RXX`` and ``RYY`` are the same rotation</span>
+<span class="sd">    in a different basis, so they are ``RZZ`` sandwiched between one-qubit</span>
+<span class="sd">    Cliffords that rotate ``Z`` into ``X`` or ``Y``. The identities are exact,</span>
+<span class="sd">    so the Pauli frame and its sign come out right; the ``RZ`` raises on a</span>
+<span class="sd">    non-Clifford angle as usual.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        gate: a qibo ``RXX``, ``RYY`` or ``RZZ`` gate.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The replacement qibo gates, in circuit order.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span>
+    <span class="n">first_qubit</span><span class="p">,</span> <span class="n">second_qubit</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span>
     <span class="n">theta</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">parameters</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="n">zz</span> <span class="o">=</span> <span class="p">[</span><span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">RZ</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">theta</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)]</span>
+    <span class="n">zz_rotation</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">(</span><span class="n">first_qubit</span><span class="p">,</span> <span class="n">second_qubit</span><span class="p">),</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">RZ</span><span class="p">(</span><span class="n">second_qubit</span><span class="p">,</span> <span class="n">theta</span><span class="p">),</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">(</span><span class="n">first_qubit</span><span class="p">,</span> <span class="n">second_qubit</span><span class="p">),</span>
+    <span class="p">]</span>
     <span class="n">axis</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
     <span class="k">if</span> <span class="n">axis</span> <span class="o">==</span> <span class="s2">&quot;z&quot;</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">zz</span>
+        <span class="k">return</span> <span class="n">zz_rotation</span>
     <span class="k">if</span> <span class="n">axis</span> <span class="o">==</span> <span class="s2">&quot;x&quot;</span><span class="p">:</span>  <span class="c1"># H Z H = X</span>
-        <span class="n">change</span> <span class="o">=</span> <span class="p">[</span><span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">b</span><span class="p">)]</span>
-        <span class="k">return</span> <span class="n">change</span> <span class="o">+</span> <span class="n">zz</span> <span class="o">+</span> <span class="n">change</span>
+        <span class="n">basis_change</span> <span class="o">=</span> <span class="p">[</span><span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">first_qubit</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">second_qubit</span><span class="p">)]</span>
+        <span class="k">return</span> <span class="n">basis_change</span> <span class="o">+</span> <span class="n">zz_rotation</span> <span class="o">+</span> <span class="n">basis_change</span>
     <span class="c1"># V Z V^dag = Y for V = S H: RYY = V RZZ V^dag, V^dag = H S^dag.</span>
-    <span class="n">before</span> <span class="o">=</span> <span class="p">[</span><span class="n">gates</span><span class="o">.</span><span class="n">SDG</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">SDG</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">b</span><span class="p">)]</span>
-    <span class="n">after</span> <span class="o">=</span> <span class="p">[</span><span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">S</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">S</span><span class="p">(</span><span class="n">b</span><span class="p">)]</span>
-    <span class="k">return</span> <span class="n">before</span> <span class="o">+</span> <span class="n">zz</span> <span class="o">+</span> <span class="n">after</span>
+    <span class="n">before</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">SDG</span><span class="p">(</span><span class="n">first_qubit</span><span class="p">),</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">SDG</span><span class="p">(</span><span class="n">second_qubit</span><span class="p">),</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">first_qubit</span><span class="p">),</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">second_qubit</span><span class="p">),</span>
+    <span class="p">]</span>
+    <span class="n">after</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">first_qubit</span><span class="p">),</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">second_qubit</span><span class="p">),</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">S</span><span class="p">(</span><span class="n">first_qubit</span><span class="p">),</span>
+        <span class="n">gates</span><span class="o">.</span><span class="n">S</span><span class="p">(</span><span class="n">second_qubit</span><span class="p">),</span>
+    <span class="p">]</span>
+    <span class="k">return</span> <span class="n">before</span> <span class="o">+</span> <span class="n">zz_rotation</span> <span class="o">+</span> <span class="n">after</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_expanded</span><span class="p">(</span><span class="n">queue</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The circuit&#39;s gates, two-qubit Pauli rotations expanded.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The circuit&#39;s gates, with two-qubit Pauli rotations expanded.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        queue: the qibo gates of a circuit, in circuit order.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The same gates, each ``RXX``, ``RYY`` or ``RZZ`` replaced by</span>
+<span class="sd">        :func:`_two_qubit_rotation`.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">expanded</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">queue</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;rxx&quot;</span><span class="p">,</span> <span class="s2">&quot;ryy&quot;</span><span class="p">,</span> <span class="s2">&quot;rzz&quot;</span><span class="p">):</span>
@@ -379,19 +426,28 @@
 <span class="sd">        Evolve ``observable`` back through ``clifford_circuit``, applying each</span>
 <span class="sd">        gate&#39;s inverse in reverse order.</span>
 
+<span class="sd">        Args:</span>
+<span class="sd">            observable: Pauli string label, e.g. ``&quot;XIZ&quot;``.</span>
+<span class="sd">            clifford_circuit: circuit made only of supported Clifford gates.</span>
+
 <span class="sd">        Returns:</span>
 <span class="sd">            ``(pauli_string, sign)`` for ``U^dag . O . U``, with ``U`` the circuit.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: on a gate with no tableau, or a rotation at a</span>
+<span class="sd">                non-Clifford angle.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">propagator</span> <span class="o">=</span> <span class="n">Pauli</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
 
         <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">_expanded</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">)):</span>
             <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">in</span> <span class="n">_IGNORED_GATES</span><span class="p">:</span>
                 <span class="k">continue</span>
-            <span class="n">inverted</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">dagger</span><span class="p">()</span>
-            <span class="n">name</span> <span class="o">=</span> <span class="n">inverted</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+            <span class="c1"># Conjugating by the tableau of G^dag gives G^dag P G.</span>
+            <span class="n">inverse_gate</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">dagger</span><span class="p">()</span>
+            <span class="n">name</span> <span class="o">=</span> <span class="n">inverse_gate</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
             <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_SQRT_X_ANGLES</span><span class="p">:</span>
                 <span class="n">propagator</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span>
-                    <span class="n">tableaus</span><span class="o">.</span><span class="n">RX</span><span class="p">(</span><span class="o">*</span><span class="n">inverted</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">angle</span><span class="o">=</span><span class="n">_SQRT_X_ANGLES</span><span class="p">[</span><span class="n">name</span><span class="p">])</span>
+                    <span class="n">tableaus</span><span class="o">.</span><span class="n">RX</span><span class="p">(</span><span class="o">*</span><span class="n">inverse_gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">angle</span><span class="o">=</span><span class="n">_SQRT_X_ANGLES</span><span class="p">[</span><span class="n">name</span><span class="p">])</span>
                 <span class="p">)</span>
                 <span class="k">continue</span>
             <span class="n">tableau_name</span> <span class="o">=</span> <span class="n">GATE_TABLEAUS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
@@ -404,16 +460,18 @@
                 <span class="p">)</span>
 
             <span class="n">tableau_class</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">tableaus</span><span class="p">,</span> <span class="n">tableau_name</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">inverted</span><span class="o">.</span><span class="n">parameters</span><span class="p">:</span>
-                <span class="n">tableau</span> <span class="o">=</span> <span class="n">tableau_class</span><span class="p">(</span><span class="o">*</span><span class="n">inverted</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">angle</span><span class="o">=</span><span class="n">inverted</span><span class="o">.</span><span class="n">parameters</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+            <span class="k">if</span> <span class="n">inverse_gate</span><span class="o">.</span><span class="n">parameters</span><span class="p">:</span>
+                <span class="n">tableau</span> <span class="o">=</span> <span class="n">tableau_class</span><span class="p">(</span>
+                    <span class="o">*</span><span class="n">inverse_gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">angle</span><span class="o">=</span><span class="n">inverse_gate</span><span class="o">.</span><span class="n">parameters</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+                <span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
-                <span class="n">tableau</span> <span class="o">=</span> <span class="n">tableau_class</span><span class="p">(</span><span class="o">*</span><span class="n">inverted</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span>
+                <span class="n">tableau</span> <span class="o">=</span> <span class="n">tableau_class</span><span class="p">(</span><span class="o">*</span><span class="n">inverse_gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span>
             <span class="n">propagator</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">tableau</span><span class="p">)</span>
 
-        <span class="n">result</span> <span class="o">=</span> <span class="n">propagator</span><span class="o">.</span><span class="n">to_string</span><span class="p">()</span>
-        <span class="k">if</span> <span class="n">result</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="s2">&quot;IXYZ&quot;</span><span class="p">:</span>  <span class="c1"># a leading sign or phase character</span>
-            <span class="k">return</span> <span class="n">result</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="o">-</span><span class="mi">1</span> <span class="k">if</span> <span class="n">result</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;-&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="mi">1</span>
-        <span class="k">return</span> <span class="n">result</span><span class="p">,</span> <span class="mf">1.0</span></div>
+        <span class="n">signed_label</span> <span class="o">=</span> <span class="n">propagator</span><span class="o">.</span><span class="n">to_string</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">signed_label</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="s2">&quot;IXYZ&quot;</span><span class="p">:</span>  <span class="c1"># a leading sign or phase character</span>
+            <span class="k">return</span> <span class="n">signed_label</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="o">-</span><span class="mi">1</span> <span class="k">if</span> <span class="n">signed_label</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;-&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="mi">1</span>
+        <span class="k">return</span> <span class="n">signed_label</span><span class="p">,</span> <span class="mf">1.0</span></div>
 </div>
 
 </pre></div>

@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -292,7 +293,23 @@
         </div>
         <article role="main" id="furo-main-content">
           <h1>Source code for mpstab.engines.tensor_networks.quimb</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;Tensor-network engine backed by quimb.&quot;&quot;&quot;</span>
+<span></span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">Tensor-network engine backed by quimb.</span>
+
+<span class="sd">States are quimb ``MatrixProductState`` objects and operators quimb</span>
+<span class="sd">``MatrixProductOperator`` objects. On the numpy backend the engine only</span>
+<span class="sd">translates between quimb&#39;s tensors and the plain ``(left, phys, right)`` site</span>
+<span class="sd">arrays the shared kernels of :class:`~mpstab.engines.TensorNetworkEngine` work</span>
+<span class="sd">on; on the jax and torch backends it runs quimb&#39;s own contractions, so that</span>
+<span class="sd">autodiff can follow every operation.</span>
+
+<span class="sd">quimb stores the tensors of a chain with their indices in the order</span>
+<span class="sd">``(left, right, phys)``, and drops the missing bond at the two ends of the</span>
+<span class="sd">chain (a first site is ``(right, phys)``, a last one ``(left, phys)``). The</span>
+<span class="sd">helpers below convert between that layout and the kernels&#39; layout, where</span>
+<span class="sd">every site has both bonds (size 1 at the ends) and the physical index sits in</span>
+<span class="sd">the middle.</span>
+<span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
@@ -311,7 +328,7 @@
     <span class="n">bonds</span><span class="p">,</span>
 <span class="p">)</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks</span><span class="w"> </span><span class="kn">import</span> <span class="n">_mps_kernels</span> <span class="k">as</span> <span class="n">kernels</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core</span><span class="w"> </span><span class="kn">import</span> <span class="n">kernels</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">TensorNetworkEngine</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">PAULI_MATRICES</span>
 
@@ -319,9 +336,7 @@
 <span class="k">try</span><span class="p">:</span>
     <span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
 
-    <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._jax_linalg</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-        <span class="n">install</span> <span class="k">as</span> <span class="n">_install_jax_linalg</span><span class="p">,</span>
-    <span class="p">)</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks</span><span class="w"> </span><span class="kn">import</span> <span class="n">_jax_linalg</span>
 <span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>
     <span class="n">jnp</span> <span class="o">=</span> <span class="kc">None</span>
 <span class="k">try</span><span class="p">:</span>
@@ -371,12 +386,23 @@
 <span class="c1">#: the MPO (``2 * mpo``, a conjugation) falls back to a generic contraction.</span>
 <span class="n">_PAULI_ATTR</span> <span class="o">=</span> <span class="s2">&quot;_mpstab_pauli&quot;</span>
 
-<span class="c1">#: Attribute caching an MPS&#39;s gauge: ``(center, tids, arrays, inds)``.</span>
+<span class="c1">#: Attribute caching an MPS&#39;s gauge:</span>
+<span class="c1">#: ``(center, tensor_ids, site_arrays, site_indices)``.</span>
 <span class="n">_GAUGE_ATTR</span> <span class="o">=</span> <span class="s2">&quot;_mpstab_gauge&quot;</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_pauli_product_mpo</span><span class="p">(</span><span class="n">pauli_string</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The bond-dimension-1 MPO of a Pauli string.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The bond-dimension-1 MPO of a Pauli string: a tensor product of one 2x2</span>
+<span class="sd">    Pauli matrix per site, with no entanglement between sites.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        pauli_string: one letter among ``I``, ``X``, ``Y``, ``Z`` per qubit</span>
+<span class="sd">            (lower case accepted).</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A quimb ``MatrixProductOperator``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="n">MPO_product_operator</span><span class="p">(</span>
         <span class="p">[</span><span class="n">PAULI_MATRICES</span><span class="p">[</span><span class="n">label</span><span class="o">.</span><span class="n">upper</span><span class="p">()]</span> <span class="k">for</span> <span class="n">label</span> <span class="ow">in</span> <span class="n">pauli_string</span><span class="p">]</span>
     <span class="p">)</span>
@@ -385,7 +411,12 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">_CanonicalMPS</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    A quimb ``MatrixProductState`` seen as a list of ``(left, phys, right)``</span>
-<span class="sd">    arrays in mixed canonical form, for :mod:`._mps_kernels`.</span>
+<span class="sd">    arrays in mixed canonical form, for :mod:`._core.kernels`.</span>
+
+<span class="sd">    This is the site view :meth:`QuimbEngine.state_sites` returns. It</span>
+<span class="sd">    supports ``len``, item access and item assignment over the sites, an</span>
+<span class="sd">    integer ``center`` attribute (the orthogonality center) and ``commit()``,</span>
+<span class="sd">    which writes the changes back into the MPS.</span>
 
 <span class="sd">    The orthogonality center is cached on the MPS itself together with the</span>
 <span class="sd">    exact array object held by each site, and trusted only while the MPS holds</span>
@@ -398,97 +429,150 @@
 
 <span class="sd">    Arrays are loaded lazily, and only the ones a kernel changed are written</span>
 <span class="sd">    back, so the cost of an operation scales with the sites it touches.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        mps: the wrapped quimb MPS.</span>
+<span class="sd">        n_sites: number of sites (qubits) of the chain.</span>
+<span class="sd">        center: the orthogonality center.</span>
+<span class="sd">        tensor_ids: quimb&#39;s id of each site&#39;s tensor, in chain order.</span>
+<span class="sd">        site_indices: each site&#39;s quimb index names, in quimb&#39;s</span>
+<span class="sd">            ``(left, right, phys)`` order.</span>
+<span class="sd">        stored_arrays: each site&#39;s array as quimb holds it, or ``None`` for a</span>
+<span class="sd">            site assigned since the last commit (a &quot;dirty&quot; site).</span>
+<span class="sd">        loaded_arrays: ``{site: array}`` of the sites already converted to the</span>
+<span class="sd">            kernels&#39; ``(left, phys, right)`` layout.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mps</span><span class="p">:</span> <span class="n">MatrixProductState</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Wrap ``mps``, reusing its cached gauge when still valid, or</span>
+<span class="sd">        canonicalizing it otherwise.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            mps: the quimb MPS to view (canonicalized in place if needed).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">mps</span> <span class="o">=</span> <span class="n">mps</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">L</span> <span class="o">=</span> <span class="n">mps</span><span class="o">.</span><span class="n">L</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">n_sites</span> <span class="o">=</span> <span class="n">mps</span><span class="o">.</span><span class="n">L</span>
         <span class="n">tensor_map</span> <span class="o">=</span> <span class="n">mps</span><span class="o">.</span><span class="n">tensor_map</span>
         <span class="n">gauge</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">mps</span><span class="p">,</span> <span class="n">_GAUGE_ATTR</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">gauge</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">center</span><span class="p">,</span> <span class="n">tids</span><span class="p">,</span> <span class="n">arrays</span><span class="p">,</span> <span class="n">inds</span> <span class="o">=</span> <span class="n">gauge</span>
-            <span class="c1"># Exactly L tensors: an extra one (``gate_(..., contract=False)``)</span>
+            <span class="n">center</span><span class="p">,</span> <span class="n">tensor_ids</span><span class="p">,</span> <span class="n">cached_arrays</span><span class="p">,</span> <span class="n">site_indices</span> <span class="o">=</span> <span class="n">gauge</span>
+            <span class="c1"># Exactly n_sites tensors: an extra one (``gate_(..., contract=False)``)</span>
             <span class="c1"># changes the state while leaving the site arrays untouched. And</span>
             <span class="c1"># still read-only: a deep copy&#39;s arrays are writable, so they may</span>
             <span class="c1"># have been written into.</span>
-            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">tids</span><span class="p">)</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">L</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">tensor_map</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span>
-                <span class="n">tid</span> <span class="ow">in</span> <span class="n">tensor_map</span>
-                <span class="ow">and</span> <span class="n">tensor_map</span><span class="p">[</span><span class="n">tid</span><span class="p">]</span><span class="o">.</span><span class="n">data</span> <span class="ow">is</span> <span class="n">array</span>
-                <span class="ow">and</span> <span class="ow">not</span> <span class="n">array</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">writeable</span>
-                <span class="k">for</span> <span class="n">tid</span><span class="p">,</span> <span class="n">array</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">tids</span><span class="p">,</span> <span class="n">arrays</span><span class="p">)</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">tensor_ids</span><span class="p">)</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_sites</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">tensor_map</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span>
+                <span class="n">tensor_id</span> <span class="ow">in</span> <span class="n">tensor_map</span>
+                <span class="ow">and</span> <span class="n">tensor_map</span><span class="p">[</span><span class="n">tensor_id</span><span class="p">]</span><span class="o">.</span><span class="n">data</span> <span class="ow">is</span> <span class="n">cached_array</span>
+                <span class="ow">and</span> <span class="ow">not</span> <span class="n">cached_array</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">writeable</span>
+                <span class="k">for</span> <span class="n">tensor_id</span><span class="p">,</span> <span class="n">cached_array</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">tensor_ids</span><span class="p">,</span> <span class="n">cached_arrays</span><span class="p">)</span>
             <span class="p">):</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">center</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tids</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">inds</span> <span class="o">=</span> <span class="n">center</span><span class="p">,</span> <span class="n">tids</span><span class="p">,</span> <span class="n">inds</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">stored</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">arrays</span><span class="p">)</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">loaded</span> <span class="o">=</span> <span class="p">{}</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">center</span> <span class="o">=</span> <span class="n">center</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">tensor_ids</span> <span class="o">=</span> <span class="n">tensor_ids</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">site_indices</span> <span class="o">=</span> <span class="n">site_indices</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">stored_arrays</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">cached_arrays</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">loaded_arrays</span> <span class="o">=</span> <span class="p">{}</span>
                 <span class="k">return</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_standardize</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_standardize</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Put every tensor in quimb&#39;s ``lrp`` order and canonicalize to site 0.&quot;&quot;&quot;</span>
-        <span class="n">mps</span><span class="p">,</span> <span class="n">L</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">mps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">L</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">tids</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">inds</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">L</span><span class="p">):</span>
-            <span class="p">(</span><span class="n">tid</span><span class="p">,)</span> <span class="o">=</span> <span class="n">mps</span><span class="o">.</span><span class="n">_get_tids_from_tags</span><span class="p">(</span><span class="n">mps</span><span class="o">.</span><span class="n">site_tag</span><span class="p">(</span><span class="n">i</span><span class="p">),</span> <span class="n">which</span><span class="o">=</span><span class="s2">&quot;any&quot;</span><span class="p">)</span>
-            <span class="n">bonds</span> <span class="o">=</span> <span class="p">[]</span>
-            <span class="k">if</span> <span class="n">i</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-                <span class="n">bonds</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">mps</span><span class="o">.</span><span class="n">bond</span><span class="p">(</span><span class="n">i</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">i</span><span class="p">))</span>
-            <span class="k">if</span> <span class="n">i</span> <span class="o">&lt;</span> <span class="n">L</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
-                <span class="n">bonds</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">mps</span><span class="o">.</span><span class="n">bond</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span>
-            <span class="n">inds</span> <span class="o">=</span> <span class="p">(</span><span class="o">*</span><span class="n">bonds</span><span class="p">,</span> <span class="n">mps</span><span class="o">.</span><span class="n">site_ind</span><span class="p">(</span><span class="n">i</span><span class="p">))</span>
-            <span class="n">mps</span><span class="o">.</span><span class="n">tensor_map</span><span class="p">[</span><span class="n">tid</span><span class="p">]</span><span class="o">.</span><span class="n">transpose_</span><span class="p">(</span><span class="o">*</span><span class="n">inds</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">tids</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">tid</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">inds</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">inds</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">stored</span> <span class="o">=</span> <span class="p">[</span><span class="n">mps</span><span class="o">.</span><span class="n">tensor_map</span><span class="p">[</span><span class="n">tid</span><span class="p">]</span><span class="o">.</span><span class="n">data</span> <span class="k">for</span> <span class="n">tid</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">tids</span><span class="p">]</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">loaded</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">center</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">move_center</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">L</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Put every tensor in quimb&#39;s ``(left, right, phys)`` order and</span>
+<span class="sd">        canonicalize the chain with its center at site 0.</span>
+
+<span class="sd">        A fixed index order lets :meth:`__getitem__` and :meth:`commit`</span>
+<span class="sd">        convert with plain transposes; the canonicalization is a gauge change</span>
+<span class="sd">        that leaves the state itself untouched.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">mps</span><span class="p">,</span> <span class="n">n_sites</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">mps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_sites</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">tensor_ids</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">site_indices</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_sites</span><span class="p">):</span>
+            <span class="p">(</span><span class="n">tensor_id</span><span class="p">,)</span> <span class="o">=</span> <span class="n">mps</span><span class="o">.</span><span class="n">_get_tids_from_tags</span><span class="p">(</span><span class="n">mps</span><span class="o">.</span><span class="n">site_tag</span><span class="p">(</span><span class="n">site</span><span class="p">),</span> <span class="n">which</span><span class="o">=</span><span class="s2">&quot;any&quot;</span><span class="p">)</span>
+            <span class="n">bond_indices</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="k">if</span> <span class="n">site</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">bond_indices</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">mps</span><span class="o">.</span><span class="n">bond</span><span class="p">(</span><span class="n">site</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">site</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">site</span> <span class="o">&lt;</span> <span class="n">n_sites</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">bond_indices</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">mps</span><span class="o">.</span><span class="n">bond</span><span class="p">(</span><span class="n">site</span><span class="p">,</span> <span class="n">site</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span>
+            <span class="n">site_indices</span> <span class="o">=</span> <span class="p">(</span><span class="o">*</span><span class="n">bond_indices</span><span class="p">,</span> <span class="n">mps</span><span class="o">.</span><span class="n">site_ind</span><span class="p">(</span><span class="n">site</span><span class="p">))</span>
+            <span class="n">mps</span><span class="o">.</span><span class="n">tensor_map</span><span class="p">[</span><span class="n">tensor_id</span><span class="p">]</span><span class="o">.</span><span class="n">transpose_</span><span class="p">(</span><span class="o">*</span><span class="n">site_indices</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">tensor_ids</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">tensor_id</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">site_indices</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">site_indices</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">stored_arrays</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">mps</span><span class="o">.</span><span class="n">tensor_map</span><span class="p">[</span><span class="n">tensor_id</span><span class="p">]</span><span class="o">.</span><span class="n">data</span> <span class="k">for</span> <span class="n">tensor_id</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">tensor_ids</span>
+        <span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">loaded_arrays</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">center</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">move_center</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n_sites</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">L</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The number of sites.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_sites</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
-        <span class="k">if</span> <span class="n">i</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">loaded</span><span class="p">:</span>
-            <span class="n">data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">stored</span><span class="p">[</span><span class="n">i</span><span class="p">])</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">L</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
-                <span class="n">data</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span>
-            <span class="k">elif</span> <span class="n">i</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                <span class="n">data</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">T</span><span class="p">[</span><span class="kc">None</span><span class="p">]</span>  <span class="c1"># (r, p) -&gt; (1, p, r)</span>
-            <span class="k">elif</span> <span class="n">i</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">L</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
-                <span class="n">data</span> <span class="o">=</span> <span class="n">data</span><span class="p">[:,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span>  <span class="c1"># (l, p) -&gt; (l, p, 1)</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">site</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The array of ``site`` in the kernels&#39; ``(left, phys, right)`` layout.</span>
+
+<span class="sd">        quimb&#39;s array is converted on first access (adding the size-1 bonds</span>
+<span class="sd">        missing at the chain ends) and kept for later accesses.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">site</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">loaded_arrays</span><span class="p">:</span>
+            <span class="n">site_array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">stored_arrays</span><span class="p">[</span><span class="n">site</span><span class="p">])</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_sites</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">site_array</span> <span class="o">=</span> <span class="n">site_array</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span>  <span class="c1"># (p,) -&gt; (1, p, 1)</span>
+            <span class="k">elif</span> <span class="n">site</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">site_array</span> <span class="o">=</span> <span class="n">site_array</span><span class="o">.</span><span class="n">T</span><span class="p">[</span><span class="kc">None</span><span class="p">]</span>  <span class="c1"># (r, p) -&gt; (1, p, r)</span>
+            <span class="k">elif</span> <span class="n">site</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_sites</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">site_array</span> <span class="o">=</span> <span class="n">site_array</span><span class="p">[:,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span>  <span class="c1"># (l, p) -&gt; (l, p, 1)</span>
             <span class="k">else</span><span class="p">:</span>
-                <span class="n">data</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>  <span class="c1"># (l, r, p) -&gt; (l, p, r)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">loaded</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">data</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">loaded</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+                <span class="n">site_array</span> <span class="o">=</span> <span class="n">site_array</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>  <span class="c1"># (l, r, p) -&gt; (l, p, r)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">loaded_arrays</span><span class="p">[</span><span class="n">site</span><span class="p">]</span> <span class="o">=</span> <span class="n">site_array</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">loaded_arrays</span><span class="p">[</span><span class="n">site</span><span class="p">]</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="fm">__setitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">array</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">):</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">loaded</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">array</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">stored</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>  <span class="c1"># dirty</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__setitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">site</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">array</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Replace the array of ``site`` (``(left, phys, right)`` layout); it</span>
+<span class="sd">        reaches the MPS only on :meth:`commit`.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">loaded_arrays</span><span class="p">[</span><span class="n">site</span><span class="p">]</span> <span class="o">=</span> <span class="n">array</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">stored_arrays</span><span class="p">[</span><span class="n">site</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>  <span class="c1"># dirty: write back on commit</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">commit</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Write the changed arrays back to the MPS and cache the gauge.&quot;&quot;&quot;</span>
-        <span class="n">tensor_map</span><span class="p">,</span> <span class="n">L</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">mps</span><span class="o">.</span><span class="n">tensor_map</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">L</span>
-        <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">array</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">loaded</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">stored</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">continue</span>
-            <span class="k">if</span> <span class="n">L</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
-                <span class="n">data</span> <span class="o">=</span> <span class="n">array</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">]</span>
-            <span class="k">elif</span> <span class="n">i</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                <span class="n">data</span> <span class="o">=</span> <span class="n">array</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">T</span>
-            <span class="k">elif</span> <span class="n">i</span> <span class="o">==</span> <span class="n">L</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
-                <span class="n">data</span> <span class="o">=</span> <span class="n">array</span><span class="p">[:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">]</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Write the changed arrays back to the MPS and cache the gauge.</span>
+
+<span class="sd">        Each assigned site is converted back to quimb&#39;s layout and stored in</span>
+<span class="sd">        its tensor. All site arrays are then made read-only and recorded on</span>
+<span class="sd">        the MPS with the current center, so the next view can trust the</span>
+<span class="sd">        canonical form without recomputing it.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">tensor_map</span><span class="p">,</span> <span class="n">n_sites</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">mps</span><span class="o">.</span><span class="n">tensor_map</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_sites</span>
+        <span class="k">for</span> <span class="n">site</span><span class="p">,</span> <span class="n">array</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">loaded_arrays</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">stored_arrays</span><span class="p">[</span><span class="n">site</span><span class="p">]</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">continue</span>  <span class="c1"># loaded but not changed</span>
+            <span class="k">if</span> <span class="n">n_sites</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">quimb_array</span> <span class="o">=</span> <span class="n">array</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">]</span>  <span class="c1"># (1, p, 1) -&gt; (p,)</span>
+            <span class="k">elif</span> <span class="n">site</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">quimb_array</span> <span class="o">=</span> <span class="n">array</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">T</span>  <span class="c1"># (1, p, r) -&gt; (r, p)</span>
+            <span class="k">elif</span> <span class="n">site</span> <span class="o">==</span> <span class="n">n_sites</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">quimb_array</span> <span class="o">=</span> <span class="n">array</span><span class="p">[:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">]</span>  <span class="c1"># (l, p, 1) -&gt; (l, p)</span>
             <span class="k">else</span><span class="p">:</span>
-                <span class="n">data</span> <span class="o">=</span> <span class="n">array</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
-            <span class="n">tensor</span> <span class="o">=</span> <span class="n">tensor_map</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">tids</span><span class="p">[</span><span class="n">i</span><span class="p">]]</span>
-            <span class="n">tensor</span><span class="o">.</span><span class="n">modify</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span> <span class="n">inds</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">inds</span><span class="p">[</span><span class="n">i</span><span class="p">])</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">stored</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="n">tensor</span><span class="o">.</span><span class="n">data</span>
+                <span class="n">quimb_array</span> <span class="o">=</span> <span class="n">array</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>  <span class="c1"># (l, p, r) -&gt; (l, r, p)</span>
+            <span class="n">tensor</span> <span class="o">=</span> <span class="n">tensor_map</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">tensor_ids</span><span class="p">[</span><span class="n">site</span><span class="p">]]</span>
+            <span class="n">tensor</span><span class="o">.</span><span class="n">modify</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="n">quimb_array</span><span class="p">,</span> <span class="n">inds</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">site_indices</span><span class="p">[</span><span class="n">site</span><span class="p">])</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">stored_arrays</span><span class="p">[</span><span class="n">site</span><span class="p">]</span> <span class="o">=</span> <span class="n">tensor</span><span class="o">.</span><span class="n">data</span>
         <span class="c1"># Read-only, so an in-place write raises instead of silently</span>
         <span class="c1"># invalidating the cached gauge, here or on a ``copy_state`` copy</span>
         <span class="c1"># sharing these arrays.</span>
-        <span class="k">for</span> <span class="n">array</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">stored</span><span class="p">:</span>
-            <span class="n">array</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">writeable</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="k">for</span> <span class="n">stored_array</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">stored_arrays</span><span class="p">:</span>
+            <span class="n">stored_array</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">writeable</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="nb">setattr</span><span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">mps</span><span class="p">,</span>
             <span class="n">_GAUGE_ATTR</span><span class="p">,</span>
-            <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">center</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tids</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">stored</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">inds</span><span class="p">),</span>
+            <span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">center</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">tensor_ids</span><span class="p">,</span>
+                <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">stored_arrays</span><span class="p">),</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">site_indices</span><span class="p">,</span>
+            <span class="p">),</span>
         <span class="p">)</span>
 
 
@@ -496,41 +580,65 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    The MPO&#39;s site tensors as ``(left, 4, right)`` complex arrays, the middle</span>
 <span class="sd">    index being ``2 * out + in`` (quimb&#39;s upper index is the output).</span>
+
+<span class="sd">    Merging the two physical indices into one makes an operator look like an</span>
+<span class="sd">    MPS with physical dimension 4, so the same kernels can canonicalize and</span>
+<span class="sd">    truncate it.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        mpo: a quimb MPO.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        One array per site, with size-1 bonds at the chain ends.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">L</span> <span class="o">=</span> <span class="n">mpo</span><span class="o">.</span><span class="n">L</span>
-    <span class="n">sites</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">L</span><span class="p">):</span>
-        <span class="n">inds</span> <span class="o">=</span> <span class="p">[</span><span class="n">mpo</span><span class="o">.</span><span class="n">upper_ind</span><span class="p">(</span><span class="n">i</span><span class="p">),</span> <span class="n">mpo</span><span class="o">.</span><span class="n">lower_ind</span><span class="p">(</span><span class="n">i</span><span class="p">)]</span>
-        <span class="k">if</span> <span class="n">i</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="n">inds</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">mpo</span><span class="o">.</span><span class="n">bond</span><span class="p">(</span><span class="n">i</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">i</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">i</span> <span class="o">&lt;</span> <span class="n">L</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">inds</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">mpo</span><span class="o">.</span><span class="n">bond</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span>
-        <span class="n">data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">mpo</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="o">*</span><span class="n">inds</span><span class="p">)</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">i</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="n">data</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="kc">None</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">i</span> <span class="o">==</span> <span class="n">L</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">data</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>
-        <span class="n">left</span><span class="p">,</span> <span class="n">right</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
-        <span class="n">sites</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="n">right</span><span class="p">))</span>
-    <span class="k">return</span> <span class="n">sites</span>
+    <span class="n">n_sites</span> <span class="o">=</span> <span class="n">mpo</span><span class="o">.</span><span class="n">L</span>
+    <span class="n">operator_sites</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_sites</span><span class="p">):</span>
+        <span class="n">index_order</span> <span class="o">=</span> <span class="p">[</span><span class="n">mpo</span><span class="o">.</span><span class="n">upper_ind</span><span class="p">(</span><span class="n">site</span><span class="p">),</span> <span class="n">mpo</span><span class="o">.</span><span class="n">lower_ind</span><span class="p">(</span><span class="n">site</span><span class="p">)]</span>
+        <span class="k">if</span> <span class="n">site</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">index_order</span><span class="o">.</span><span class="n">insert</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">mpo</span><span class="o">.</span><span class="n">bond</span><span class="p">(</span><span class="n">site</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">site</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">site</span> <span class="o">&lt;</span> <span class="n">n_sites</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">index_order</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">mpo</span><span class="o">.</span><span class="n">bond</span><span class="p">(</span><span class="n">site</span><span class="p">,</span> <span class="n">site</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span>
+        <span class="n">site_array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">mpo</span><span class="p">[</span><span class="n">site</span><span class="p">]</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="o">*</span><span class="n">index_order</span><span class="p">)</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">site</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">site_array</span> <span class="o">=</span> <span class="n">site_array</span><span class="p">[</span><span class="kc">None</span><span class="p">]</span>  <span class="c1"># add the missing left bond</span>
+        <span class="k">if</span> <span class="n">site</span> <span class="o">==</span> <span class="n">n_sites</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">site_array</span> <span class="o">=</span> <span class="n">site_array</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>  <span class="c1"># add the missing right bond</span>
+        <span class="n">left_bond</span><span class="p">,</span> <span class="n">right_bond</span> <span class="o">=</span> <span class="n">site_array</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">site_array</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+        <span class="n">operator_sites</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">site_array</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">left_bond</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="n">right_bond</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">operator_sites</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_sites_to_mpo</span><span class="p">(</span><span class="n">sites</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">],</span> <span class="n">like</span><span class="p">:</span> <span class="n">MatrixProductOperator</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Inverse of :func:`_mpo_to_sites`, with ``like``&#39;s index names and tags.&quot;&quot;&quot;</span>
-    <span class="n">L</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">sites</span><span class="p">)</span>
-    <span class="n">arrays</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">site</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">sites</span><span class="p">):</span>
-        <span class="n">tensor</span> <span class="o">=</span> <span class="n">site</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">site</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">site</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>  <span class="c1"># (l, k, b, r)</span>
-        <span class="k">if</span> <span class="n">L</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">tensor</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">])</span>
-        <span class="k">elif</span> <span class="n">i</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="n">arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">tensor</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>  <span class="c1"># (r, k, b)</span>
-        <span class="k">elif</span> <span class="n">i</span> <span class="o">==</span> <span class="n">L</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">tensor</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>  <span class="c1"># (l, k, b)</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Inverse of :func:`_mpo_to_sites`: a quimb MPO from ``(left, 4, right)``</span>
+<span class="sd">    site arrays.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        sites: one ``(left, 4, right)`` array per site, middle index</span>
+<span class="sd">            ``2 * out + in``.</span>
+<span class="sd">        like: the MPO whose index names and tags the result copies.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A quimb ``MatrixProductOperator``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">n_sites</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">sites</span><span class="p">)</span>
+    <span class="n">quimb_arrays</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="c1"># Index letters: l/r left/right bond, k upper (output), b lower (input).</span>
+    <span class="k">for</span> <span class="n">site</span><span class="p">,</span> <span class="n">site_array</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">sites</span><span class="p">):</span>
+        <span class="n">split_array</span> <span class="o">=</span> <span class="n">site_array</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span>
+            <span class="n">site_array</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">site_array</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+        <span class="p">)</span>  <span class="c1"># (l, k, b, r)</span>
+        <span class="k">if</span> <span class="n">n_sites</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">quimb_arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">split_array</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">])</span>
+        <span class="k">elif</span> <span class="n">site</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">quimb_arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">split_array</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>  <span class="c1"># (r, k, b)</span>
+        <span class="k">elif</span> <span class="n">site</span> <span class="o">==</span> <span class="n">n_sites</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">quimb_arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">split_array</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>  <span class="c1"># (l, k, b)</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="n">arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">tensor</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>  <span class="c1"># (l, r, k, b)</span>
+            <span class="n">quimb_arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">split_array</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>  <span class="c1"># (l, r, k, b)</span>
     <span class="k">return</span> <span class="n">MatrixProductOperator</span><span class="p">(</span>
-        <span class="n">arrays</span><span class="p">,</span>
+        <span class="n">quimb_arrays</span><span class="p">,</span>
         <span class="n">shape</span><span class="o">=</span><span class="s2">&quot;lrud&quot;</span><span class="p">,</span>
         <span class="n">upper_ind_id</span><span class="o">=</span><span class="n">like</span><span class="o">.</span><span class="n">upper_ind_id</span><span class="p">,</span>
         <span class="n">lower_ind_id</span><span class="o">=</span><span class="n">like</span><span class="o">.</span><span class="n">lower_ind_id</span><span class="p">,</span>
@@ -539,23 +647,26 @@
     <span class="p">)</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_qibo_circuit_to_quimb</span><span class="p">(</span><span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">qibo_circ</span><span class="p">,</span> <span class="o">**</span><span class="n">circuit_kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CircuitMPS</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_qibo_circuit_to_quimb</span><span class="p">(</span><span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">qibo_circuit</span><span class="p">,</span> <span class="o">**</span><span class="n">circuit_kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CircuitMPS</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Convert a qibo circuit into a quimb ``CircuitMPS``. Measurement gates are</span>
-<span class="sd">    skipped.</span>
+<span class="sd">    Convert a qibo circuit into a quimb ``CircuitMPS``, applying its gates one</span>
+<span class="sd">    by one. Measurement gates are skipped.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        nqubits: circuit width.</span>
-<span class="sd">        qibo_circ: the qibo circuit to convert.</span>
+<span class="sd">        qibo_circuit: the qibo circuit to convert.</span>
 <span class="sd">        circuit_kwargs: forwarded to the ``CircuitMPS`` constructor, e.g.</span>
 <span class="sd">            ``max_bond`` and ``to_backend``.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The quimb circuit; its ``psi`` attribute is the final MPS.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: on a gate with no quimb equivalent in :data:`GATE_MAP`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">circuit</span> <span class="o">=</span> <span class="n">CircuitMPS</span><span class="p">(</span><span class="n">nqubits</span><span class="p">,</span> <span class="o">**</span><span class="n">circuit_kwargs</span><span class="p">)</span>
 
-    <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">qibo_circ</span><span class="o">.</span><span class="n">queue</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">qibo_circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">:</span>
         <span class="n">name</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="s2">&quot;name&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
         <span class="n">quimb_name</span> <span class="o">=</span> <span class="n">GATE_MAP</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">quimb_name</span> <span class="o">==</span> <span class="s2">&quot;measure&quot;</span><span class="p">:</span>
@@ -565,6 +676,8 @@
 
         <span class="n">parameters</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="s2">&quot;parameters&quot;</span><span class="p">,</span> <span class="p">())</span>
         <span class="n">qubits</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="s2">&quot;qubits&quot;</span><span class="p">,</span> <span class="p">())</span>
+        <span class="c1"># Trainable parametrized gates are marked so autodiff backends can</span>
+        <span class="c1"># differentiate through their parameters.</span>
         <span class="n">parametrized</span> <span class="o">=</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">ParametrizedGate</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">getattr</span><span class="p">(</span>
             <span class="n">gate</span><span class="p">,</span> <span class="s2">&quot;trainable&quot;</span><span class="p">,</span> <span class="kc">True</span>
         <span class="p">)</span>
@@ -580,26 +693,54 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    ``sum_t c_t P_t`` as an MPO: block-diagonal site tensors, one block per</span>
 <span class="sd">    string, compressed once to its exact rank.</span>
+
+<span class="sd">    Each Pauli string is a bond-1 MPO; stacking ``T`` of them along a new bond</span>
+<span class="sd">    index gives a bond-``T`` MPO that is their sum, with the coefficients</span>
+<span class="sd">    folded into the first site. The first site is a row (one entry per term),</span>
+<span class="sd">    the last a column, the middle ones diagonal in the term index.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        paulis: Pauli strings of equal length.</span>
+<span class="sd">        coefficients: one coefficient per string.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A quimb ``MatrixProductOperator``, compressed with :data:`_EXACT_CUTOFF`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">nqubits</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
     <span class="n">coefficients</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">coefficients</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
-    <span class="n">sites</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">PAULI_MATRICES</span><span class="p">[</span><span class="n">p</span><span class="p">[</span><span class="n">j</span><span class="p">]]</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">])</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nqubits</span><span class="p">)]</span>
-    <span class="n">sites</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">sites</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">coefficients</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>  <span class="c1"># (term, up, down)</span>
+    <span class="c1"># site_stacks[site][term] is the 2x2 Pauli matrix of that term on that site.</span>
+    <span class="n">site_stacks</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">PAULI_MATRICES</span><span class="p">[</span><span class="n">pauli</span><span class="p">[</span><span class="n">site</span><span class="p">]]</span> <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">])</span>
+        <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nqubits</span><span class="p">)</span>
+    <span class="p">]</span>
+    <span class="n">site_stacks</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">site_stacks</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">coefficients</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>  <span class="c1"># (term, up, down)</span>
     <span class="k">if</span> <span class="n">nqubits</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">MatrixProductOperator</span><span class="p">([</span><span class="n">sites</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)])</span>
-    <span class="n">arrays</span> <span class="o">=</span> <span class="p">[</span><span class="n">sites</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span>
-    <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="n">sites</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="o">-</span><span class="mi">1</span><span class="p">]:</span>
-        <span class="n">block</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">),</span> <span class="o">*</span><span class="n">site</span><span class="o">.</span><span class="n">shape</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
-        <span class="n">block</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">)),</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">))]</span> <span class="o">=</span> <span class="n">site</span>
-        <span class="n">arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>  <span class="c1"># (left, right, up, down)</span>
-    <span class="n">arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">sites</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
-    <span class="n">operator</span> <span class="o">=</span> <span class="n">MatrixProductOperator</span><span class="p">(</span><span class="n">arrays</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">MatrixProductOperator</span><span class="p">([</span><span class="n">site_stacks</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)])</span>
+    <span class="n">quimb_arrays</span> <span class="o">=</span> <span class="p">[</span><span class="n">site_stacks</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span>
+    <span class="k">for</span> <span class="n">site_stack</span> <span class="ow">in</span> <span class="n">site_stacks</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="o">-</span><span class="mi">1</span><span class="p">]:</span>
+        <span class="n">block</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">),</span> <span class="o">*</span><span class="n">site_stack</span><span class="o">.</span><span class="n">shape</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
+        <span class="n">block</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">)),</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">))]</span> <span class="o">=</span> <span class="n">site_stack</span>
+        <span class="n">quimb_arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>  <span class="c1"># (left, right, up, down)</span>
+    <span class="n">quimb_arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">site_stacks</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+    <span class="n">operator</span> <span class="o">=</span> <span class="n">MatrixProductOperator</span><span class="p">(</span><span class="n">quimb_arrays</span><span class="p">)</span>
     <span class="n">operator</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">cutoff</span><span class="o">=</span><span class="n">_EXACT_CUTOFF</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">operator</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_array_module</span><span class="p">(</span><span class="n">backend</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The array module of a quimb backend: numpy, ``jax.numpy`` or torch.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The array module of a quimb backend.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        backend: ``&quot;numpy&quot;``, ``&quot;jax&quot;`` or ``&quot;torch&quot;``.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``numpy``, ``jax.numpy`` or ``torch``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: on an unknown backend name.</span>
+<span class="sd">        ImportError: if the backend&#39;s package is not installed.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">&quot;numpy&quot;</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">np</span>
     <span class="k">if</span> <span class="n">backend</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;jax&quot;</span><span class="p">,</span> <span class="s2">&quot;torch&quot;</span><span class="p">):</span>
@@ -615,7 +756,7 @@
     <span class="k">if</span> <span class="n">backend</span> <span class="o">==</span> <span class="s2">&quot;jax&quot;</span><span class="p">:</span>
         <span class="c1"># jax&#39;s SVD derivative is nan on repeated zero singular values, which</span>
         <span class="c1"># an MPS evolved from a product state hits at its first compressions.</span>
-        <span class="n">_install_jax_linalg</span><span class="p">()</span>
+        <span class="n">_jax_linalg</span><span class="o">.</span><span class="n">install</span><span class="p">()</span>
     <span class="k">return</span> <span class="n">module</span>
 
 
@@ -634,6 +775,13 @@
 <span class="sd">    :class:`~mpstab.engines.TensorNetworkEngine`. The jax and torch backends,</span>
 <span class="sd">    which may need to differentiate through the state, run quimb&#39;s own</span>
 <span class="sd">    contractions and compressions instead.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        backend: the quimb array backend, ``&quot;numpy&quot;``, ``&quot;jax&quot;`` or</span>
+<span class="sd">            ``&quot;torch&quot;``.</span>
+<span class="sd">        np: the array module of ``backend`` (``numpy``, ``jax.numpy`` or</span>
+<span class="sd">            ``torch``).</span>
+<span class="sd">        svd_cutoff: see :attr:`TensorNetworkEngine.svd_cutoff`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
@@ -649,12 +797,17 @@
 <span class="sd">                and ``0.0`` truncates only through ``max_bond_dimension``. Many</span>
 <span class="sd">                small-angle rotations leave Schmidt values below the default,</span>
 <span class="sd">                so exact comparisons need ``0.0``.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: on an unknown backend.</span>
+<span class="sd">            ImportError: if the backend&#39;s package is not installed.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">svd_cutoff</span> <span class="o">=</span> <span class="n">svd_cutoff</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">np</span> <span class="o">=</span> <span class="n">_array_module</span><span class="p">(</span><span class="n">backend</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">backend</span> <span class="o">=</span> <span class="n">backend</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__getstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The engine&#39;s attributes for pickling, without the array module.&quot;&quot;&quot;</span>
         <span class="c1"># The array module does not pickle, which sending the engine to another</span>
         <span class="c1"># process (noisy_expectation with n_workers) needs; the backend name</span>
         <span class="c1"># is enough to restore it.</span>
@@ -663,31 +816,53 @@
         <span class="k">return</span> <span class="n">state</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__setstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Restore a pickled engine, re-importing its array module.&quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">np</span> <span class="o">=</span> <span class="n">_array_module</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_to_backend</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mpo</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Move an MPO&#39;s arrays onto the engine&#39;s backend, when it needs it.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Move an MPO&#39;s arrays onto the engine&#39;s backend, when it needs it.</span>
+
+<span class="sd">        quimb builds MPOs from numpy arrays; jax accepts them as they are, but</span>
+<span class="sd">        torch needs its own tensors.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            mpo: a quimb MPO, modified in place.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The same MPO.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">backend</span> <span class="o">==</span> <span class="s2">&quot;torch&quot;</span><span class="p">:</span>
             <span class="n">mpo</span><span class="o">.</span><span class="n">apply_to_arrays</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">np</span><span class="o">.</span><span class="n">as_tensor</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">mpo</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_pauli_exp</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pauli_string</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">theta</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_pauli_exp</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pauli_string</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">angle</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The backend MPO for ``exp(-i theta/2 P)``, from Euler&#39;s formula</span>
-<span class="sd">        ``cos(theta/2) I - i sin(theta/2) P``.</span>
+<span class="sd">        The backend MPO for ``exp(-i angle/2 P)``, from Euler&#39;s formula</span>
+<span class="sd">        ``cos(angle/2) I - i sin(angle/2) P`` (valid because ``P^2 = I``).</span>
+
+<span class="sd">        The sum of two bond-1 MPOs is a bond-2 MPO, built with the backend&#39;s</span>
+<span class="sd">        ``cos`` and ``sin`` so autodiff can follow ``angle``.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            pauli_string: the Pauli string ``P``.</span>
+<span class="sd">            angle: the rotation angle (a backend scalar on jax and torch).</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A quimb MPO on the engine&#39;s backend.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">identity</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_to_backend</span><span class="p">(</span><span class="n">MPO_identity</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">pauli_string</span><span class="p">),</span> <span class="n">phys_dim</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
         <span class="n">pauli</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_to_backend</span><span class="p">(</span><span class="n">_pauli_product_mpo</span><span class="p">(</span><span class="n">pauli_string</span><span class="p">))</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">backend</span> <span class="o">==</span> <span class="s2">&quot;torch&quot;</span><span class="p">:</span>
-            <span class="n">theta</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">np</span><span class="o">.</span><span class="n">as_tensor</span><span class="p">(</span><span class="n">theta</span><span class="p">)</span>
+            <span class="n">angle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">np</span><span class="o">.</span><span class="n">as_tensor</span><span class="p">(</span><span class="n">angle</span><span class="p">)</span>
 
-        <span class="k">return</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">theta</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span> <span class="o">*</span> <span class="n">identity</span><span class="p">)</span><span class="o">.</span><span class="n">add_MPO</span><span class="p">(</span>
-            <span class="o">-</span><span class="mi">1</span><span class="n">j</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">theta</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span> <span class="o">*</span> <span class="n">pauli</span>
+        <span class="k">return</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">angle</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span> <span class="o">*</span> <span class="n">identity</span><span class="p">)</span><span class="o">.</span><span class="n">add_MPO</span><span class="p">(</span>
+            <span class="o">-</span><span class="mi">1</span><span class="n">j</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">angle</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span> <span class="o">*</span> <span class="n">pauli</span>
         <span class="p">)</span>
 
     <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_fast</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_uses_shared_kernels</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Whether the shared site-array algorithms apply. They run on plain</span>
 <span class="sd">        NumPy, so the jax and torch backends, which may need to differentiate</span>
@@ -698,12 +873,12 @@
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">has_site_view</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Only on numpy: jax and torch run quimb&#39;s own, differentiable path.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">has_operator_sites</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Only on numpy: jax and torch run quimb&#39;s own, differentiable path.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span>
 
     <span class="c1"># -- representation --------------------------------------------------</span>
 
@@ -715,10 +890,20 @@
         <span class="n">initial_state_circuit</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
         <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Build the MPS by running ``initial_state_circuit`` through quimb.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Build the MPS by running ``initial_state_circuit`` through quimb.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            n: number of qubits.</span>
+<span class="sd">            initial_state_circuit: the qibo circuit preparing the state.</span>
+<span class="sd">            max_bond_dimension: truncation cap, or ``None`` for no cap.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A quimb ``MatrixProductState`` on the engine&#39;s backend.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">_qibo_circuit_to_quimb</span><span class="p">(</span>
             <span class="n">nqubits</span><span class="o">=</span><span class="n">n</span><span class="p">,</span>
-            <span class="n">qibo_circ</span><span class="o">=</span><span class="n">initial_state_circuit</span><span class="p">,</span>
+            <span class="n">qibo_circuit</span><span class="o">=</span><span class="n">initial_state_circuit</span><span class="p">,</span>
             <span class="n">max_bond</span><span class="o">=</span><span class="n">max_bond_dimension</span><span class="p">,</span>
             <span class="n">to_backend</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">,</span>
         <span class="p">)</span><span class="o">.</span><span class="n">psi</span></div>
@@ -727,7 +912,16 @@
 <div class="viewcode-block" id="QuimbEngine.pauli_mpo">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_mpo">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">pauli_mpo</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pauli_string</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">object</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Build the MPO for a Pauli string.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Build the MPO for a Pauli string, tagged with the string itself so</span>
+<span class="sd">        :meth:`pauli_string_of` can recognise it later.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            pauli_string: one letter among ``I``, ``X``, ``Y``, ``Z`` per qubit.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A bond-1 quimb ``MatrixProductOperator`` on the engine&#39;s backend.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">mpo</span> <span class="o">=</span> <span class="n">_pauli_product_mpo</span><span class="p">(</span><span class="n">pauli_string</span><span class="p">)</span>
         <span class="n">mpo</span><span class="o">.</span><span class="n">add_tag</span><span class="p">(</span><span class="s2">&quot;MPO&quot;</span><span class="p">)</span>
         <span class="nb">setattr</span><span class="p">(</span><span class="n">mpo</span><span class="p">,</span> <span class="n">_PAULI_ATTR</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">pauli_string</span><span class="p">)</span><span class="o">.</span><span class="n">upper</span><span class="p">())</span>
@@ -737,7 +931,15 @@
 <div class="viewcode-block" id="QuimbEngine.pauli_string_of">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_string_of">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">pauli_string_of</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">:</span> <span class="n">MatrixProductOperator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The string a :meth:`pauli_mpo` result stands for; ``None`` otherwise.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The string a :meth:`pauli_mpo` result stands for.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            operator: a quimb MPO.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The upper-case Pauli string, or ``None`` for any other MPO.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">operator</span><span class="p">,</span> <span class="n">_PAULI_ATTR</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span></div>
 
 
@@ -750,8 +952,17 @@
 <span class="sd">        consecutive operations do not re-canonicalize it; a state with no valid</span>
 <span class="sd">        cache (fresh, or changed outside the engine) is canonicalized in place</span>
 <span class="sd">        first, a gauge change that leaves the state itself untouched.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a quimb MPS.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The site view of the MPS.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            NotImplementedError: on the jax and torch backends.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;The site view is plain NumPy; the </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="si">!r}</span><span class="s2"> backend &quot;</span>
                 <span class="s2">&quot;runs quimb&#39;s own contractions instead.&quot;</span>
@@ -762,14 +973,31 @@
 <div class="viewcode-block" id="QuimbEngine.operator_sites">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.operator_sites">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">operator_sites</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">:</span> <span class="n">MatrixProductOperator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The MPO as ``(left, 4, right)`` arrays, middle index ``2 * out + in``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The MPO as ``(left, 4, right)`` arrays, middle index ``2 * out + in``.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            operator: a quimb MPO.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            One complex numpy array per site.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">_mpo_to_sites</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="QuimbEngine.operator_from_sites">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.operator_from_sites">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">operator_from_sites</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sites</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">like</span><span class="p">:</span> <span class="n">MatrixProductOperator</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;A quimb MPO from site arrays, with ``like``&#39;s index names and tags.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        A quimb MPO from ``(left, 4, right)`` site arrays.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            sites: one array per site, middle index ``2 * out + in``.</span>
+<span class="sd">            like: the MPO whose index names and tags the result copies.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A quimb ``MatrixProductOperator``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">_sites_to_mpo</span><span class="p">(</span><span class="n">sites</span><span class="p">,</span> <span class="n">like</span><span class="p">)</span></div>
 
 
@@ -778,16 +1006,28 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">state_from_sites</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sites</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">center</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">MatrixProductState</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        A quimb MPS from ``(left, phys, right)`` site arrays, two sites or more.</span>
-<span class="sd">        The gauge (``center``) is not carried over: the next site view</span>
-<span class="sd">        re-canonicalizes.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            sites: one array per site.</span>
+<span class="sd">            center: orthogonality center of ``sites``. It is not carried over:</span>
+<span class="sd">                the next site view re-canonicalizes.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A quimb ``MatrixProductState``.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: on fewer than two sites.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">L</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">sites</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">L</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="n">n_sites</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">sites</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">n_sites</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;A quimb MPS from site arrays needs two sites or more.&quot;</span><span class="p">)</span>
-        <span class="n">data</span> <span class="o">=</span> <span class="p">[</span><span class="n">sites</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">T</span><span class="p">]</span>  <span class="c1"># (1, p, r) -&gt; (r, p)</span>
-        <span class="n">data</span> <span class="o">+=</span> <span class="p">[</span><span class="n">site</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="n">sites</span><span class="p">[</span><span class="mi">1</span> <span class="p">:</span> <span class="n">L</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]]</span>
-        <span class="n">data</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">sites</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">])</span>  <span class="c1"># (l, p, 1) -&gt; (l, p)</span>
-        <span class="k">return</span> <span class="n">MatrixProductState</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">shape</span><span class="o">=</span><span class="s2">&quot;lrp&quot;</span><span class="p">)</span></div>
+        <span class="c1"># quimb&#39;s &quot;lrp&quot; layout drops the size-1 bonds at the chain ends.</span>
+        <span class="n">quimb_arrays</span> <span class="o">=</span> <span class="p">[</span><span class="n">sites</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">T</span><span class="p">]</span>  <span class="c1"># (1, p, r) -&gt; (r, p)</span>
+        <span class="n">quimb_arrays</span> <span class="o">+=</span> <span class="p">[</span>
+            <span class="n">site_array</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">site_array</span> <span class="ow">in</span> <span class="n">sites</span><span class="p">[</span><span class="mi">1</span> <span class="p">:</span> <span class="n">n_sites</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span>
+        <span class="p">]</span>  <span class="c1"># (l, p, r) -&gt; (l, r, p)</span>
+        <span class="n">quimb_arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">sites</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">])</span>  <span class="c1"># (l, p, 1) -&gt; (l, p)</span>
+        <span class="k">return</span> <span class="n">MatrixProductState</span><span class="p">(</span><span class="n">quimb_arrays</span><span class="p">,</span> <span class="n">shape</span><span class="o">=</span><span class="s2">&quot;lrp&quot;</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="QuimbEngine.copy_state">
@@ -801,14 +1041,20 @@
 <span class="sd">        tensor&#39;s array rather than write into it, so neither state can change</span>
 <span class="sd">        the other. The cached canonical form is carried over, so the copy</span>
 <span class="sd">        needs no re-canonicalization. Other backends get a deep copy.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a quimb MPS.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A new quimb MPS.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">)</span>
-        <span class="n">state</span> <span class="o">=</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="n">state_copy</span> <span class="o">=</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
         <span class="n">gauge</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">,</span> <span class="n">_GAUGE_ATTR</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">gauge</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="nb">setattr</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">_GAUGE_ATTR</span><span class="p">,</span> <span class="n">gauge</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">state</span></div>
+            <span class="nb">setattr</span><span class="p">(</span><span class="n">state_copy</span><span class="p">,</span> <span class="n">_GAUGE_ATTR</span><span class="p">,</span> <span class="n">gauge</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">state_copy</span></div>
 
 
     <span class="c1"># -- quimb&#39;s own path on the autodiff backends -------------------------</span>
@@ -828,11 +1074,21 @@
 <span class="sd">        meet the output. Reindexing the bra instead would evaluate</span>
 <span class="sd">        ``&lt;psi|O^T|psi&gt;``, which differs for any operator with an odd number</span>
 <span class="sd">        of Y&#39;s.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a quimb MPS.</span>
+<span class="sd">            operator: a quimb MPO on as many sites.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The real expectation value: a float on numpy, a backend scalar</span>
+<span class="sd">            otherwise.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">expval</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">,</span> <span class="n">operator</span><span class="p">)</span>
         <span class="n">norm</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">)</span><span class="o">.</span><span class="n">real</span>
-        <span class="n">ket</span> <span class="o">=</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">reindex</span><span class="p">({</span><span class="sa">f</span><span class="s2">&quot;k</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">:</span> <span class="sa">f</span><span class="s2">&quot;b</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">state_circuit</span><span class="o">.</span><span class="n">L</span><span class="p">)})</span>
+        <span class="n">ket</span> <span class="o">=</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">reindex</span><span class="p">(</span>
+            <span class="p">{</span><span class="sa">f</span><span class="s2">&quot;k</span><span class="si">{</span><span class="n">site</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">:</span> <span class="sa">f</span><span class="s2">&quot;b</span><span class="si">{</span><span class="n">site</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">state_circuit</span><span class="o">.</span><span class="n">L</span><span class="p">)}</span>
+        <span class="p">)</span>
         <span class="n">bra</span> <span class="o">=</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">H</span>
         <span class="k">return</span> <span class="p">(</span><span class="n">bra</span> <span class="o">&amp;</span> <span class="n">operator</span> <span class="o">&amp;</span> <span class="n">ket</span><span class="p">)</span><span class="o">.</span><span class="n">contract</span><span class="p">(</span>
             <span class="n">backend</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="p">,</span> <span class="n">optimize</span><span class="o">=</span><span class="s2">&quot;greedy&quot;</span>
@@ -843,13 +1099,19 @@
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_expvals">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">pauli_expvals</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">MatrixProductState</span><span class="p">,</span> <span class="n">paulis</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        Normalised expectation values of many Pauli strings on one state: a</span>
-<span class="sd">        real array on the numpy backend, a list of backend scalars otherwise,</span>
-<span class="sd">        so jax and torch values stay traced for autodiff.</span>
+<span class="sd">        Normalised expectation values of many Pauli strings on one state.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a quimb MPS.</span>
+<span class="sd">            paulis: iterable of Pauli strings.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A real array on the numpy backend, a list of backend scalars</span>
+<span class="sd">            otherwise, so jax and torch values stay traced for autodiff.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">pauli_expvals</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">,</span> <span class="n">paulis</span><span class="p">)</span>
-        <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">expval</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">pauli_mpo</span><span class="p">(</span><span class="n">p</span><span class="p">))</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">]</span></div>
+        <span class="k">return</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">expval</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">pauli_mpo</span><span class="p">(</span><span class="n">pauli</span><span class="p">))</span> <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">]</span></div>
 
 
 <div class="viewcode-block" id="QuimbEngine.pauli_transitions">
@@ -862,11 +1124,19 @@
         <span class="n">normalize</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        Transition amplitudes ``&lt;bra|P|ket&gt;``, with ``normalize`` divided by the</span>
-<span class="sd">        norms of both states: a complex array on the numpy backend, a list of</span>
-<span class="sd">        backend scalars otherwise.</span>
+<span class="sd">        Transition amplitudes ``&lt;bra|P|ket&gt;`` of many Pauli strings.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            bra_state: a quimb MPS for ``&lt;bra|``.</span>
+<span class="sd">            ket_state: a quimb MPS for ``|ket&gt;``.</span>
+<span class="sd">            paulis: iterable of Pauli strings.</span>
+<span class="sd">            normalize: divide by the norms of both states.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A complex array on the numpy backend, a list of backend scalars</span>
+<span class="sd">            otherwise.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">pauli_transitions</span><span class="p">(</span><span class="n">bra_state</span><span class="p">,</span> <span class="n">ket_state</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">normalize</span><span class="p">)</span>
         <span class="n">norm</span> <span class="o">=</span> <span class="p">(</span>
             <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span>
@@ -875,13 +1145,15 @@
             <span class="k">if</span> <span class="n">normalize</span>
             <span class="k">else</span> <span class="mf">1.0</span>
         <span class="p">)</span>
-        <span class="n">ket</span> <span class="o">=</span> <span class="n">ket_state</span><span class="o">.</span><span class="n">reindex</span><span class="p">({</span><span class="sa">f</span><span class="s2">&quot;k</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">:</span> <span class="sa">f</span><span class="s2">&quot;b</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">ket_state</span><span class="o">.</span><span class="n">L</span><span class="p">)})</span>
+        <span class="c1"># Same index convention as expval: the ket&#39;s physical index becomes</span>
+        <span class="c1"># the operator&#39;s input index b{site}.</span>
+        <span class="n">ket</span> <span class="o">=</span> <span class="n">ket_state</span><span class="o">.</span><span class="n">reindex</span><span class="p">({</span><span class="sa">f</span><span class="s2">&quot;k</span><span class="si">{</span><span class="n">site</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">:</span> <span class="sa">f</span><span class="s2">&quot;b</span><span class="si">{</span><span class="n">site</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">ket_state</span><span class="o">.</span><span class="n">L</span><span class="p">)})</span>
         <span class="k">return</span> <span class="p">[</span>
-            <span class="p">(</span><span class="n">bra_state</span><span class="o">.</span><span class="n">H</span> <span class="o">&amp;</span> <span class="bp">self</span><span class="o">.</span><span class="n">pauli_mpo</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">ket</span><span class="p">)</span><span class="o">.</span><span class="n">contract</span><span class="p">(</span>
+            <span class="p">(</span><span class="n">bra_state</span><span class="o">.</span><span class="n">H</span> <span class="o">&amp;</span> <span class="bp">self</span><span class="o">.</span><span class="n">pauli_mpo</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">ket</span><span class="p">)</span><span class="o">.</span><span class="n">contract</span><span class="p">(</span>
                 <span class="n">backend</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">backend</span><span class="p">,</span> <span class="n">optimize</span><span class="o">=</span><span class="s2">&quot;greedy&quot;</span>
             <span class="p">)</span>
             <span class="o">/</span> <span class="n">norm</span>
-            <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paulis</span>
+            <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">paulis</span>
         <span class="p">]</span></div>
 
 
@@ -900,7 +1172,17 @@
 <span class="sd">        The terms are stacked into block-diagonal MPOs of</span>
 <span class="sd">        :data:`_PAULI_SUM_CHUNK` terms each, compressed exactly and summed (a</span>
 <span class="sd">        sum of local strings keeps a small bond), and the result is applied to</span>
-<span class="sd">        the state and compressed to ``max_bond_dimension``.</span>
+<span class="sd">        the state and compressed to ``max_bond_dimension``. Chunking bounds</span>
+<span class="sd">        the bond dimension of each uncompressed block.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a quimb MPS (left untouched).</span>
+<span class="sd">            paulis: iterable of Pauli strings ``P_t``.</span>
+<span class="sd">            coefficients: iterable of the matching coefficients ``c_t``.</span>
+<span class="sd">            max_bond_dimension: bond cap of the result, or ``None``.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A new quimb MPS.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">paulis</span><span class="p">,</span> <span class="n">coefficients</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">paulis</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="n">coefficients</span><span class="p">)</span>
         <span class="n">operator</span> <span class="o">=</span> <span class="kc">None</span>
@@ -923,10 +1205,16 @@
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.squared_norm">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">squared_norm</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">MatrixProductState</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        ``&lt;psi|psi&gt;``: a float read off the canonical center on the numpy</span>
-<span class="sd">        backend, quimb&#39;s backend scalar otherwise so it stays differentiable.</span>
+<span class="sd">        ``&lt;psi|psi&gt;`` of a quimb MPS.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a quimb MPS.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A float read off the canonical center on the numpy backend,</span>
+<span class="sd">            quimb&#39;s backend scalar otherwise so it stays differentiable.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">squared</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></div>
 
@@ -945,8 +1233,14 @@
 <span class="sd">        compress: the shared windowed kernel on the numpy backend, quimb&#39;s</span>
 <span class="sd">        ``gate_with_mpo`` (which recompresses the whole chain, with the same</span>
 <span class="sd">        truncation rule) otherwise.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a quimb MPS, modified in place.</span>
+<span class="sd">            generator: the Pauli string generating the rotation.</span>
+<span class="sd">            angle: the rotation angle.</span>
+<span class="sd">            max_bond_dimension: bond cap after compression.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">pauli_rot</span><span class="p">(</span>
                 <span class="n">state_circuit</span><span class="p">,</span> <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">,</span> <span class="n">max_bond_dimension</span>
             <span class="p">)</span>
@@ -959,11 +1253,17 @@
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.rotation_operator">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">rotation_operator</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">generator</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">angle</span><span class="p">:</span> <span class="nb">float</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        ``exp(-i angle/2 generator)`` in a form :meth:`apply_rotation` accepts:</span>
-<span class="sd">        a ``(generator, angle)`` tuple on the numpy backend, the backend MPO</span>
-<span class="sd">        otherwise.</span>
+<span class="sd">        ``exp(-i angle/2 generator)`` in a form :meth:`apply_rotation` accepts.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            generator: the Pauli string generating the rotation.</span>
+<span class="sd">            angle: the rotation angle.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A ``(generator, angle)`` tuple on the numpy backend, the backend</span>
+<span class="sd">            MPO otherwise.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">generator</span><span class="o">.</span><span class="n">upper</span><span class="p">(),</span> <span class="nb">float</span><span class="p">(</span><span class="n">angle</span><span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pauli_exp</span><span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">)</span></div>
 
@@ -976,7 +1276,14 @@
         <span class="n">rotation</span><span class="p">,</span>
         <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Apply a :meth:`rotation_operator` result to the state in place.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Apply a :meth:`rotation_operator` result to the state in place.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a quimb MPS, modified in place.</span>
+<span class="sd">            rotation: a ``(generator, angle)`` tuple or a backend MPO.</span>
+<span class="sd">            max_bond_dimension: bond cap after compression, or ``None``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">rotation</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">):</span>
             <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span> <span class="o">=</span> <span class="n">rotation</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">pauli_rot</span><span class="p">(</span><span class="n">state_circuit</span><span class="p">,</span> <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">)</span>
@@ -999,8 +1306,17 @@
 <span class="sd">        ``R^dag . operator . R`` for ``R = exp(-i angle/2 generator)``: the</span>
 <span class="sd">        shared windowed kernel on the numpy backend, two compressed quimb</span>
 <span class="sd">        MPO-MPO products otherwise (``R(angle)^dag == R(-angle)``).</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            operator: a quimb MPO.</span>
+<span class="sd">            generator: the Pauli string generating the rotation.</span>
+<span class="sd">            angle: the rotation angle.</span>
+<span class="sd">            max_bond_dimension: bond cap after each compression.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The conjugated quimb MPO.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fast</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_uses_shared_kernels</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">conjugate_operator</span><span class="p">(</span>
                 <span class="n">operator</span><span class="p">,</span> <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">,</span> <span class="n">max_bond_dimension</span>
             <span class="p">)</span>
@@ -1022,7 +1338,15 @@
 <div class="viewcode-block" id="QuimbEngine.bond_dimension">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.bond_dimension">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">bond_dimension</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">MatrixProductState</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The largest bond dimension of the MPS.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The largest bond dimension of the MPS.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: a quimb MPS.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            Its largest bond.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">max_bond</span><span class="p">()</span></div>
 
 
@@ -1031,40 +1355,61 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">operator_site_arrays</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">:</span> <span class="n">MatrixProductOperator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        The MPO&#39;s site tensors as numpy arrays ordered ``(left, right, k, b)``,</span>
-<span class="sd">        ``k`` the upper (output) and ``b`` the lower (input) index.</span>
+<span class="sd">        ``k`` the upper (output) and ``b`` the lower (input) index, boundary</span>
+<span class="sd">        bonds as singleton axes.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            operator: a quimb MPO.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            One complex numpy array per site.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">arrays</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">site_arrays</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">operator</span><span class="o">.</span><span class="n">L</span><span class="p">):</span>
             <span class="n">tensor</span> <span class="o">=</span> <span class="n">operator</span><span class="p">[</span><span class="n">site</span><span class="p">]</span>
-            <span class="n">left</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">bonds</span><span class="p">(</span><span class="n">operator</span><span class="p">[</span><span class="n">site</span> <span class="o">-</span> <span class="mi">1</span><span class="p">],</span> <span class="n">tensor</span><span class="p">))</span> <span class="k">if</span> <span class="n">site</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="p">[]</span>
-            <span class="n">right</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">left_bond_indices</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="nb">list</span><span class="p">(</span><span class="n">bonds</span><span class="p">(</span><span class="n">operator</span><span class="p">[</span><span class="n">site</span> <span class="o">-</span> <span class="mi">1</span><span class="p">],</span> <span class="n">tensor</span><span class="p">))</span> <span class="k">if</span> <span class="n">site</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="p">[]</span>
+            <span class="p">)</span>
+            <span class="n">right_bond_indices</span> <span class="o">=</span> <span class="p">(</span>
                 <span class="nb">list</span><span class="p">(</span><span class="n">bonds</span><span class="p">(</span><span class="n">tensor</span><span class="p">,</span> <span class="n">operator</span><span class="p">[</span><span class="n">site</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]))</span> <span class="k">if</span> <span class="n">site</span> <span class="o">&lt;</span> <span class="n">operator</span><span class="o">.</span><span class="n">L</span> <span class="o">-</span> <span class="mi">1</span> <span class="k">else</span> <span class="p">[]</span>
             <span class="p">)</span>
-            <span class="n">order</span> <span class="o">=</span> <span class="n">left</span> <span class="o">+</span> <span class="n">right</span> <span class="o">+</span> <span class="p">[</span><span class="n">operator</span><span class="o">.</span><span class="n">upper_ind</span><span class="p">(</span><span class="n">site</span><span class="p">),</span> <span class="n">operator</span><span class="o">.</span><span class="n">lower_ind</span><span class="p">(</span><span class="n">site</span><span class="p">)]</span>
-            <span class="n">array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">tensor</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="o">*</span><span class="n">order</span><span class="p">)</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">left</span><span class="p">:</span>
-                <span class="n">array</span> <span class="o">=</span> <span class="n">array</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">right</span><span class="p">:</span>
-                <span class="n">array</span> <span class="o">=</span> <span class="n">array</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
-            <span class="n">arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">array</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">arrays</span></div>
+            <span class="n">index_order</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">left_bond_indices</span>
+                <span class="o">+</span> <span class="n">right_bond_indices</span>
+                <span class="o">+</span> <span class="p">[</span><span class="n">operator</span><span class="o">.</span><span class="n">upper_ind</span><span class="p">(</span><span class="n">site</span><span class="p">),</span> <span class="n">operator</span><span class="o">.</span><span class="n">lower_ind</span><span class="p">(</span><span class="n">site</span><span class="p">)]</span>
+            <span class="p">)</span>
+            <span class="n">site_array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">tensor</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="o">*</span><span class="n">index_order</span><span class="p">)</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">left_bond_indices</span><span class="p">:</span>
+                <span class="n">site_array</span> <span class="o">=</span> <span class="n">site_array</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">right_bond_indices</span><span class="p">:</span>
+                <span class="n">site_array</span> <span class="o">=</span> <span class="n">site_array</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+            <span class="n">site_arrays</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">site_array</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">site_arrays</span></div>
 
 
 <div class="viewcode-block" id="QuimbEngine.pauli_sum_mpo">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_sum_mpo">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">pauli_sum_mpo</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">terms</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">MatrixProductOperator</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The MPO of ``sum_P c_P P``.</span>
+<span class="sd">        The MPO of ``sum_P c_P P``, summed with quimb&#39;s MPO addition.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            terms: ``{pauli_string: c_P}`` map.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A quimb ``MatrixProductOperator``.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: if ``terms`` is empty.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">terms</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Cannot build the MPO of an empty Pauli sum.&quot;</span><span class="p">)</span>
-        <span class="n">mpos</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">pauli_mpo</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">terms</span><span class="o">.</span><span class="n">items</span><span class="p">()]</span>
-        <span class="n">total</span> <span class="o">=</span> <span class="n">mpos</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-        <span class="k">for</span> <span class="n">mpo</span> <span class="ow">in</span> <span class="n">mpos</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
-            <span class="n">total</span> <span class="o">=</span> <span class="n">total</span> <span class="o">+</span> <span class="n">mpo</span>
+        <span class="n">term_mpos</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">coefficient</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">pauli_mpo</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">coefficient</span> <span class="ow">in</span> <span class="n">terms</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+        <span class="p">]</span>
+        <span class="n">total</span> <span class="o">=</span> <span class="n">term_mpos</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">term_mpo</span> <span class="ow">in</span> <span class="n">term_mpos</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
+            <span class="n">total</span> <span class="o">=</span> <span class="n">total</span> <span class="o">+</span> <span class="n">term_mpo</span>
         <span class="k">return</span> <span class="n">total</span></div>
 
 
@@ -1080,7 +1425,22 @@
         <span class="n">max_sweeps</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
         <span class="n">verbosity</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Two-site DMRG with quimb&#39;s ``DMRG2``, on a copy of ``initial_state``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Two-site DMRG with quimb&#39;s ``DMRG2``, on a copy of ``initial_state``.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            operator: the Hamiltonian MPO.</span>
+<span class="sd">            initial_state: the starting MPS (left untouched).</span>
+<span class="sd">            bond_dims: bond dimension of each sweep.</span>
+<span class="sd">            cutoff: singular-value cutoff of the sweeps.</span>
+<span class="sd">            tol: energy tolerance that declares convergence.</span>
+<span class="sd">            max_sweeps: maximum number of sweeps.</span>
+<span class="sd">            verbosity: quimb&#39;s verbosity level.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A dict with the optimized ``state``, its ``energy``, whether it</span>
+<span class="sd">            ``converged`` and the per-sweep ``energy_history``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">dmrg</span> <span class="o">=</span> <span class="n">DMRG2</span><span class="p">(</span>
             <span class="n">operator</span><span class="p">,</span>
             <span class="n">bond_dims</span><span class="o">=</span><span class="n">bond_dims</span><span class="p">,</span>
@@ -1093,7 +1453,8 @@
             <span class="s2">&quot;energy&quot;</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">dmrg</span><span class="o">.</span><span class="n">energy</span><span class="p">)),</span>
             <span class="s2">&quot;converged&quot;</span><span class="p">:</span> <span class="n">converged</span><span class="p">,</span>
             <span class="s2">&quot;energy_history&quot;</span><span class="p">:</span> <span class="p">[</span>
-                <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">e</span><span class="p">))</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">dmrg</span><span class="p">,</span> <span class="s2">&quot;energies&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
+                <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">sweep_energy</span><span class="p">))</span>
+                <span class="k">for</span> <span class="n">sweep_energy</span> <span class="ow">in</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">dmrg</span><span class="p">,</span> <span class="s2">&quot;energies&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
             <span class="p">],</span>
         <span class="p">}</span></div>
 
@@ -1103,9 +1464,21 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">circuit_truncation_fidelity</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">circuit</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;quimb&#39;s ``CircuitMPS.fidelity_estimate`` after running ``circuit``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        quimb&#39;s ``CircuitMPS.fidelity_estimate`` after running ``circuit``</span>
+<span class="sd">        gate by gate as a plain MPS: the product of the fidelities kept at</span>
+<span class="sd">        each truncation.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            nqubits: circuit width.</span>
+<span class="sd">            circuit: the qibo circuit.</span>
+<span class="sd">            max_bond_dimension: bond cap of the plain MPS, or ``None``.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The estimated fidelity with the exact state.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">_qibo_circuit_to_quimb</span><span class="p">(</span>
-            <span class="n">nqubits</span><span class="o">=</span><span class="n">nqubits</span><span class="p">,</span> <span class="n">qibo_circ</span><span class="o">=</span><span class="n">circuit</span><span class="p">,</span> <span class="n">max_bond</span><span class="o">=</span><span class="n">max_bond_dimension</span>
+            <span class="n">nqubits</span><span class="o">=</span><span class="n">nqubits</span><span class="p">,</span> <span class="n">qibo_circuit</span><span class="o">=</span><span class="n">circuit</span><span class="p">,</span> <span class="n">max_bond</span><span class="o">=</span><span class="n">max_bond_dimension</span>
         <span class="p">)</span><span class="o">.</span><span class="n">fidelity_estimate</span><span class="p">()</span></div>
 </div>
 
