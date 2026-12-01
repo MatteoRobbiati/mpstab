@@ -1389,7 +1389,7 @@ of rotation <code class="docutils literal notranslate"><span class="pre">j</span
 costate <code class="docutils literal notranslate"><span class="pre">lambda_j</span> <span class="pre">=</span> <span class="pre">T_j^dag</span> <span class="pre">O</span> <span class="pre">|psi&gt;</span></code>. The forward pass keeps every
 <code class="docutils literal notranslate"><span class="pre">psi_j</span></code>; the backward pass applies the inverse rotations to the
 costate and takes one transition amplitude per rotation in <code class="docutils literal notranslate"><span class="pre">sites</span></code>.</p>
-<p>Everything runs on the windowed kernels of <code class="xref py py-mod docutils literal notranslate"><span class="pre">_mps_kernels</span></code>, on plain
+<p>Everything runs on the windowed kernels of <code class="xref py py-mod docutils literal notranslate"><span class="pre">_core.kernels</span></code>, on plain
 lists of site arrays: a checkpoint is a shallow copy of the list, since the
 kernels replace arrays rather than write into them.</p>
 <dl class="field-list simple">

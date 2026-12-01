@@ -299,7 +299,7 @@
 <span class="sd">:class:`SiteMPO`). The engine supplies only the representation hooks of</span>
 <span class="sd">:class:`~mpstab.engines.TensorNetworkEngine`; every algorithm (windowed Pauli</span>
 <span class="sd">rotations, expectation values, operator conjugation, transition amplitudes) is</span>
-<span class="sd">the shared one, run on the GPU through a :class:`~._mps_kernels.Linalg` whose</span>
+<span class="sd">the shared one, run on the GPU through a :class:`~mpstab.engines.Linalg` whose</span>
 <span class="sd">QR and SVD are cuTensorNet&#39;s tensor decompositions</span>
 <span class="sd">(``cuquantum.tensornet.tensor.decompose``). Expectation values of general</span>
 <span class="sd">operators are contracted as one network by cuTensorNet&#39;s ``contract``, with</span>
@@ -322,8 +322,8 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks</span><span class="w"> </span><span class="kn">import</span> <span class="n">_mps_kernels</span> <span class="k">as</span> <span class="n">kernels</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._sites</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core.linalg</span><span class="w"> </span><span class="kn">import</span> <span class="n">CuTensorNetLinalg</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core.sites</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">SiteMPO</span><span class="p">,</span>
     <span class="n">SiteMPS</span><span class="p">,</span>
     <span class="n">pauli_mpo_sites</span><span class="p">,</span>
@@ -397,87 +397,6 @@
     <span class="k">return</span> <span class="n">CuQuantumAPI</span><span class="p">(</span>
         <span class="n">cupy</span><span class="p">,</span> <span class="n">contract</span><span class="p">,</span> <span class="n">decompose</span><span class="p">,</span> <span class="n">QRMethod</span><span class="p">,</span> <span class="n">SVDMethod</span><span class="p">,</span> <span class="n">create_handle</span><span class="p">,</span> <span class="n">destroy_handle</span>
     <span class="p">)</span>
-
-
-<div class="viewcode-block" id="CuTensorNetLinalg">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">CuTensorNetLinalg</span><span class="p">(</span><span class="n">kernels</span><span class="o">.</span><span class="n">Linalg</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The kernels&#39; factorizations on the GPU: CuPy arrays, QR and SVD by</span>
-<span class="sd">    cuTensorNet&#39;s tensor decompositions. The truncated splits are the</span>
-<span class="sd">    :class:`~._mps_kernels.Linalg` defaults, so truncation follows the shared</span>
-<span class="sd">    ``&quot;rsum2&quot;`` rule.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cuquantum</span><span class="p">:</span> <span class="n">CuQuantumAPI</span><span class="p">,</span> <span class="n">reuse_handle</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">):</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span> <span class="o">=</span> <span class="n">cuquantum</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">xp</span> <span class="o">=</span> <span class="n">cuquantum</span><span class="o">.</span><span class="n">cupy</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">reuse_handle</span> <span class="o">=</span> <span class="n">reuse_handle</span> <span class="ow">and</span> <span class="n">cuquantum</span><span class="o">.</span><span class="n">create_handle</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-        <span class="c1">#: One cuTensorNet handle per device, created on first use there.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">options</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The options of every cuTensorNet call: the current device&#39;s handle,</span>
-<span class="sd">        so switching devices with ``cupy.cuda.Device(i).use()`` is followed.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">reuse_handle</span><span class="p">:</span>
-            <span class="k">return</span> <span class="kc">None</span>
-        <span class="n">device</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">runtime</span><span class="o">.</span><span class="n">getDevice</span><span class="p">()</span>
-        <span class="n">handle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">device</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">handle</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">handle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span><span class="p">[</span><span class="n">device</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">create_handle</span><span class="p">()</span>
-        <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;handle&quot;</span><span class="p">:</span> <span class="n">handle</span><span class="p">}</span>
-
-<div class="viewcode-block" id="CuTensorNetLinalg.close">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.close">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Destroy the handles this backend created.&quot;&quot;&quot;</span>
-        <span class="n">handles</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_handles</span><span class="p">,</span> <span class="p">{}</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">destroy_handle</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span>
-        <span class="k">for</span> <span class="n">device</span><span class="p">,</span> <span class="n">handle</span> <span class="ow">in</span> <span class="n">handles</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">Device</span><span class="p">(</span><span class="n">device</span><span class="p">):</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">destroy_handle</span><span class="p">(</span><span class="n">handle</span><span class="p">)</span></div>
-
-
-    <span class="k">def</span><span class="w"> </span><span class="fm">__del__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>  <span class="c1"># interpreter shutdown: CUDA may already be gone</span>
-            <span class="k">pass</span>
-
-<div class="viewcode-block" id="CuTensorNetLinalg.asarray">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.asarray">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">asarray</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">array</span><span class="p">):</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">array</span><span class="p">)</span></div>
-
-
-<div class="viewcode-block" id="CuTensorNetLinalg.to_numpy">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.to_numpy">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">to_numpy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">array</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">asnumpy</span><span class="p">(</span><span class="n">array</span><span class="p">)</span></div>
-
-
-<div class="viewcode-block" id="CuTensorNetLinalg.qr">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.qr">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">qr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">matrix</span><span class="p">):</span>
-        <span class="n">q</span><span class="p">,</span> <span class="n">r</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">decompose</span><span class="p">(</span>
-            <span class="s2">&quot;ij-&gt;ik,kj&quot;</span><span class="p">,</span> <span class="n">matrix</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">QRMethod</span><span class="p">(),</span> <span class="n">options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">options</span>
-        <span class="p">)</span>
-        <span class="k">return</span> <span class="n">q</span><span class="p">,</span> <span class="n">r</span></div>
-
-
-<div class="viewcode-block" id="CuTensorNetLinalg.svd">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetLinalg.svd">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">svd</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">matrix</span><span class="p">):</span>
-        <span class="n">u</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">vh</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">decompose</span><span class="p">(</span>
-            <span class="s2">&quot;ij-&gt;ik,kj&quot;</span><span class="p">,</span> <span class="n">matrix</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_cq</span><span class="o">.</span><span class="n">SVDMethod</span><span class="p">(),</span> <span class="n">options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">options</span>
-        <span class="p">)</span>
-        <span class="k">return</span> <span class="n">u</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">vh</span></div>
-</div>
-
 
 
 <div class="viewcode-block" id="CuTensorNetEngine">

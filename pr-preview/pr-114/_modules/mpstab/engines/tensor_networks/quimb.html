@@ -311,7 +311,7 @@
     <span class="n">bonds</span><span class="p">,</span>
 <span class="p">)</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks</span><span class="w"> </span><span class="kn">import</span> <span class="n">_mps_kernels</span> <span class="k">as</span> <span class="n">kernels</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core</span><span class="w"> </span><span class="kn">import</span> <span class="n">kernels</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">TensorNetworkEngine</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">PAULI_MATRICES</span>
 
@@ -385,7 +385,7 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">_CanonicalMPS</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    A quimb ``MatrixProductState`` seen as a list of ``(left, phys, right)``</span>
-<span class="sd">    arrays in mixed canonical form, for :mod:`._mps_kernels`.</span>
+<span class="sd">    arrays in mixed canonical form, for :mod:`._core.kernels`.</span>
 
 <span class="sd">    The orthogonality center is cached on the MPS itself together with the</span>
 <span class="sd">    exact array object held by each site, and trusted only while the MPS holds</span>
