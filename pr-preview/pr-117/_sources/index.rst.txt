@@ -137,10 +137,21 @@ Explore the documentation
 * :doc:`tutorials/echo`
 * :doc:`tutorials/free_fermions`
 * :doc:`tutorials/frameworks`
-* :doc:`tutorials/double_bracket`
 
 .. raw:: html
 
+   <details class="nav-subsection">
+   <summary><span class="nav-title">Double-bracket algorithms</span>
+   <span class="nav-hint">Ground states, polynomials and thermal states at scale</span></summary>
+
+* :doc:`How they work <tutorials/double_bracket>`
+* :doc:`tutorials/dbqite_at_scale`
+* :doc:`tutorials/dbqite_on_hardware`
+* :doc:`tutorials/thermal_states`
+
+.. raw:: html
+
+   </details>
    </details>
    <details class="nav-section">
    <summary><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/><path d="m14 4-4 16"/></svg></span><span class="nav-title">API reference</span>
