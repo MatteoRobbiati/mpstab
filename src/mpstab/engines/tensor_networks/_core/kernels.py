@@ -462,8 +462,12 @@ def fuse_local_rotations(rotations) -> list:
                         merged_end,
                     ),
                 )
+                # A later operation may already act on the gate's other site:
+                # it stays the last one there.
                 for site in range(merged_start, merged_end + 1):
-                    last_operation_on_site[site] = target_index
+                    last_operation_on_site[site] = max(
+                        last_operation_on_site.get(site, -1), target_index
+                    )
                 continue
         gate_matrix = _rotation_matrix(generator[window_start : window_end + 1], angle)
         for site in range(window_start, window_end + 1):

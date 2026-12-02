@@ -163,6 +163,9 @@ uv run sphinx-build -b html docs docs/_build/html       # docs
 - ▶️ executable docs examples: every `::` block in `docs/**/*.rst` runs as a test
   (`pytest tests/test_rst_code_blocks.py`), so each needs its own imports and variables
 
+See the [contributing guide](https://github.com/MatteoRobbiati/mpstab/blob/main/CONTRIBUTING.md)
+and the [code of conduct](https://github.com/MatteoRobbiati/mpstab/blob/main/CODE_OF_CONDUCT.md).
+
 ## 📖 Citation
 
 If you use `mpstab`, please cite:
