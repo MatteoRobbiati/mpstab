@@ -6,7 +6,7 @@ from qibo.symbols import X, Z
 from utils import expectation_with_qibo, small_entangled_circuit
 
 from mpstab.engines import NativeTensorNetworkEngine, QuimbEngine
-from mpstab.evolutors.hqsmpo import HQSMPO, _resynthesize
+from mpstab.evolutors.hqsmpo import HQSMPO, CutProfile, SplitProfile, _resynthesize
 from mpstab.models.ansatze import (
     QAE,
     QFT,
@@ -14,6 +14,7 @@ from mpstab.models.ansatze import (
     CircuitAnsatz,
     Grover,
     HardwareEfficient,
+    KickedIsing,
     QFTPhaseKernel,
     TrotterIsing,
 )
@@ -22,6 +23,7 @@ from mpstab.qpu.measurement.pauli import (
     allocate_shots_by_variance,
     build_measurement_plan,
 )
+from mpstab.qpu.measurement.pauli_expansion import mpo_to_pauli_mps
 from mpstab.qpu.synthesis import CnotLadderSynthesis
 
 
@@ -760,3 +762,138 @@ def test_split_scan_light_cone_drops_unseen_rotations_from_the_head():
         "ZIII", 4, method="simulation", max_bond_dimension=None
     )
     assert single.value == pytest.approx(exact, abs=1e-10)
+
+
+# --- split_profile -----------------------------------------------------------
+
+
+def _dense_pauli_coefficients(arrays) -> np.ndarray:
+    """All ``4**n`` Pauli coefficients of an exported MPO, labels ``IXYZ`` per
+    site, qubit 0 the most significant digit."""
+    train = mpo_to_pauli_mps(arrays)
+    vector = train[0][:, 0, :]  # (4, right)
+    for site in train[1:]:
+        vector = np.einsum("ar,irs->ais", vector, site).reshape(-1, site.shape[2])
+    return vector[:, 0]
+
+
+def _log2_bond(arrays) -> float:
+    return float(np.log2(max(max(a.shape[0], a.shape[1]) for a in arrays)))
+
+
+@pytest.mark.parametrize("light_cone", [False, True])
+@pytest.mark.parametrize(
+    "ansatz",
+    [HardwareEfficient(nqubits=6, nlayers=2), KickedIsing(nqubits=8, n_steps=3)],
+    ids=["hardware_efficient", "kicked_ising"],
+)
+def test_split_profile_bounds_the_bonds_reached(ansatz, light_cone):
+    # Untruncated, the head MPS and the tail MPO of every cut stay within the
+    # profile's bounds.
+    hs = HQSMPO(ansatz, light_cone=light_cone)
+    n = hs.nqubits
+    observable = "I" * (n // 2) + "Z" + "I" * (n - n // 2 - 1)
+    rotations = hs._dressed_rotations()
+    cone = set(hs.relevant_rotations(observable))
+    for point in hs.split_profile(observable).cuts:
+        head = [
+            rotations[j] for j in range(point.cut_index) if not light_cone or j in cone
+        ]
+        mps = hs.initial_mps()
+        hs._apply_rotations(mps, head)
+        assert np.log2(hs.tn_engine.bond_dimension(mps)) <= point.head_bits
+        operator, _ = hs.build_post_head_mpo(observable, point.cut_index, None)
+        arrays = hs.tn_engine.operator_site_arrays(operator)
+        assert _log2_bond(arrays) <= point.tail_bits
+
+
+def test_split_profile_bounds_l1_and_weight_of_the_fold():
+    observable = {"ZZII": 0.7, "IXIY": -1.2}
+    hs = HQSMPO(CircuitAnsatz(qibo_circuit=small_entangled_circuit(4)))
+    profile = hs.split_profile(observable)
+    labels = np.array(np.meshgrid(*[range(4)] * 4, indexing="ij")).reshape(4, -1)
+    weights = (labels != 0).sum(axis=0)
+    for point in profile.cuts:
+        l1, weight = 0.0, 0
+        for pauli, coefficient in observable.items():
+            operator, _ = hs.build_post_head_mpo(pauli, point.cut_index, None)
+            c = _dense_pauli_coefficients(hs.tn_engine.operator_site_arrays(operator))
+            l1 += abs(coefficient) * np.abs(c).sum()
+            weight = max(weight, int(weights[np.abs(c) > 1e-10].max()))
+        assert l1 <= point.tail_l1 + 1e-9
+        assert weight <= point.tail_weight
+
+
+def test_split_profile_single_t_gate():
+    # One T-like rotation about Z, observable X: it anticommutes, so folding it
+    # turns X into cos X + sin Y and the l1 norm grows by |cos| + |sin| = sqrt 2.
+    circuit = Circuit(1)
+    circuit.add(gates.RZ(0, theta=np.pi / 4))
+    hs = HQSMPO(CircuitAnsatz(qibo_circuit=circuit))
+    profile = hs.split_profile("X")
+    first, last = profile.cuts
+    assert first.tail_l1 == pytest.approx(np.sqrt(2))
+    assert last.tail_l1 == pytest.approx(1.0)
+    assert (first.tail_weight, last.tail_weight) == (1, 1)
+    assert all(point.head_bits == point.tail_bits == 0 for point in profile.cuts)
+
+
+def test_split_profile_endpoints():
+    # cut K is an HSMPO: empty tail, the observable's own l1 norm. Cut 0 has an
+    # empty head.
+    observable = {"ZZIIII": 0.7, "IXIYIZ": -1.2, "XIIIIX": 0.4}
+    hs = HQSMPO(HardwareEfficient(nqubits=6, nlayers=2))
+    profile = hs.split_profile(observable)
+    first, last = profile.cuts[0], profile.cuts[-1]
+    assert first.cut_index == 0 and first.head_bits == 0
+    assert last.cut_index == len(hs._dressed_rotations())
+    assert last.tail_bits == 0
+    assert last.tail_l1 == pytest.approx(2.3)
+    assert first.tail_l1 >= last.tail_l1
+
+
+def test_split_profile_constant_only_observable():
+    hs = HQSMPO(CircuitAnsatz(qibo_circuit=small_entangled_circuit(4)))
+    hamiltonian = SymbolicHamiltonian(2.0 + 0 * Z(0), nqubits=4)
+    for point in hs.split_profile(hamiltonian).cuts:
+        assert (point.tail_bits, point.tail_l1, point.tail_weight) == (0, 0.0, 0)
+
+
+def test_split_profile_cuts_and_cap():
+    hs = HQSMPO(HardwareEfficient(nqubits=6, nlayers=2), max_bond_dimension=8)
+    profile = hs.split_profile("ZZZZZZ", cuts=[5, 0, 5, 3])
+    assert [point.cut_index for point in profile.cuts] == [0, 3, 5]
+    assert profile.cap_bits == pytest.approx(3.0)
+    assert hs.split_profile("ZZZZZZ", max_bond_dimension=None).cap_bits is None
+    assert hs.split_profile("ZZZZZZ", max_bond_dimension=2).cap_bits == 1.0
+    with pytest.raises(ValueError):
+        hs.split_profile("ZZZZZZ", cuts=[])
+    with pytest.raises(ValueError):
+        hs.split_profile("ZZZZZZ", cuts=[len(hs._dressed_rotations()) + 1])
+
+
+def _point(k, head, tail):
+    return CutProfile(
+        cut_index=k, head_bits=head, tail_bits=tail, tail_l1=1.0, tail_weight=1
+    )
+
+
+def test_split_profile_window():
+    # head grows, tail shrinks; they cross at 4 bits, above a 3-bit cap, while
+    # the tail alone fits the cap from cut 2 on.
+    points = (_point(0, 0, 8), _point(1, 2, 6), _point(2, 4, 3), _point(3, 5, 0))
+    profile = SplitProfile(cuts=points, cap_bits=3.0)
+    assert profile.classical_bits == 4
+    assert profile.best_classical.cut_index == 2
+    assert not profile.classically_exact
+    assert profile.hqsmpo_window == (2, 3)
+
+
+def test_split_profile_no_window_when_classically_exact():
+    points = (_point(0, 0, 4), _point(1, 2, 2), _point(2, 4, 0))
+    assert SplitProfile(cuts=points, cap_bits=2.0).classically_exact
+    assert SplitProfile(cuts=points, cap_bits=2.0).hqsmpo_window == ()
+    assert SplitProfile(cuts=points, cap_bits=None).hqsmpo_window == ()
+    # ties go to the shorter head
+    tied = (_point(0, 0, 2), _point(1, 2, 2))
+    assert SplitProfile(cuts=tied, cap_bits=None).best_classical.cut_index == 0

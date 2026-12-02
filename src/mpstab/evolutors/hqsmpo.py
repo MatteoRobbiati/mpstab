@@ -88,9 +88,11 @@ from mpstab.qpu.synthesis import (
 
 __all__ = [
     "HQSMPO",
+    "CutProfile",
     "ExpectationResult",
     "ResynthesizedHead",
     "SplitCandidate",
+    "SplitProfile",
     "TailTruncation",
 ]
 
@@ -199,6 +201,108 @@ class SplitCandidate:
         head_loss = max(0.0, 1.0 - self.result.state_fidelity)
         return self.result.truncation_l2 + self.coefficient_l1 * float(
             np.sqrt(head_loss)
+        )
+
+
+@dataclass(frozen=True)
+class CutProfile:
+    """
+    Upper bounds on the cost of one head/tail cut, computed without contracting
+    anything. Returned, one per cut, inside the :class:`SplitProfile` of
+    :meth:`HQSMPO.split_profile`.
+
+    Every field comes from the dressed generators and angles alone: commutation
+    checks and :meth:`~mpstab.engines.TensorNetworkEngine.bond_bound`. They are
+    bounds, not the bond dimensions or norms a run reaches.
+
+    Attributes:
+        cut_index: rotations ``[0:cut_index)`` form the head, the rest the tail.
+        head_bits: ``log2`` bound on the bond dimension of the head state, the
+            largest over the spatial cuts: what the classical split's head MPS
+            needs, and what a device run takes off the classical side.
+        tail_bits: ``log2`` bound on the bond dimension of the tail MPO, the
+            largest over the Pauli terms and the spatial cuts. Conjugating by a
+            gate of operator Schmidt rank ``r`` multiplies an operator's rank by
+            up to ``r**2``, so this is twice the state bound of each term's
+            tail rotations.
+        tail_l1: bound on ``sum |c_P|`` of the folded observable. A tail
+            rotation by ``theta`` in a term's light cone splits each Pauli
+            string into at most two, with coefficients ``cos(theta)`` and
+            ``sin(theta)``, so it multiplies the term's ``l1`` norm by at most
+            ``|cos(theta)| + |sin(theta)|`` (``sqrt(2)`` for a T gate, 1 for a
+            Clifford rotation). The per-shot variance of Pauli sampling is at
+            most ``tail_l1**2``.
+        tail_weight: bound on the weight of the folded Pauli strings, the
+            largest over the terms. The classical-shadow variance grows like
+            ``3**weight``.
+    """
+
+    cut_index: int
+    head_bits: int
+    tail_bits: int
+    tail_l1: float
+    tail_weight: int
+
+    @property
+    def classical_bits(self) -> int:
+        """``max(head_bits, tail_bits)``: what the classical split at this cut
+        needs, since the head MPS and the tail MPO must both fit the cap."""
+        return max(self.head_bits, self.tail_bits)
+
+
+@dataclass(frozen=True)
+class SplitProfile:
+    """
+    The :class:`CutProfile` of every scanned cut, and what they say together.
+    Returned by :meth:`HQSMPO.split_profile`.
+
+    ``head_bits`` grows with the cut and ``tail_bits`` shrinks, so the
+    classical split is cheapest near where the two cross. A device run pays no
+    classical cost for the head: it only needs a cut whose tail fits the cap.
+
+    Attributes:
+        cuts: one :class:`CutProfile` per cut, sorted by ``cut_index``.
+        cap_bits: ``log2`` of the bond cap the bounds are compared against, or
+            ``None`` when uncapped.
+    """
+
+    cuts: Tuple[CutProfile, ...]
+    cap_bits: Union[float, None]
+
+    @property
+    def best_classical(self) -> CutProfile:
+        """The cut with the lowest :attr:`CutProfile.classical_bits`; ties go to
+        the shorter head."""
+        return min(self.cuts, key=lambda point: (point.classical_bits, point.cut_index))
+
+    @property
+    def classical_bits(self) -> int:
+        """``min`` over the cuts of ``max(head_bits, tail_bits)``: a bound on
+        the bond the best classical split needs. ``cut_index = K`` is an
+        HSMPO, ``cut_index = 0`` the pure Heisenberg fold, so both count."""
+        return self.best_classical.classical_bits
+
+    @property
+    def classically_exact(self) -> bool:
+        """Whether some classical split stays within the cap at every cut, so
+        no bond truncation happens (the SVD cutoff still can). ``True`` when
+        uncapped."""
+        return self.cap_bits is None or self.classical_bits <= self.cap_bits
+
+    @property
+    def hqsmpo_window(self) -> Tuple[int, ...]:
+        """
+        The cuts where a device run keeps the classical side within the cap
+        although no classical split does: ``tail_bits <= cap_bits`` while
+        :attr:`classical_bits` ``> cap_bits``. Empty when the circuit is
+        :attr:`classically_exact`. A cut in the window still has to be weighed
+        against its head's two-qubit gates on the device and its
+        :attr:`CutProfile.tail_l1` or :attr:`CutProfile.tail_weight`.
+        """
+        if self.classically_exact:
+            return ()
+        return tuple(
+            point.cut_index for point in self.cuts if point.tail_bits <= self.cap_bits
         )
 
 
@@ -658,14 +762,7 @@ class HQSMPO(HSMPO):
         """
         max_bond_dimension = self._bond(max_bond_dimension)
         constant, terms = pauli_terms(observable, self.nqubits)
-        n_rotations = len(self._dressed_rotations())
-        cut_list = sorted(
-            set(range(n_rotations + 1) if cuts is None else (int(c) for c in cuts))
-        )
-        if not cut_list:
-            raise ValueError("cuts is empty.")
-        if not 0 <= cut_list[0] <= cut_list[-1] <= n_rotations:
-            raise ValueError(f"cuts must lie in [0, {n_rotations}].")
+        cut_list = self._validated_cuts(cuts)
 
         results = self._simulate_at_cuts(
             terms, constant, cut_list, max_bond_dimension, light_cone=light_cone
@@ -817,6 +914,130 @@ class HQSMPO(HSMPO):
         if key is None:
             key = lambda point: point.truncation_score  # noqa: E731
         return min(scan, key=lambda point: (key(point), point.cut_index))
+
+    def _validated_cuts(self, cuts: Union[Sequence[int], None]) -> List[int]:
+        """``cuts`` sorted and deduplicated, all ``K + 1`` if ``None``.
+
+        Raises:
+            ValueError: if ``cuts`` is empty or has a cut outside ``[0, K]``.
+        """
+        n_rotations = len(self._dressed_rotations())
+        cut_list = sorted(
+            set(range(n_rotations + 1) if cuts is None else (int(c) for c in cuts))
+        )
+        if not cut_list:
+            raise ValueError("cuts is empty.")
+        if not 0 <= cut_list[0] <= cut_list[-1] <= n_rotations:
+            raise ValueError(f"cuts must lie in [0, {n_rotations}].")
+        return cut_list
+
+    def split_profile(
+        self,
+        observable: Observable,
+        cuts: Union[Sequence[int], None] = None,
+        max_bond_dimension: Union[int, None] = -1,
+        light_cone: Union[bool, None] = None,
+    ) -> SplitProfile:
+        """
+        Bound the cost of every head/tail cut without contracting anything.
+
+        A cheap companion to :meth:`split_scan`: per cut, a bound on the bond
+        the head MPS and the tail MPO need, on the ``l1`` norm and the Pauli
+        weight of the folded observable. Together they say where the classical
+        split is cheapest and where only a device run of the head keeps the
+        classical side within ``max_bond_dimension``
+        (:attr:`SplitProfile.hqsmpo_window`).
+
+        The tail bounds always use each term's light cone, whatever
+        ``light_cone`` says: a rotation outside it leaves the exact folded
+        observable unchanged, so leaving it out keeps the bound valid and
+        tightens it. The head is a state, and a rotation outside the light cone
+        does change it, so the head bound counts it unless ``light_cone`` drops
+        it from the head as well.
+
+        Each cut costs one :meth:`~mpstab.engines.TensorNetworkEngine.bond_bound`
+        for the head and one per term for the tail, each linear in the number
+        of rotations: a scan of all ``K + 1`` cuts is quadratic in ``K``. Pass
+        ``cuts`` to thin it out.
+
+        Args:
+            observable: a Pauli string (qubit-0-leftmost) or a
+                ``SymbolicHamiltonian``, as for :meth:`split_scan`.
+            cuts: the split points to bound, each in ``[0, K]``; order and
+                duplicates do not matter. Defaults to all ``K + 1``.
+            max_bond_dimension: the bond cap the bounds are compared against;
+                ``-1`` means ``self.max_bond_dimension``, ``None`` uncapped.
+            light_cone: drop the rotations no term can see from the head too
+                (:meth:`relevant_rotations`), as a device head does with
+                ``light_cone``. ``None`` follows ``self.light_cone``.
+
+        Returns:
+            A :class:`SplitProfile` with one :class:`CutProfile` per distinct
+            cut, sorted by ``cut_index``.
+
+        Raises:
+            ValueError: if ``cuts`` is empty or has a cut outside ``[0, K]``.
+        """
+        if light_cone is None:
+            light_cone = self.light_cone
+        cap = self._bond(max_bond_dimension)
+        cut_list = self._validated_cuts(cuts)
+        _, terms = pauli_terms(observable, self.nqubits)
+        rotations = self._dressed_rotations()
+        supports = [
+            frozenset(q for q, letter in enumerate(generator) if letter not in "Ii")
+            for generator, _ in rotations
+        ]
+        growth = [
+            abs(np.cos(float(angle))) + abs(np.sin(float(angle)))
+            for _, angle in rotations
+        ]
+
+        term_data = []
+        for pauli, coefficient in terms.items():
+            backpropagated, _ = self.stab_engine.backpropagate(
+                observable=pauli, clifford_circuit=self.clifford_circuit
+            )
+            cone = sorted(self._light_cone([backpropagated]))
+            support = frozenset(
+                q for q, letter in enumerate(backpropagated) if letter not in "Ii"
+            )
+            term_data.append((abs(coefficient), support, cone))
+
+        if light_cone:
+            head_pool = sorted(set().union(*(cone for _, _, cone in term_data)))
+        else:
+            head_pool = list(range(len(rotations)))
+
+        def bits(indices) -> int:
+            chain = [rotations[index] for index in indices]
+            return self.tn_engine.bond_bound(chain)[0] if chain else 0
+
+        profiles = []
+        for k in cut_list:
+            tail_bits, tail_l1, tail_weight = 0, 0.0, 0
+            for coefficient, support, cone in term_data:
+                tail = [index for index in cone if index >= k]
+                tail_bits = max(tail_bits, 2 * bits(tail))
+                tail_l1 += coefficient * float(np.prod([growth[i] for i in tail]))
+                # Backwards from the observable, a rotation can only spread the
+                # strings if its support overlaps theirs.
+                reach = set(support)
+                for index in reversed(tail):
+                    if reach & supports[index]:
+                        reach |= supports[index]
+                tail_weight = max(tail_weight, len(reach))
+            profiles.append(
+                CutProfile(
+                    cut_index=k,
+                    head_bits=bits(index for index in head_pool if index < k),
+                    tail_bits=tail_bits,
+                    tail_l1=tail_l1,
+                    tail_weight=tail_weight,
+                )
+            )
+        cap_bits = None if cap is None else float(np.log2(cap))
+        return SplitProfile(cuts=tuple(profiles), cap_bits=cap_bits)
 
     def resynthesize_head(
         self,
