@@ -19,6 +19,7 @@ that runs on the device becomes a circuit.
 
    clifford_extraction_synthesis
    rustiq_resynthesis
+   original_head
 
 The head/tail split
 -------------------
@@ -77,12 +78,18 @@ which can also be run separately.
    - ``"cnot_ladder"`` (:class:`~mpstab.qpu.synthesis.CnotLadderSynthesis`):
      the textbook decomposition, with no residual.
 
+   Or no synthesis at all: with ``head="original"`` the device runs the
+   original circuit up to the cut, and the residual undoes its Clifford
+   gates; see :doc:`original_head`.
+
 2. **Measurement.** The device cannot measure an MPO directly. Two methods
    turn :math:`O_{\rm tail}` into circuits and shots:
 
    - ``"pauli"`` (:class:`~mpstab.qpu.measurement.pauli.PauliSampling`)
      samples Pauli strings from the MPO and groups them into qubit-wise
-     commuting measurement settings;
+     commuting measurement settings; on small registers,
+     ``n_string_samples=None`` takes every string instead, with no
+     truncation bias;
    - ``"shadows"`` (:class:`~mpstab.qpu.measurement.shadows.ClassicalShadows`)
      measures random single-qubit bases and contracts each snapshot with the
      MPO.

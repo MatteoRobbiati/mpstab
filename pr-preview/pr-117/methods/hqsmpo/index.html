@@ -218,6 +218,7 @@
 <li class="toctree-l1 current has-children current-page"><a class="current reference internal" href="#">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l2"><a class="reference internal" href="rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
+<li class="toctree-l2"><a class="reference internal" href="original_head.html">The Original Head</a></li>
 </ul>
 </li>
 </ul>
@@ -321,6 +322,7 @@ that runs on the device becomes a circuit.</p>
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l1"><a class="reference internal" href="rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
+<li class="toctree-l1"><a class="reference internal" href="original_head.html">The Original Head</a></li>
 </ul>
 </div>
 <section id="the-head-tail-split">
@@ -378,13 +380,18 @@ default): rustiq’s Pauli-network synthesis, an optional dependency; see
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;cnot_ladder&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">CnotLadderSynthesis</span></code>):
 the textbook decomposition, with no residual.</p></li>
 </ul>
+<p>Or no synthesis at all: with <code class="docutils literal notranslate"><span class="pre">head=&quot;original&quot;</span></code> the device runs the
+original circuit up to the cut, and the residual undoes its Clifford
+gates; see <a class="reference internal" href="original_head.html"><span class="doc">The Original Head</span></a>.</p>
 </li>
 <li><p><strong>Measurement.</strong> The device cannot measure an MPO directly. Two methods
 turn <span class="math">\(O_{\rm tail}\)</span> into circuits and shots:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;pauli&quot;</span></code> (<a class="reference internal" href="../../api/qpu.html#mpstab.qpu.measurement.pauli.PauliSampling" title="mpstab.qpu.measurement.pauli.PauliSampling"><code class="xref py py-class docutils literal notranslate"><span class="pre">PauliSampling</span></code></a>)
 samples Pauli strings from the MPO and groups them into qubit-wise
-commuting measurement settings;</p></li>
+commuting measurement settings; on small registers,
+<code class="docutils literal notranslate"><span class="pre">n_string_samples=None</span></code> takes every string instead, with no
+truncation bias;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;shadows&quot;</span></code> (<a class="reference internal" href="../../api/qpu.html#mpstab.qpu.measurement.shadows.ClassicalShadows" title="mpstab.qpu.measurement.shadows.ClassicalShadows"><code class="xref py py-class docutils literal notranslate"><span class="pre">ClassicalShadows</span></code></a>)
 measures random single-qubit bases and contracts each snapshot with the
 MPO.</p></li>
