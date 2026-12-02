@@ -897,3 +897,262 @@ def test_split_profile_no_window_when_classically_exact():
     # ties go to the shorter head
     tied = (_point(0, 0, 2), _point(1, 2, 2))
     assert SplitProfile(cuts=tied, cap_bits=None).best_classical.cut_index == 0
+
+
+def _mixed_clifford_circuit():
+    """CNOT, SWAP and CZ, which the local frame splits, around magic gates."""
+    circuit = Circuit(4)
+    circuit.add(gates.H(0))
+    circuit.add(gates.T(0))
+    circuit.add(gates.CNOT(0, 1))
+    circuit.add(gates.RX(1, theta=0.3))
+    circuit.add(gates.CNOT(2, 1))
+    circuit.add(gates.SWAP(2, 3))
+    circuit.add(gates.T(3))
+    circuit.add(gates.CZ(0, 3))
+    circuit.add(gates.RY(2, theta=-0.7))
+    circuit.add(gates.S(1))
+    return circuit
+
+
+_POSITION_ANSATZE = [
+    lambda: CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit()),
+    lambda: HardwareEfficient(nqubits=4, nlayers=2),
+    lambda: KickedIsing(nqubits=4, n_steps=2),
+]
+
+
+def _frame_prefix(partition, position):
+    """The gates of ``partition`` with a position below ``position``, in circuit
+    order: each magic gate goes right before the Clifford gate at its
+    breakpoint."""
+    circuit = Circuit(partition.clifford_circuit.nqubits)
+    magic = list(zip(partition.magic_gates, partition.rotation_positions))
+    queue = partition.clifford_circuit.queue
+    k = 0
+    for index in range(len(queue) + 1):
+        while k < len(magic) and magic[k][0][0] == index:
+            (_, gate), gate_position = magic[k]
+            if gate_position < position:
+                circuit.add(gate)
+            k += 1
+        if index < len(queue) and partition.clifford_positions[index] < position:
+            circuit.add(queue[index])
+    return circuit
+
+
+@pytest.mark.parametrize("frame", ["full", "local"])
+@pytest.mark.parametrize("make_ansatz", _POSITION_ANSATZE)
+def test_frame_positions_cut_the_circuit_in_the_same_place(make_ansatz, frame):
+    """In either frame, the gates before a position make the same state as the
+    circuit's first gates, up to a global phase."""
+    np.random.seed(3)
+    ansatz = make_ansatz()
+    hs = HQSMPO(ansatz)
+    partition = hs._frame_partition(frame)
+    queue = ansatz.circuit.queue
+    assert partition.n_positions == len(queue)
+    for position in range(len(queue) + 1):
+        reference = Circuit(ansatz.nqubits)
+        for gate in queue[:position]:
+            reference.add(gate)
+        expected = np.asarray(reference().state())
+        got = np.asarray(_frame_prefix(partition, position)().state())
+        assert abs(np.vdot(expected, got)) == pytest.approx(1.0, abs=1e-10), position
+
+
+@pytest.mark.parametrize("make_ansatz", _POSITION_ANSATZE)
+def test_cut_at_and_position_range_agree(make_ansatz):
+    np.random.seed(5)
+    hs = HQSMPO(make_ansatz())
+    assert hs.cut_positions() == hs.cut_positions("full")
+    assert len(hs.cut_positions("full")) == len(hs._dressed_rotations())
+    assert hs.cut_positions("full") == tuple(
+        breakpoint_index + j for j, (breakpoint_index, _) in enumerate(hs.magic_gates)
+    )
+    for frame in ("full", "local"):
+        positions = hs.cut_positions(frame)
+        n_positions = hs._frame_partition(frame).n_positions
+        assert list(positions) == sorted(positions)
+        assert hs.cut_at(0, frame) == 0
+        assert hs.cut_at(n_positions, frame) == len(positions)
+        for cut_index in sorted({hs.cut_at(p, frame) for p in range(n_positions + 1)}):
+            first, last = hs.position_range(cut_index, frame)
+            assert all(hs.cut_at(p, frame) == cut_index for p in range(first, last + 1))
+            assert first == 0 or hs.cut_at(first - 1, frame) < cut_index
+            assert last == n_positions or hs.cut_at(last + 1, frame) > cut_index
+
+
+def test_local_frame_has_more_cuts_at_the_same_places():
+    hs = HQSMPO(CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit()))
+    # 4 magic gates; each CNOT adds one RZZ, the SWAP three, the CZ one.
+    assert len(hs.cut_positions("full")) == 4
+    assert len(hs.cut_positions("local")) == 4 + 1 + 1 + 3 + 1
+    # The SWAP is gate 5: its three rotations share that position.
+    assert hs.cut_positions("local").count(5) == 3
+    swap_first = hs.cut_positions("local").index(5)
+    assert hs.position_range(swap_first, "local") == (5, 5)
+    with pytest.raises(ValueError, match="same position"):
+        hs.position_range(swap_first + 1, "local")
+    # Before and after the SWAP, the two frames cut in the same places.
+    assert hs.cut_at(5, "full") == hs.cut_at(6, "full") == 2
+
+
+def test_local_instance_positions_match_a_full_instance():
+    ansatz = CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit())
+    full, local = HQSMPO(ansatz), HQSMPO(ansatz, clifford_frame="local")
+    assert local.cut_positions() == full.cut_positions("local")
+    assert local.cut_positions("full") == full.cut_positions()
+    assert local._frame_partition("local").magic_gates is local.magic_gates
+    assert full._frame_partition("full").magic_gates is full.magic_gates
+    assert len(local._dressed_rotations()) == len(local.cut_positions())
+
+
+@pytest.mark.parametrize("position", [0, 3, 5, 6, 10])
+def test_cuts_at_one_position_agree_across_frames(position):
+    ansatz = CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit())
+    reference = expectation_with_qibo(mpstab_ansatz=ansatz, observable_str="ZXYZ")
+    for frame in ("full", "local"):
+        hs = HQSMPO(ansatz, clifford_frame=frame)
+        value = hs.expectation_at_cut(
+            "ZXYZ", hs.cut_at(position), method="simulation"
+        ).value
+        assert value == pytest.approx(reference, abs=1e-8)
+
+
+def test_cut_positions_reject_bad_input():
+    hs = HQSMPO(CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit()))
+    with pytest.raises(ValueError, match="Unknown frame"):
+        hs.cut_positions("auto")
+    with pytest.raises(ValueError, match="position must lie"):
+        hs.cut_at(11)
+    with pytest.raises(ValueError, match="position must lie"):
+        hs.cut_at(-1)
+    with pytest.raises(ValueError, match="cut_index must lie"):
+        hs.position_range(5, "full")
+
+
+def _scan_values(scan):
+    return {(point.frame, point.cut_index): point.result for point in scan}
+
+
+def test_split_scan_auto_scans_each_frame_on_its_own():
+    ansatz = CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit())
+    hs = HQSMPO(ansatz)
+    reference = expectation_with_qibo(mpstab_ansatz=ansatz, observable_str="ZXYZ")
+    scan = hs.split_scan("ZXYZ", frame="auto")
+    assert [point.frame for point in scan] == ["full"] * 5 + ["local"] * 11
+    assert [point.cut_index for point in scan] == list(range(5)) + list(range(11))
+    for point in scan:
+        assert point.result.value == pytest.approx(reference, abs=1e-8)
+
+
+@pytest.mark.parametrize("light_cone", [False, True])
+def test_split_scan_in_the_other_frame_matches_an_instance_in_it(light_cone):
+    np.random.seed(11)
+    ansatz = HardwareEfficient(nqubits=6, nlayers=3)
+    observable = "ZZIIXI"
+    full = HQSMPO(ansatz, max_bond_dimension=4)
+    local = HQSMPO(ansatz, max_bond_dimension=4, clifford_frame="local")
+    for frame, mine, other in (("local", full, local), ("full", local, full)):
+        got = _scan_values(
+            mine.split_scan(
+                observable, max_bond_dimension=4, light_cone=light_cone, frame=frame
+            )
+        )
+        expected = _scan_values(
+            other.split_scan(observable, max_bond_dimension=4, light_cone=light_cone)
+        )
+        assert got.keys() == expected.keys()
+        for key, result in got.items():
+            assert result.value == pytest.approx(expected[key].value, abs=1e-10)
+            assert result.state_fidelity == pytest.approx(
+                expected[key].state_fidelity, abs=1e-10
+            )
+            assert result.truncation_l2 == pytest.approx(
+                expected[key].truncation_l2, abs=1e-10
+            )
+
+
+def test_split_scan_frame_defaults_to_clifford_frame():
+    ansatz = CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit())
+    frames = lambda hs: {point.frame for point in hs.split_scan("ZIIZ")}  # noqa: E731
+    assert frames(HQSMPO(ansatz)) == {"full"}
+    assert frames(HQSMPO(ansatz, clifford_frame="local")) == {"local"}
+    assert frames(HQSMPO(ansatz, clifford_frame="auto")) == {"full", "local"}
+
+
+def test_split_scan_cuts_per_frame():
+    hs = HQSMPO(CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit()))
+    scan = hs.split_scan("ZIIZ", cuts={"local": [7, 2, 2]}, frame="auto")
+    assert [(point.frame, point.cut_index) for point in scan] == [
+        ("local", 2),
+        ("local", 7),
+    ]
+    scan = hs.split_scan("ZIIZ", cuts={"full": [1], "local": [3]}, frame="auto")
+    assert [(point.frame, point.cut_index) for point in scan] == [
+        ("full", 1),
+        ("local", 3),
+    ]
+    with pytest.raises(ValueError, match="one frame"):
+        hs.split_scan("ZIIZ", cuts=[1, 2], frame="auto")
+    with pytest.raises(ValueError, match="covers"):
+        hs.split_scan("ZIIZ", cuts={"local": [1]}, frame="full")
+    with pytest.raises(ValueError, match="names no frame"):
+        hs.split_scan("ZIIZ", cuts={}, frame="auto")
+    with pytest.raises(ValueError, match="Unknown frame"):
+        hs.split_scan("ZIIZ", frame="mixed")
+    with pytest.raises(ValueError, match=r"cuts must lie in \[0, 10\]"):
+        hs.split_scan("ZIIZ", cuts={"local": [11]}, frame="auto")
+
+
+@pytest.mark.parametrize("reference", [False, True])
+def test_best_split_auto_takes_the_best_over_both_frames(reference):
+    np.random.seed(13)
+    ansatz = HardwareEfficient(nqubits=6, nlayers=3)
+    observable = "ZZIIXI"
+    hs = HQSMPO(ansatz, max_bond_dimension=2)
+    best = hs.best_split(observable, frame="auto", reference=reference)
+    per_frame = [
+        hs.best_split(observable, frame=frame, reference=reference)
+        for frame in ("full", "local")
+    ]
+    if reference:
+        references = {
+            frame: _scan_values(hs.reference_scan(observable, frame=frame))
+            for frame in ("full", "local")
+        }
+        key = lambda point: abs(  # noqa: E731
+            point.result.value
+            - references[point.frame][(point.frame, point.cut_index)].value
+        )
+    else:
+        key = lambda point: point.truncation_score  # noqa: E731
+    expected = min(
+        per_frame,
+        key=lambda point: (key(point), point.cut_index, point.frame != "full"),
+    )
+    assert (best.frame, best.cut_index) == (expected.frame, expected.cut_index)
+    assert best.result.value == pytest.approx(expected.result.value, abs=1e-10)
+
+
+def test_best_split_reference_must_cover_every_frame():
+    hs = HQSMPO(CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit()))
+    scan = hs.split_scan("ZIIZ", frame="auto")
+    with pytest.raises(ValueError, match="misses"):
+        hs.best_split(scan=scan, reference=hs.reference_scan("ZIIZ", frame="full"))
+
+
+def test_split_scan_other_frame_follows_new_parameters_and_settings():
+    np.random.seed(17)
+    ansatz = HardwareEfficient(nqubits=5, nlayers=2)
+    hs = HQSMPO(ansatz, max_bond_dimension=2)
+    hs.split_scan("ZIIIZ", frame="local")
+    hs.set_parameters(np.random.uniform(-np.pi, np.pi, hs.nparams))
+    hs.max_bond_dimension = 4
+    got = _scan_values(hs.split_scan("ZIIIZ", frame="local"))
+    expected = _scan_values(
+        HQSMPO(ansatz, max_bond_dimension=4, clifford_frame="local").split_scan("ZIIIZ")
+    )
+    for key, result in got.items():
+        assert result.value == pytest.approx(expected[key].value, abs=1e-10)

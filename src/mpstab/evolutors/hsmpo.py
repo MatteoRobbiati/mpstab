@@ -2,7 +2,7 @@
 
 import time
 from dataclasses import MISSING, dataclass, fields, replace
-from typing import List, Tuple, Union
+from typing import List, NamedTuple, Tuple, Union
 
 import numpy as np
 from qibo import Circuit, gates
@@ -189,6 +189,7 @@ class HSMPO:
         (self.magic_gates, self.clifford_circuit), _ = self._split()
         self._dressed = None
         self._local = None
+        self._frame_partitions = {}
 
     def _split(self, replacement_probability=0.0, replacement_method="closest"):
         """
@@ -206,6 +207,40 @@ class HSMPO:
                 magic_gates, clifford_circuit
             )
         return (magic_gates, clifford_circuit), full_circuit
+
+    def _frame_partition(self, frame: str) -> "_FramePartition":
+        """
+        The partition of the circuit in Clifford frame ``frame``, ``"full"`` or
+        ``"local"``, whichever :attr:`frame` is, with the position each gate
+        comes from (:class:`_FramePartition`). Cached per partition of the
+        circuit, i.e. until the next :meth:`set_parameters`.
+
+        In :attr:`frame` it holds the cached :attr:`magic_gates` and
+        :attr:`clifford_circuit` themselves.
+
+        Raises:
+            ValueError: on a frame other than ``"full"`` and ``"local"``.
+        """
+        if frame not in ("full", "local"):
+            raise ValueError(f"Unknown frame {frame!r}, expected 'full' or 'local'.")
+        if frame not in self._frame_partitions:
+            if self.frame == "full":
+                full = (self.magic_gates, self.clifford_circuit)
+            else:
+                # The cached partition is local: split the circuit afresh.
+                full, _ = self.ansatz.partitionate_circuit()
+            partition = (
+                _full_with_positions(*full)
+                if frame == "full"
+                else _localize_with_positions(*full)
+            )
+            if frame == self.frame:
+                partition = partition._replace(
+                    magic_gates=self.magic_gates,
+                    clifford_circuit=self.clifford_circuit,
+                )
+            self._frame_partitions[frame] = partition
+        return self._frame_partitions[frame]
 
     def _frames(self, magic_gates, clifford_circuit, dressed=None) -> dict:
         """
@@ -820,25 +855,91 @@ def _localize_cliffords(magic_gates, clifford_circuit):
     Raises:
         ValueError: if the breakpoints decrease.
     """
+    partition = _localize_with_positions(magic_gates, clifford_circuit)
+    return partition.magic_gates, partition.clifford_circuit
+
+
+class _FramePartition(NamedTuple):
+    """
+    A partition of the circuit in one Clifford frame, with the position each of
+    its gates comes from.
+
+    A position counts the gates of the full-frame partition, the Clifford part
+    with the magic gates put back at their breakpoints: the ``j``-th magic gate
+    sits at ``breakpoint_j + j``. For a plain circuit this is the gate's index
+    in it. A gate the local frame splits off a CZ, CNOT, CY or SWAP takes that
+    gate's position, so a cut between two positions falls at the same place in
+    the circuit in every frame.
+
+    Attributes:
+        magic_gates: ``(breakpoint, gate)`` pairs, as in :attr:`HSMPO.magic_gates`.
+        clifford_circuit: the Clifford part.
+        rotation_positions: the position of each magic gate, non-decreasing.
+        clifford_positions: the position of each Clifford gate, non-decreasing.
+        n_positions: the number of positions, the length of the circuit.
+    """
+
+    magic_gates: list
+    clifford_circuit: Circuit
+    rotation_positions: Tuple[int, ...]
+    clifford_positions: Tuple[int, ...]
+    n_positions: int
+
+
+def _full_with_positions(magic_gates, clifford_circuit) -> _FramePartition:
+    """A full-frame partition with its gates' positions, see
+    :class:`_FramePartition`."""
+    rotation_positions = tuple(
+        breakpoint_index + j for j, (breakpoint_index, _) in enumerate(magic_gates)
+    )
+    clifford_positions = []
+    k = 0
+    for index in range(len(clifford_circuit.queue)):
+        while k < len(magic_gates) and magic_gates[k][0] <= index:
+            k += 1
+        clifford_positions.append(index + k)
+    return _FramePartition(
+        magic_gates=list(magic_gates),
+        clifford_circuit=clifford_circuit,
+        rotation_positions=rotation_positions,
+        clifford_positions=tuple(clifford_positions),
+        n_positions=len(magic_gates) + len(clifford_circuit.queue),
+    )
+
+
+def _localize_with_positions(magic_gates, clifford_circuit) -> _FramePartition:
+    """:func:`_localize_cliffords`, with every gate's position in the
+    full-frame partition it starts from, see :class:`_FramePartition`."""
     queue = clifford_circuit.queue
     new_clifford = Circuit(clifford_circuit.nqubits)
-    new_magic = []
+    new_magic, rotation_positions, clifford_positions = [], [], []
     made = {}  # (kind, qubits) -> gate: identical fixed gates are built once
     k = 0
     for index in range(len(queue) + 1):
         while k < len(magic_gates) and magic_gates[k][0] == index:
             new_magic.append((len(new_clifford.queue), magic_gates[k][1]))
+            rotation_positions.append(index + k)
             k += 1
         if index == len(queue):
             break
+        # Every magic gate with a breakpoint up to ``index`` precedes this one.
+        position = index + k
         for gate in _local_form(queue[index], made):
             if gate.name == "rzz":
                 new_magic.append((len(new_clifford.queue), gate))
+                rotation_positions.append(position)
             else:
                 new_clifford.add(gate)
+                clifford_positions.append(position)
     if k != len(magic_gates):
         raise ValueError("The magic gates' breakpoints must be non-decreasing.")
-    return new_magic, new_clifford
+    return _FramePartition(
+        magic_gates=new_magic,
+        clifford_circuit=new_clifford,
+        rotation_positions=tuple(rotation_positions),
+        clifford_positions=tuple(clifford_positions),
+        n_positions=len(magic_gates) + len(queue),
+    )
 
 
 def _local_form(gate, made: dict) -> list:

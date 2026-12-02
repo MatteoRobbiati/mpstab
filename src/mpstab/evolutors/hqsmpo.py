@@ -50,10 +50,11 @@ to use it.
 
 import copy
 import warnings
+from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
-from typing import Callable, Dict, List, Sequence, Tuple, Union
+from typing import Callable, Dict, List, Mapping, Sequence, Tuple, Union
 
 import numpy as np
 from qibo import Circuit
@@ -164,11 +165,16 @@ class SplitCandidate:
             ``expectation_at_cut(observable, cut_index, method="simulation")``.
         coefficient_l1: ``sum |c_P|`` over the observable's non-identity Pauli
             terms, which scales the head truncation in :attr:`truncation_score`.
+        frame: the Clifford frame of the split, ``"full"`` or ``"local"``.
+            Head and tail are both in it, and ``cut_index`` counts its
+            rotations; :meth:`HQSMPO.position_range` gives the place in the
+            circuit, which compares cuts of different frames.
     """
 
     cut_index: int
     result: ExpectationResult
     coefficient_l1: float
+    frame: str = "full"
 
     @property
     def truncation_score(self) -> float:
@@ -713,9 +719,10 @@ class HQSMPO(HSMPO):
     def split_scan(
         self,
         observable: Observable,
-        cuts: Union[Sequence[int], None] = None,
+        cuts: Union[Sequence[int], Mapping[str, Sequence[int]], None] = None,
         max_bond_dimension: Union[int, None] = -1,
         light_cone: Union[bool, None] = None,
+        frame: Union[str, None] = None,
     ) -> List[SplitCandidate]:
         """
         Evaluate the classical split at many cuts at once.
@@ -731,6 +738,14 @@ class HQSMPO(HSMPO):
         ``T * K * C`` for ``C`` separate calls. One head MPS is held per cut,
         so ``cuts`` also bounds the memory.
 
+        The scan runs in one Clifford frame, or in both with ``frame="auto"``.
+        Each frame's scan is a classical split of its own, head and tail in
+        that frame: the frames are never mixed within a split. Scanning both
+        lets :meth:`best_split` find the best classical split whichever frame
+        it needs, the fair baseline for a device run. The local frame has more
+        rotations (``RZZ(-pi/2)`` for each CZ, CNOT, CY and SWAP), so its scan
+        costs more.
+
         Classical only, like ``"simulation"``: meant for choosing a cut (see
         :meth:`best_split`), not as a measurement route.
 
@@ -738,8 +753,12 @@ class HQSMPO(HSMPO):
             observable: a Pauli string (qubit-0-leftmost) or a
                 ``SymbolicHamiltonian``, as for :meth:`expectation_at_cut`.
             cuts: the split points to evaluate, each in ``[0, K]`` with ``K`` the
-                number of dressed rotations; order and duplicates do not
-                matter. Defaults to all ``K + 1``.
+                number of dressed rotations of the frame; order and duplicates
+                do not matter. Defaults to all ``K + 1``. A cut index counts
+                one frame's rotations, so with ``frame="auto"`` give
+                ``{frame: cuts}``, where a frame left out is not scanned, or
+                ``None``. :meth:`cut_at` turns a place in the circuit into
+                each frame's cut.
             max_bond_dimension: bond cap for every tail fold; ``-1`` means
                 ``self.max_bond_dimension``. The head MPS is capped at
                 ``self.max_bond_dimension``.
@@ -751,33 +770,116 @@ class HQSMPO(HSMPO):
                 fold :meth:`expectation_at_cut` will use on this instance; under
                 truncation the two settings can rank the cuts differently,
                 since skipping rotations also skips their truncation.
+            frame: ``"full"``, ``"local"`` or ``"auto"`` (both). ``None``
+                follows ``clifford_frame``: ``"auto"`` scans both, otherwise
+                the instance's frame.
 
         Returns:
-            One :class:`SplitCandidate` per distinct cut, sorted by ``cut_index``.
+            One :class:`SplitCandidate` per distinct cut and frame, sorted by
+            frame (``"full"`` first), then ``cut_index``.
 
         Raises:
-            ValueError: if ``cuts`` is empty or has a cut outside ``[0, K]``.
+            ValueError: if ``cuts`` is empty or has a cut outside ``[0, K]``,
+                if ``frame="auto"`` gets a plain sequence of cuts, or on an
+                unknown frame.
             NotImplementedError: if the tensor-network engine cannot conjugate
                 an operator, see the class docstring.
         """
+        frame_cuts = self._frame_cuts(frame, cuts)
         max_bond_dimension = self._bond(max_bond_dimension)
         constant, terms = pauli_terms(observable, self.nqubits)
-        cut_list = self._validated_cuts(cuts)
-
-        results = self._simulate_at_cuts(
-            terms, constant, cut_list, max_bond_dimension, light_cone=light_cone
-        )
         coefficient_l1 = float(sum(abs(c) for c in terms.values()))
-        return [SplitCandidate(k, results[k], coefficient_l1) for k in cut_list]
+
+        candidates = []
+        for name, frame_cut_list in frame_cuts.items():
+            view = self._frame_view(name)
+            cut_list = view._validated_cuts(frame_cut_list)
+            results = view._simulate_at_cuts(
+                terms, constant, cut_list, max_bond_dimension, light_cone=light_cone
+            )
+            candidates.extend(
+                SplitCandidate(k, results[k], coefficient_l1, frame=name)
+                for k in cut_list
+            )
+        return candidates
+
+    def _frame_cuts(
+        self,
+        frame: Union[str, None],
+        cuts: Union[Sequence[int], Mapping[str, Sequence[int]], None],
+    ) -> Dict[str, Union[Sequence[int], None]]:
+        """
+        ``{frame: cuts}`` for :meth:`split_scan`, ``"full"`` first, from its
+        ``frame`` and ``cuts`` arguments.
+
+        Raises:
+            ValueError: on an unknown frame, a plain sequence of cuts with
+                ``"auto"``, a ``{frame: cuts}`` naming a frame outside
+                ``frame``, or one naming none.
+        """
+        if frame is None:
+            frame = "auto" if self.clifford_frame == "auto" else self.frame
+        if frame not in ("full", "local", "auto"):
+            raise ValueError(
+                f"Unknown frame {frame!r}, expected 'full', 'local' or 'auto'."
+            )
+        frames = _FRAMES if frame == "auto" else (frame,)
+        if cuts is None:
+            return dict.fromkeys(frames)
+        if isinstance(cuts, Mapping):
+            unknown = set(cuts) - set(frames)
+            if unknown:
+                raise ValueError(
+                    f"cuts names the frames {sorted(unknown)}, but the scan "
+                    f"covers {list(frames)}."
+                )
+            if not cuts:
+                raise ValueError("cuts names no frame.")
+            return {name: cuts[name] for name in frames if name in cuts}
+        if frame == "auto":
+            raise ValueError(
+                "A cut index counts the rotations of one frame: with "
+                "frame='auto', pass cuts as {frame: cuts} or None."
+            )
+        return {frame: cuts}
+
+    def _frame_view(self, frame: str) -> "HQSMPO":
+        """
+        This instance in Clifford frame ``frame``, ``"full"`` or ``"local"``:
+        ``self`` if it is already in it, otherwise a shallow copy holding that
+        frame's partition, with the current settings and engines.
+
+        The copy has no MPS of the whole circuit yet, so it builds one in its
+        own frame only if asked. Its dressed rotations are computed once per
+        partition of the circuit and kept here for the next copy.
+        """
+        if frame == self.frame:
+            return self
+        partition = self._frame_partition(frame)
+        view = copy.copy(self)
+        view.__dict__.pop("original_circuit_mps", None)
+        view._stale_mps, view._state_replaced = True, False
+        view.frame = view.clifford_frame = frame
+        view.magic_gates = partition.magic_gates
+        view.clifford_circuit = partition.clifford_circuit
+        view._local = None
+        cache = self.__dict__.setdefault("_frame_dressed", {})
+        cached_partition, dressed = cache.get(frame, (None, None))
+        if cached_partition is not partition:
+            dressed = tuple(view._dress(view.magic_gates, view.clifford_circuit))
+            cache[frame] = (partition, dressed)
+        view._dressed = dressed
+        return view
 
     def reference_scan(
         self,
         observable: Observable,
-        cuts: Union[Sequence[int], None] = None,
+        cuts: Union[Sequence[int], Mapping[str, Sequence[int]], None] = None,
         max_bond_dimension: Union[int, None] = -1,
         light_cone: Union[bool, None] = None,
         bond_factor: int = 2,
         svd_cutoff: float = 1e-12,
+        frame: Union[str, None] = None,
     ) -> List[SplitCandidate]:
         """
         :meth:`split_scan` with a looser truncation, as the reference
@@ -799,6 +901,7 @@ class HQSMPO(HSMPO):
             bond_factor: how much larger the reference's bond caps are. An
                 uncapped (``None``) bond stays uncapped.
             svd_cutoff: the reference engine's SVD cutoff.
+            frame: forwarded to :meth:`split_scan`.
 
         Returns:
             One :class:`SplitCandidate` per distinct cut, as from
@@ -824,7 +927,9 @@ class HQSMPO(HSMPO):
         if hasattr(self.tn_engine, "svd_cutoff"):
             view.tn_engine = copy.copy(self.tn_engine)
             view.tn_engine.svd_cutoff = svd_cutoff
-        return view.split_scan(observable, cuts, tail_bond, light_cone=light_cone)
+        return view.split_scan(
+            observable, cuts, tail_bond, light_cone=light_cone, frame=frame
+        )
 
     def best_split(
         self,
@@ -835,6 +940,7 @@ class HQSMPO(HSMPO):
         max_bond_dimension: Union[int, None] = -1,
         light_cone: Union[bool, None] = None,
         reference: Union[bool, List[SplitCandidate]] = False,
+        frame: Union[str, None] = None,
     ) -> SplitCandidate:
         """
         The cut minimising ``key`` over :meth:`split_scan`.
@@ -855,6 +961,11 @@ class HQSMPO(HSMPO):
         against ``resynthesize_head(cut_index).n_two_qubit_gates``. To maximise
         a quantity, negate it.
 
+        With ``frame="auto"`` (or ``clifford_frame="auto"``) the scan covers
+        both Clifford frames, each split in one frame only, and the best is
+        taken over both: the best classical split whichever frame suits the
+        circuit. Its :attr:`SplitCandidate.frame` says which.
+
         Args:
             observable: forwarded to :meth:`split_scan`; not needed with
                 ``scan`` (and a ``reference`` list).
@@ -869,10 +980,13 @@ class HQSMPO(HSMPO):
             reference: ``True`` to rank against :meth:`reference_scan` with its
                 defaults, or a reference scan to reuse (e.g. one from
                 :meth:`reference_scan` with other settings), which must cover
-                every cut of the scan.
+                every cut and frame of the scan.
+            frame: forwarded to :meth:`split_scan`, and to
+                :meth:`reference_scan` with ``reference=True``.
 
         Returns:
-            The best :class:`SplitCandidate`; ties go to the shorter head.
+            The best :class:`SplitCandidate`; ties go to the shorter head, then
+            to the full frame.
 
         Raises:
             ValueError: if neither ``observable`` nor ``scan`` is given, if
@@ -886,34 +1000,53 @@ class HQSMPO(HSMPO):
             if observable is None:
                 raise ValueError("best_split needs an observable or a scan.")
             scan = self.split_scan(
-                observable, cuts, max_bond_dimension, light_cone=light_cone
+                observable,
+                cuts,
+                max_bond_dimension,
+                light_cone=light_cone,
+                frame=frame,
             )
         if not scan:
             raise ValueError("best_split got an empty scan.")
         if reference is True:
             if observable is None:
                 raise ValueError("reference=True needs the observable.")
+            scanned = {}
+            for point in scan:
+                scanned.setdefault(point.frame, []).append(point.cut_index)
             reference = self.reference_scan(
                 observable,
-                [point.cut_index for point in scan],
+                scanned,
                 max_bond_dimension,
                 light_cone=light_cone,
+                frame="auto" if len(scanned) > 1 else next(iter(scanned)),
             )
         if reference is not False:
             reference_values = {
-                point.cut_index: point.result.value for point in reference
+                (point.frame, point.cut_index): point.result.value
+                for point in reference
             }
-            missing = {point.cut_index for point in scan} - set(reference_values)
+            missing = {(point.frame, point.cut_index) for point in scan} - set(
+                reference_values
+            )
             if missing:
                 raise ValueError(
-                    f"reference misses the cuts {sorted(missing)} of the scan."
+                    f"reference misses the (frame, cut) pairs {sorted(missing)} "
+                    "of the scan."
                 )
             key = lambda point: abs(  # noqa: E731
-                point.result.value - reference_values[point.cut_index]
+                point.result.value - reference_values[(point.frame, point.cut_index)]
             )
         if key is None:
             key = lambda point: point.truncation_score  # noqa: E731
-        return min(scan, key=lambda point: (key(point), point.cut_index))
+        return min(
+            scan,
+            key=lambda point: (
+                key(point),
+                point.cut_index,
+                _FRAMES.index(point.frame),
+            ),
+        )
 
     def _validated_cuts(self, cuts: Union[Sequence[int], None]) -> List[int]:
         """``cuts`` sorted and deduplicated, all ``K + 1`` if ``None``.
@@ -930,6 +1063,94 @@ class HQSMPO(HSMPO):
         if not 0 <= cut_list[0] <= cut_list[-1] <= n_rotations:
             raise ValueError(f"cuts must lie in [0, {n_rotations}].")
         return cut_list
+
+    def cut_positions(self, frame: Union[str, None] = None) -> Tuple[int, ...]:
+        """
+        The position in the circuit of each dressed rotation of ``frame``.
+
+        A position counts the gates of the circuit HSMPO simulates: the
+        Clifford part with the magic gates put back where they were, so for a
+        plain circuit it is the gate's index in it. The local frame turns each
+        CZ, CNOT, CY and SWAP into ``RZZ(-pi/2)`` rotations, which take that
+        gate's position. A cut is thus a place in the circuit, the same in
+        every frame, while ``cut_index`` counts rotations and differs between
+        frames: :meth:`cut_at` and :meth:`position_range` go between the two.
+
+        Args:
+            frame: ``"full"`` or ``"local"``; ``None`` means :attr:`frame`,
+                the frame of :meth:`split_scan` and the other cut methods.
+
+        Returns:
+            One non-decreasing position per rotation, in ``[0, L)`` for a
+            circuit of ``L`` gates.
+
+        Raises:
+            ValueError: on a frame other than ``"full"`` and ``"local"``.
+        """
+        partition = self._frame_partition(self.frame if frame is None else frame)
+        return partition.rotation_positions
+
+    def cut_at(self, position: int, frame: Union[str, None] = None) -> int:
+        """
+        The ``cut_index`` of ``frame`` that puts the first ``position`` gates of
+        the circuit in the head: the number of rotations before it.
+
+        Cuts at the same ``position`` split the circuit in the same place in
+        every frame, so they compare the frames on the same head. Rotations
+        sharing a position, such as the three of a SWAP in the local frame,
+        are never cut apart.
+
+        Args:
+            position: the number of circuit gates in the head, in ``[0, L]``
+                (see :meth:`cut_positions`).
+            frame: ``"full"`` or ``"local"``; ``None`` means :attr:`frame`.
+
+        Raises:
+            ValueError: if ``position`` is outside ``[0, L]``, or on an unknown
+                frame.
+        """
+        partition = self._frame_partition(self.frame if frame is None else frame)
+        if not 0 <= position <= partition.n_positions:
+            raise ValueError(
+                f"position must lie in [0, {partition.n_positions}], got {position}."
+            )
+        return bisect_left(partition.rotation_positions, position)
+
+    def position_range(
+        self, cut_index: int, frame: Union[str, None] = None
+    ) -> Tuple[int, int]:
+        """
+        The positions ``(first, last)`` at which :meth:`cut_at` gives
+        ``cut_index``: every place in the circuit this cut of ``frame`` can
+        stand for, since the Clifford gates between two rotations go to
+        whichever side. Two cuts of different frames split the circuit in the
+        same place when their ranges overlap.
+
+        Args:
+            cut_index: the split point in ``frame``, in ``[0, K]``.
+            frame: ``"full"`` or ``"local"``; ``None`` means :attr:`frame`.
+
+        Raises:
+            ValueError: if ``cut_index`` is outside ``[0, K]``, or no position
+                gives it (it would split rotations sharing a position), or on
+                an unknown frame.
+        """
+        partition = self._frame_partition(self.frame if frame is None else frame)
+        positions = partition.rotation_positions
+        if not 0 <= cut_index <= len(positions):
+            raise ValueError(f"cut_index must lie in [0, {len(positions)}].")
+        first = positions[cut_index - 1] + 1 if cut_index > 0 else 0
+        last = (
+            positions[cut_index]
+            if cut_index < len(positions)
+            else partition.n_positions
+        )
+        if first > last:
+            raise ValueError(
+                f"cut_index {cut_index} splits rotations at the same position "
+                f"{last}; no place in the circuit gives it."
+            )
+        return first, last
 
     def split_profile(
         self,
@@ -1293,6 +1514,10 @@ class _CachedHead:
     residual_gates: tuple
     n_two_qubit_gates: int
     method: str
+
+
+#: The Clifford frames a split can run in, in the order scans report them.
+_FRAMES = ("full", "local")
 
 
 @lru_cache(maxsize=32)
