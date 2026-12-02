@@ -47,9 +47,11 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
+      # The release binary, not apt: apt-get update waits on the Ubuntu
+      # mirrors, minutes at times.
       - name: Install pandoc
         if: github.event.action != 'closed'
-        run: sudo apt-get update && sudo apt-get install -y pandoc
+        uses: pandoc/actions/setup@v1
 
       - name: Install dependencies
         if: github.event.action != 'closed'
