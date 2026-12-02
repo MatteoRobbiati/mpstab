@@ -320,12 +320,16 @@
 
 <span class="sd">    One DB-QITE step with the first-order group commutator maps</span>
 
+<span class="sd">    .. code-block:: text</span>
+
 <span class="sd">        |psi&#39;&gt; = e^{i t H} e^{i t psi} e^{-i t H} |psi&gt;,   t = sqrt(s),</span>
 
 <span class="sd">    with ``psi = |psi&gt;&lt;psi|`` the state itself. On a quantum computer the</span>
 <span class="sd">    reflection ``e^{i t psi}`` is compiled from the circuit that prepared</span>
 <span class="sd">    ``|psi&gt;``, so the depth grows as ``3^k`` with the step number ``k``. Since</span>
 <span class="sd">    ``e^{i t psi} = 1 + (e^{i t} - 1) |psi&gt;&lt;psi|`` the same map is exactly</span>
+
+<span class="sd">    .. code-block:: text</span>
 
 <span class="sd">        |psi&#39;&gt; = |psi&gt; + (e^{i t} - 1) &lt;psi|e^{-i t H}|psi&gt; e^{i t H} |psi&gt;,</span>
 

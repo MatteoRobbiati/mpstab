@@ -325,7 +325,7 @@
 
 \]</div>
 </div>
-<p>one Hamiltonian evolution, one overlap and one compressed sum of two matrix product states. The cost per step does not grow with <span class="math">\(k\)</span>, and the identity holds for any unitary in place of <span class="math">\(e^{-itH}\)</span>, Trotter circuits included.</p>
+<p>one Hamiltonian evolution, one overlap and one compressed sum of two matrix product states. The cost per step does not grow with <span class="math">\(k\)</span>, and the identity holds for any unitary in place of <span class="math">\(e^{-itH}\)</span>, Trotter circuits included. The companion tutorial <a class="reference internal" href="dbqite_on_hardware.html"><span class="doc">DB-QITE on a noisy device</span></a> runs the circuits themselves on a simulated device.</p>
 <p>In this tutorial you will:</p>
 <ol class="arabic simple">
 <li><p>reproduce the published DB-QITE numbers;</p></li>
@@ -433,7 +433,7 @@
 </section>
 <section id="1.-Reproducing-the-paper">
 <h2>1. Reproducing the paper<a class="headerlink" href="#1.-Reproducing-the-paper" title="Link to this heading">¶</a></h2>
-<p>The paper’s circuit approximates every <span class="math">\(e^{\pm itH}\)</span> by two second-order Trotter steps (odd bonds first) and picks <span class="math">\(s_k\)</span> among 20 values in <span class="math">\([0.01, 1.5]\)</span>. <code class="docutils literal notranslate"><span class="pre">DBQITE</span></code> emulates exactly that circuit with <code class="docutils literal notranslate"><span class="pre">order=2,</span> <span class="pre">trotter_steps=2,</span> <span class="pre">reverse_layers=True</span></code>, and <code class="docutils literal notranslate"><span class="pre">grid_step</span></code> picks the step the same way. The published energies for <span class="math">\(L=12\)</span> come from the authors’ code.</p>
+<p>The paper’s circuit approximates every <span class="math">\(e^{\pm itH}\)</span> by two second-order Trotter steps (odd bonds first) and picks <span class="math">\(s_k\)</span> among 20 values in <span class="math">\([0.01, 1.5]\)</span>. <code class="docutils literal notranslate"><span class="pre">`DBQITE</span></code> &lt;../api/double_bracket_algorithms.rst&gt;`__ emulates exactly that circuit with <code class="docutils literal notranslate"><span class="pre">order=2,</span> <span class="pre">trotter_steps=2,</span> <span class="pre">reverse_layers=True</span></code>, and <code class="docutils literal notranslate"><span class="pre">grid_step</span></code> picks the step the same way. The published energies for <span class="math">\(L=12\)</span> come from the authors’ code.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[3]:
 </pre></div>
@@ -534,7 +534,8 @@ after 20 steps: E = -87.611894, F = 0.7943, time = 366 s
 <p>With <span class="math">\(J_2 &gt; 0\)</span> the next-nearest-neighbour coupling frustrates the antiferromagnetic order. (At <span class="math">\(J_2 = 0.5\)</span>, the Majumdar-Ghosh point, the singlet product <em>is</em> the ground state, so we take <span class="math">\(J_2 = 0.3\)</span>.)</p>
 <section id="Which-picture-for-the-evolutions?">
 <h3>Which picture for the evolutions?<a class="headerlink" href="#Which-picture-for-the-evolutions?" title="Link to this heading">¶</a></h3>
-<p>On hardware, the evolution <span class="math">\(e^{-itH}\)</span> is compiled into CNOT ladders and single-qubit rotations. Simulating that compiled circuit with <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> raises the choice of Clifford frame: <code class="docutils literal notranslate"><span class="pre">&quot;full&quot;</span></code> absorbs every Clifford gate into the stabilizer tableau, <code class="docutils literal notranslate"><span class="pre">&quot;local&quot;</span></code> keeps the two-qubit Cliffords on the MPS, and <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code> tries both on the observable’s light cone and keeps the better one. Here is one compiled <span class="math">\(J_1\)</span>-<span class="math">\(J_2\)</span> evolution on 16 qubits, from the Néel state:</p>
+<p>On hardware, the evolution <span class="math">\(e^{-itH}\)</span> is compiled into CNOT ladders and single-qubit rotations. Simulating that compiled circuit with <code class="docutils literal notranslate"><span class="pre">`HSMPO</span></code> &lt;../api/evolutors.rst&gt;`__ raises the choice of <a class="reference internal" href="../methods/fidelity_and_approximation.html#choosing-the-clifford-frame"><span class="std std-ref">Clifford frame</span></a>: <code class="docutils literal notranslate"><span class="pre">&quot;full&quot;</span></code> absorbs every Clifford gate into the stabilizer tableau, <code class="docutils literal notranslate"><span class="pre">&quot;local&quot;</span></code> keeps the two-qubit Cliffords on the MPS, and <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code> tries both on the observable’s light cone and keeps the better one. Here
+is one compiled <span class="math">\(J_1\)</span>-<span class="math">\(J_2\)</span> evolution on 16 qubits, from the Néel state:</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[6]:
 </pre></div>

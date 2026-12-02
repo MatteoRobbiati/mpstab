@@ -17,7 +17,7 @@
     "\n",
     "$$|\\psi_{k+1}\\rangle = |\\psi_k\\rangle + (e^{it}-1)\\,\\langle\\psi_k|e^{-itH}|\\psi_k\\rangle\\; e^{itH}|\\psi_k\\rangle, \\qquad t = \\sqrt{s_k},$$\n",
     "\n",
-    "one Hamiltonian evolution, one overlap and one compressed sum of two matrix product states. The cost per step does not grow with $k$, and the identity holds for any unitary in place of $e^{-itH}$, Trotter circuits included.\n",
+    "one Hamiltonian evolution, one overlap and one compressed sum of two matrix product states. The cost per step does not grow with $k$, and the identity holds for any unitary in place of $e^{-itH}$, Trotter circuits included. The companion tutorial [DB-QITE on a noisy device](dbqite_on_hardware.ipynb) runs the circuits themselves on a simulated device.\n",
     "\n",
     "In this tutorial you will:\n",
     "\n",
@@ -159,7 +159,7 @@
    "source": [
     "## 1. Reproducing the paper\n",
     "\n",
-    "The paper's circuit approximates every $e^{\\pm itH}$ by two second-order Trotter steps (odd bonds first) and picks $s_k$ among 20 values in $[0.01, 1.5]$. `DBQITE` emulates exactly that circuit with `order=2, trotter_steps=2, reverse_layers=True`, and `grid_step` picks the step the same way. The published energies for $L=12$ come from the authors' code."
+    "The paper's circuit approximates every $e^{\\pm itH}$ by two second-order Trotter steps (odd bonds first) and picks $s_k$ among 20 values in $[0.01, 1.5]$. [`DBQITE`](../api/double_bracket_algorithms.rst) emulates exactly that circuit with `order=2, trotter_steps=2, reverse_layers=True`, and `grid_step` picks the step the same way. The published energies for $L=12$ come from the authors' code."
    ]
   },
   {
@@ -305,7 +305,7 @@
     "\n",
     "### Which picture for the evolutions?\n",
     "\n",
-    "On hardware, the evolution $e^{-itH}$ is compiled into CNOT ladders and single-qubit rotations. Simulating that compiled circuit with `HSMPO` raises the choice of Clifford frame: `\"full\"` absorbs every Clifford gate into the stabilizer tableau, `\"local\"` keeps the two-qubit Cliffords on the MPS, and `\"auto\"` tries both on the observable's light cone and keeps the better one. Here is one compiled $J_1$-$J_2$ evolution on 16 qubits, from the Néel state:"
+    "On hardware, the evolution $e^{-itH}$ is compiled into CNOT ladders and single-qubit rotations. Simulating that compiled circuit with [`HSMPO`](../api/evolutors.rst) raises the choice of [Clifford frame](../methods/fidelity_and_approximation.rst#choosing-the-clifford-frame): `\"full\"` absorbs every Clifford gate into the stabilizer tableau, `\"local\"` keeps the two-qubit Cliffords on the MPS, and `\"auto\"` tries both on the observable's light cone and keeps the better one. Here is one compiled $J_1$-$J_2$ evolution on 16 qubits, from the Néel state:"
    ]
   },
   {

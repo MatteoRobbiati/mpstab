@@ -311,13 +311,14 @@
           <section id="DB-QITE-on-a-noisy-device:-cutting-Qrisp's-circuit">
 <h1>DB-QITE on a noisy device: cutting Qrisp’s circuit<a class="headerlink" href="#DB-QITE-on-a-noisy-device:-cutting-Qrisp's-circuit" title="Link to this heading">¶</a></h1>
 <p>Double-bracket QITE (<a class="reference external" href="https://arxiv.org/abs/2412.04554">arXiv:2412.04554</a>) compiles each step from the circuit of the previous one, so its circuit grows threefold per step. On a noisy device this is what limits the algorithm: every two-qubit gate adds error, and after a few steps the noise washes out the energy we want to measure.</p>
-<p><code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code> lets a device run only part of the circuit. The circuit is split at a <strong>cut</strong>: the <strong>head</strong>, the gates before the cut, runs on the device; the <strong>tail</strong>, the gates after it, is folded classically into the observable, which becomes a sum of Pauli strings measured on the head’s output state. The device then runs fewer two-qubit gates, at the price of measuring a more complicated observable.</p>
+<p><code class="docutils literal notranslate"><span class="pre">`HQSMPO</span></code> &lt;../methods/hqsmpo/index.rst&gt;`__ lets a device run only part of the circuit. The circuit is split at a <strong>cut</strong>: the <strong>head</strong>, the gates before the cut, runs on the device; the <strong>tail</strong>, the gates after it, is folded classically into the observable, which becomes a sum of Pauli strings measured on the head’s output state. The device then runs fewer two-qubit gates, at the price of measuring a more complicated observable.</p>
 <p>In this tutorial you will:</p>
 <ol class="arabic simple">
 <li><p>load the DB-QITE circuits that <a class="reference external" href="https://qrisp.eu/reference/Algorithms/QITE.html">Qrisp</a> builds;</p></li>
 <li><p>cut them with <code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code>, keeping the head as Qrisp compiled it;</p></li>
 <li><p>run Qrisp’s full circuit and the cut ones on the same simulated noisy device, with the same number of shots, and compare the energies they return.</p></li>
 </ol>
+<p>The companion tutorial <a class="reference internal" href="dbqite_at_scale.html"><span class="doc">DB-QITE at scale</span></a> emulates the algorithm itself, without its circuit, on 50 qubits and more.</p>
 <section id="Setup">
 <h2>Setup<a class="headerlink" href="#Setup" title="Link to this heading">¶</a></h2>
 <div class="nbinput nblast docutils container">
@@ -407,7 +408,7 @@ step 4:  2404 CZ, energy -4.0025
 </section>
 <section id="2.-Cutting-the-circuit">
 <h2>2. Cutting the circuit<a class="headerlink" href="#2.-Cutting-the-circuit" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code> writes the circuit as a Clifford frame and a sequence of dressed Pauli rotations, one per non-Clifford gate. A cut is a position in that sequence. With <code class="docutils literal notranslate"><span class="pre">head=&quot;original&quot;</span></code> the head is the original circuit up to the gate of the cut rotation, so the device runs exactly Qrisp’s first gates, with no resynthesis: what changes with the cut is only where the circuit stops.</p>
+<p><code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code> writes the circuit as a Clifford frame and a sequence of <a class="reference internal" href="../methods/hqsmpo/index.html#the-head-tail-split"><span class="std std-ref">dressed Pauli rotations</span></a>, one per non-Clifford gate. A cut is a position in that sequence. With <code class="docutils literal notranslate"><span class="pre">head=&quot;original&quot;</span></code> the head is the <a class="reference internal" href="../methods/hqsmpo/original_head.html"><span class="doc">original circuit</span></a> up to the gate of the cut rotation, so the device runs exactly Qrisp’s first gates, with no resynthesis: what changes with the cut is only where the circuit stops.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[3]:
 </pre></div>
@@ -446,8 +447,8 @@ step 4:  2404 CZ, energy -4.0025
 </div>
 </div>
 <p>The head shrinks linearly with the cut. The tail does not disappear, though: folded into <span class="math">\(H\)</span> it becomes a sum of many Pauli strings, grouped into qubit-wise commuting <strong>settings</strong>, one measurement basis each, that share the shot budget.</p>
-<p>On 8 qubits the folded observable can be expanded into all its Pauli strings, exactly: <code class="docutils literal notranslate"><span class="pre">PauliSampling(n_string_samples=None)</span></code> does so, and the estimate then carries no truncation bias. On larger registers the strings are sampled instead.</p>
-<p><code class="docutils literal notranslate"><span class="pre">HQSMPO.plan</span></code> builds the circuits and the shot allocation. We build one plan per cut, reused at every noise level below; a cut at 100% is Qrisp’s circuit as it is, with <span class="math">\(H\)</span> measured directly.</p>
+<p>On 8 qubits the folded observable can be expanded into all its Pauli strings, exactly: <code class="docutils literal notranslate"><span class="pre">`PauliSampling(n_string_samples=None)</span></code> &lt;../api/qpu.rst&gt;`__ does so, and the estimate then carries no truncation bias. On larger registers the strings are sampled instead.</p>
+<p><code class="docutils literal notranslate"><span class="pre">HQSMPO.plan</span></code> builds the circuits and the shot allocation, the first of the <a class="reference internal" href="../methods/hqsmpo/index.html#three-stages"><span class="std std-ref">three stages</span></a> of a hardware run. We build one plan per cut, reused at every noise level below; a cut at 100% is Qrisp’s circuit as it is, with <span class="math">\(H\)</span> measured directly.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[4]:
 </pre></div>
@@ -479,7 +480,7 @@ HQSMPO, cut at 50%  : 119 CZ, 6561 settings (19.4 s)
 </section>
 <section id="3.-On-a-noisy-device">
 <h2>3. On a noisy device<a class="headerlink" href="#3.-On-a-noisy-device" title="Link to this heading">¶</a></h2>
-<p>The device is a <code class="docutils literal notranslate"><span class="pre">DensityMatrixNoiseSimulator</span></code>: it samples shots from the exact density matrix of each circuit under a <code class="docutils literal notranslate"><span class="pre">NoiseModel</span></code>. Ours adds depolarizing noise of strength <span class="math">\(p\)</span> after every CZ, a simple model of today’s two-qubit gate errors (<span class="math">\(p \sim 10^{-3}\)</span>). Every plan runs with the same 100 000 shots.</p>
+<p>The device is a <code class="docutils literal notranslate"><span class="pre">`DensityMatrixNoiseSimulator</span></code> &lt;../api/qibo_tools.rst&gt;`__: it samples shots from the exact density matrix of each circuit under a <code class="docutils literal notranslate"><span class="pre">`NoiseModel</span></code> &lt;../api/noise.rst&gt;`__ (see the <a class="reference internal" href="noise.html"><span class="doc">noise tutorial</span></a>). Ours adds depolarizing noise of strength <span class="math">\(p\)</span> after every CZ, a simple model of today’s two-qubit gate errors (<span class="math">\(p \sim 10^{-3}\)</span>). Every plan runs with the same 100 000 shots.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[5]:
 </pre></div>
@@ -570,7 +571,7 @@ HQSMPO, cut at 50%  : 0.006±0.114  0.138±0.115  0.192±0.115  0.423±0.115  1.
 <li><p><strong>More shot noise.</strong> The folded observable spreads the shots over thousands of settings instead of two, so the statistical error of the cut estimate is about eight times larger (0.11 against 0.014 here). Without noise both estimates are unbiased, and Qrisp’s is the more precise one; the cut pays off once the device noise dominates.</p></li>
 <li><p><strong>Small registers.</strong> Expanding the tail exactly takes <span class="math">\(4^n\)</span> coefficients; on larger registers the Pauli strings are sampled, which adds a truncation bias that has to stay below the noise the cut removes.</p></li>
 </ul>
-<p>The head is a short circuit with few non-Clifford gates, which mpstab simulates cheaply near the Clifford limit: a natural target for data-driven error mitigation on top of the cut (<code class="docutils literal notranslate"><span class="pre">VnCDRMitigation</span></code>, see the error mitigation tutorial).</p>
+<p>The head is a short circuit with few non-Clifford gates, which mpstab simulates cheaply near the Clifford limit: a natural target for data-driven error mitigation on top of the cut (<code class="docutils literal notranslate"><span class="pre">VnCDRMitigation</span></code>, see the <a class="reference internal" href="error_mitigation.html"><span class="doc">error mitigation tutorial</span></a>).</p>
 </section>
 </section>
 
