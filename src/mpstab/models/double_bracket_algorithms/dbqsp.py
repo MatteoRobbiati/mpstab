@@ -65,20 +65,23 @@ class DBQSP(DoubleBracketEmulator):
 
     def parameters(self, root: complex) -> tuple:
         """``(s, theta, log ||(H - root)|psi>||)`` of a step on the current state."""
-        energy, variance = self.energy_variance()
+        return self._parameters(root)[:3]
+
+    def _parameters(self, root: complex) -> tuple:
+        energy, variance, h_state = self._moments(self.state)
         distance = abs(energy - root)
         norm = np.sqrt(variance + distance**2)
+        theta = float(np.angle(energy - root))
         if variance <= 0.0:  # an eigenstate: the factor is a phase
-            return 0.0, float(np.angle(energy - root)), float(np.log(norm))
+            return 0.0, theta, float(np.log(norm)), h_state
         s = -float(np.arccos(distance / norm)) / np.sqrt(variance)
-        return s, float(np.angle(energy - root)), float(np.log(norm))
+        return s, theta, float(np.log(norm)), h_state
 
     def step(self, root: complex) -> dict:
         """Multiply the state by ``H - root``; returns the step's history record."""
         start = time.perf_counter()
-        s, theta, log_norm = self.parameters(root)
+        s, theta, log_norm, h_state = self._parameters(root)
         if self.repetitions is None:
-            h_state = self.hamiltonian_mpo.apply(self.state)
             self.state = self.combine(h_state, self.state, self.constant - root)
         else:
             self.state = self._circuit_step(s, theta)

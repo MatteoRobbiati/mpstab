@@ -78,6 +78,12 @@ def imaginary_time_roots(
     a small one are not. The overall factor is irrelevant for the normalized
     state, and ``shift``, best near the middle of the spectrum the state
     covers, keeps the polynomial accurate where it matters.
+
+    The bound must hold over the whole spectrum, not only where the state
+    starts: a truncated Taylor polynomial grows with ``|x - shift|`` where
+    ``e^{-tau (x - shift)}`` decays, so with ``tau |x - shift| / slices``
+    beyond about 2 it amplifies the highest energies instead of damping them.
+    Take ``slices`` of at least ``tau`` times the spectral range over 2.
     """
     step = tau / slices
     coefficients = [(-step) ** i / factorial(i) for i in range(degree + 1)]

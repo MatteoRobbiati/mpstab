@@ -69,9 +69,8 @@ class DoubleBracketEmulator:
         self.constant, self.terms = pauli_terms(hamiltonian, nqubits)
         self.chi, self.dt, self.cutoff = max_bond_dimension, dt, cutoff
         self.engine = QuimbEngine(svd_cutoff=cutoff)
-        self.evolution = BlockTEBD(
-            self.terms, nqubits, order=order, reverse_layers=reverse_layers
-        )
+        self._evolution_options = dict(order=order, reverse_layers=reverse_layers)
+        self._evolution = None
         if isinstance(initial_state, qtn.MatrixProductState):
             self.state = initial_state.copy()
             self.state.normalize()
@@ -92,11 +91,23 @@ class DoubleBracketEmulator:
 
     def energy_variance(self, state: qtn.MatrixProductState | None = None):
         """``(<H>, <H^2> - <H>^2)`` on ``state`` (the current state by default)."""
-        state = self.state if state is None else state
-        h_state = self.hamiltonian_mpo.apply(state)
+        energy, variance, _ = self._moments(self.state if state is None else state)
+        return energy, variance
+
+    def _moments(self, state: qtn.MatrixProductState):
+        """``(<H>, variance, H'|state>)``, with ``H'`` the Hamiltonian without its constant."""
+        h_state = self.apply_hamiltonian(state)
         mean = float(np.real(state.H @ h_state))
         square = float(np.real(h_state.H @ h_state))
-        return self.constant + mean, max(square - mean**2, 0.0)
+        return self.constant + mean, max(square - mean**2, 0.0), h_state
+
+    def apply_hamiltonian(
+        self, state: qtn.MatrixProductState
+    ) -> qtn.MatrixProductState:
+        """``H|state>`` without the constant, compressed to the bond cap."""
+        return self.hamiltonian_mpo.apply(
+            state, compress=True, max_bond=self.chi, cutoff=self.cutoff
+        )
 
     @property
     def hamiltonian_mpo(self):
@@ -106,6 +117,18 @@ class DoubleBracketEmulator:
             mpo.compress(cutoff=1e-14)
             self._hamiltonian_mpo = mpo
         return self._hamiltonian_mpo
+
+    @property
+    def evolution(self) -> BlockTEBD:
+        """
+        The block TEBD of ``e^{i t H}``, built on first use: algorithms that
+        never evolve, such as exact DB-QSP steps, accept terms of any width.
+        """
+        if self._evolution is None:
+            self._evolution = BlockTEBD(
+                self.terms, self.nqubits, **self._evolution_options
+            )
+        return self._evolution
 
     # -- operations ----------------------------------------------------------
 
