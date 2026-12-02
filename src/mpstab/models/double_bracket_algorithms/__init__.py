@@ -7,6 +7,8 @@ the steps. The emulators apply each phase as a rank-one update instead, at a
 cost linear in the number of steps:
 
 - :class:`DBQITE`: double-bracket imaginary-time evolution;
+- :class:`DBMEX`: several low-lying eigenstates at once, the rank-one phase
+  replaced by a rank-``r`` one;
 - :class:`DBQSP`: double-bracket quantum signal processing, a polynomial of
   ``H`` given by its roots;
 - :func:`thermofield_double` and :func:`imaginary_time_roots`: thermal states
@@ -17,6 +19,7 @@ true-SVD truncation on :class:`ArrayMPS`.
 """
 
 from mpstab.models.double_bracket_algorithms.base import DoubleBracketEmulator
+from mpstab.models.double_bracket_algorithms.dbmex import DBMEX
 from mpstab.models.double_bracket_algorithms.dbqite import DBQITE
 from mpstab.models.double_bracket_algorithms.dbqsp import DBQSP
 from mpstab.models.double_bracket_algorithms.evolution import BlockTEBD
@@ -27,6 +30,7 @@ from mpstab.models.double_bracket_algorithms.thermal import (
 )
 
 __all__ = [
+    "DBMEX",
     "DBQITE",
     "DBQSP",
     "DoubleBracketEmulator",

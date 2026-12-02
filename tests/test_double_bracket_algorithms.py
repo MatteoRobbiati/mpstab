@@ -8,6 +8,7 @@ import pytest
 from scipy.linalg import expm
 
 from mpstab.models.double_bracket_algorithms import (
+    DBMEX,
     DBQITE,
     DBQSP,
     ArrayMPS,
@@ -306,3 +307,61 @@ def test_sliced_imaginary_time_roots_are_the_power_of_one_slice():
     product = np.prod([x - z for z in roots], axis=0) * ((-0.3) ** 3 / 6) ** 4
     taylor = sum((-0.3 * x) ** i / factorial(i) for i in range(4))
     assert np.allclose(product, taylor**4)
+
+
+# -- DB-MEX ---------------------------------------------------------------------
+
+
+MEX_BITS = [[0, 0, 0, 0, 0], [1, 0, 0, 0, 0], [0, 1, 0, 0, 0]]
+
+
+@pytest.mark.parametrize("weights", [None, [1.0, 0.6, 0.3]])
+def test_dbmex_matches_the_dense_recursion(weights):
+    n, s = 5, 0.04
+    terms = tfim(n, h=0.8, hz=0.1)
+    h = dense(terms)
+    sim = DBMEX(terms, n, MEX_BITS, weights=weights, dt=0.02)
+    w = np.ones(3) if weights is None else np.array(weights)
+    phis = [basis(b) for b in MEX_BITS]
+    evolution = expm(1j * np.sqrt(s) * h)
+    for _ in range(6):
+        omega = sum(wq * np.outer(p, p.conj()) for wq, p in zip(w, phis))
+        phase = expm(1j * np.sqrt(s) * omega)
+        phis = [evolution @ phase @ evolution.conj().T @ p for p in phis]
+        sim.step(s)
+    for state, phi in zip(sim.states, phis):
+        assert abs(np.vdot(phi, statevector(state))) == pytest.approx(1.0, abs=1e-8)
+    expected = [np.real(np.vdot(p, h @ p)) for p in phis]
+    np.testing.assert_allclose(sim.energies(), expected, atol=1e-8)
+    assert sim.history[-1]["orthogonality"] < 1e-8
+    assert sim.history[-1]["weighted_energy"] < sim.history[0]["weighted_energy"]
+
+
+def test_dbmex_subspace_energies_and_grid_step():
+    n = 5
+    terms = tfim(n, h=0.8, hz=0.1)
+    sim = DBMEX(terms, n, MEX_BITS[:2], dt=0.05)
+    for _ in range(4):
+        record = sim.grid_step([0.01, 0.05, 0.1])
+    assert record["s"] in (0.01, 0.05, 0.1)
+    assert len(sim.history) == 5
+    values = sim.subspace_energies()
+    lowest = np.linalg.eigvalsh(dense(terms))[:2]
+    assert values[0] >= lowest[0] - 1e-9 and values[1] >= lowest[1] - 1e-9
+    assert values.sum() == pytest.approx(sum(sim.energies()), abs=1e-8)
+
+
+def test_dbmex_run_with_a_schedule_and_quimb_states():
+    n = 4
+    terms = tfim(n)
+    states = [ArrayMPS.product(b).to_quimb() for b in ([0] * n, [1] + [0] * (n - 1))]
+    sim = DBMEX(terms, n, states, weights=[1.0, 0.5])
+    sim.run(steps=2, s=[0.02, 0.03])
+    assert [r["s"] for r in sim.history[1:]] == [0.02, 0.03]
+    assert sim.weighted_energy() == pytest.approx(sim.history[-1]["weighted_energy"])
+
+
+@pytest.mark.parametrize("weights", [[1.0], [0.5, 1.0], [1.0, -1.0]])
+def test_dbmex_rejects_bad_weights(weights):
+    with pytest.raises(ValueError):
+        DBMEX(tfim(3), 3, [[0, 0, 0], [1, 0, 0]], weights=weights)

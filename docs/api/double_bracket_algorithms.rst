@@ -68,6 +68,31 @@ keeps ``log ||p(H)|psi_0>||``.
     print(sim.energy() < sim.history[0]["energy"])
     # True
 
+Excited states
+--------------
+
+:class:`~mpstab.models.double_bracket_algorithms.DBMEX` runs the
+double-bracket algorithm for multiple excited states (DB-MEX, `arXiv:2611.22774
+<https://arxiv.org/abs/2611.22774>`_). It evolves ``r`` orthonormal states,
+with weights, along the flow of their weighted ensemble ``Omega = sum_q w_q
+|phi_q><phi_q|``, all with the same unitary, so they stay orthonormal. The
+phase about the ensemble is a rank-``r`` update,
+:meth:`~mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.phases`,
+so a step costs ``2 r`` evolutions whatever the step number. With distinct
+weights each state flows to its own eigenstate; with equal weights the states
+flow to the span of the ``r`` lowest eigenstates, and
+:meth:`~mpstab.models.double_bracket_algorithms.DBMEX.subspace_energies`
+diagonalizes ``H`` in it.
+
+.. code-block:: python
+
+    from mpstab.models.double_bracket_algorithms import DBMEX
+
+    states = [[0] * n, [1] + [0] * (n - 1)]
+    sim = DBMEX(H, n, states, weights=[1.0, 0.5], max_bond_dimension=32)
+    sim.run(steps=10, s=0.02)
+    print(sim.energies())  # one energy per state, lowest first
+
 Thermal states
 --------------
 
@@ -119,6 +144,9 @@ API reference
    :members:
 
 .. automodule:: mpstab.models.double_bracket_algorithms.dbqite
+   :members:
+
+.. automodule:: mpstab.models.double_bracket_algorithms.dbmex
    :members:
 
 .. automodule:: mpstab.models.double_bracket_algorithms.dbqsp

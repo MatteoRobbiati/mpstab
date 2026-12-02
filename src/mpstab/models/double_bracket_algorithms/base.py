@@ -167,6 +167,29 @@ class DoubleBracketEmulator:
         coefficient = (np.exp(1j * angle) - 1.0) * complex(reference.H @ vector)
         return self.combine(vector, reference, coefficient)
 
+    def phases(
+        self,
+        vector: qtn.MatrixProductState,
+        references: Sequence[qtn.MatrixProductState],
+        angles: Sequence[float],
+    ) -> qtn.MatrixProductState:
+        """
+        ``e^{i sum_q angle_q |ref_q><ref_q|} |vector>`` for orthonormal
+        references, ``|vector> + sum_q (e^{i angle_q} - 1) <ref_q|vector>
+        |ref_q>``: one compression for the whole sum, normalized.
+        """
+        total = vector
+        for reference, angle in zip(references, angles):
+            term = reference.copy()
+            coefficient = (np.exp(1j * angle) - 1.0) * complex(reference.H @ vector)
+            term.multiply_(coefficient, spread_over=1)
+            total = total.add_MPS(term)
+        before = float(np.real(total.H @ total))
+        total.compress(max_bond=self.chi, cutoff=self.cutoff)
+        self.lost += 1.0 - float(np.real(total.H @ total)) / before
+        total.normalize()
+        return total
+
     def _record(self, **fields) -> dict:
         record = dict(
             step=len(getattr(self, "history", [])),
