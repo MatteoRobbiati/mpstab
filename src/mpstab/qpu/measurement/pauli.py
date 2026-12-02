@@ -360,9 +360,9 @@ def _real_coefficients(pooled: dict, check: bool = True, tolerance: float = 1e-8
     tableau folding, or a non-Hermitian input observable) that silently dropping
     it would hide.
 
-    A truncated tail (bond cap or SVD cutoff) is not Hermitian (the
-    intermediate ``R^dag O`` is not, and Pauli-structured operators have
-    degenerate singular values, so a compression picks an arbitrary subspace).
+    A truncated tail (bond cap or SVD cutoff) need not be Hermitian:
+    Pauli-structured operators have degenerate singular values, so a
+    compression can pick an arbitrary subspace of them.
     There, pass ``check=False``: the real part is exactly the projection
     ``(O + O^dag) / 2``, the closest Hermitian operator, and the size of what is
     dropped is :func:`_antihermitian_norm`.
