@@ -63,16 +63,23 @@ def thermofield_double(hamiltonian: Observable, nqubits: int) -> tuple:
     return doubled, qtn.MatrixProductState(arrays, shape="lrp")
 
 
-def imaginary_time_roots(tau: float, degree: int, shift: float = 0.0) -> np.ndarray:
+def imaginary_time_roots(
+    tau: float, degree: int, shift: float = 0.0, slices: int = 1
+) -> np.ndarray:
     """
-    Roots of the degree-``degree`` Taylor polynomial of ``e^{-tau (x - shift)}``,
-    ``sum_i (-tau (x - shift))^i / i!``, for
-    :meth:`~mpstab.models.double_bracket_algorithms.DBQSP.run`.
+    Roots of a polynomial of ``e^{-tau (x - shift)}`` of degree ``degree *
+    slices``, for :meth:`~mpstab.models.double_bracket_algorithms.DBQSP.run`:
+    the Taylor polynomial ``T(y) = sum_{i <= degree} (-tau y / slices)^i / i!``
+    of one slice ``tau / slices``, raised to the power ``slices``.
 
-    The overall factor is irrelevant for the normalized state, and ``shift``,
-    best near the middle of the spectrum the state covers, keeps the
-    polynomial accurate where it matters: the error of the truncation grows as
-    ``(tau |x - shift|)^(degree + 1) / (degree + 1)!``.
+    Its error is about ``slices (tau |x - shift| / slices)^(degree + 1) /
+    (degree + 1)!``. Slicing keeps the degree of each factor small: the roots
+    of a single Taylor polynomial of high degree are ill-conditioned, those of
+    a small one are not. The overall factor is irrelevant for the normalized
+    state, and ``shift``, best near the middle of the spectrum the state
+    covers, keeps the polynomial accurate where it matters.
     """
-    coefficients = [(-tau) ** i / factorial(i) for i in range(degree + 1)]
-    return np.polynomial.polynomial.polyroots(coefficients) + shift
+    step = tau / slices
+    coefficients = [(-step) ** i / factorial(i) for i in range(degree + 1)]
+    roots = np.polynomial.polynomial.polyroots(coefficients) + shift
+    return np.tile(roots, slices)

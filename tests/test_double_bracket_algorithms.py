@@ -297,3 +297,12 @@ def test_imaginary_time_roots_rebuild_the_taylor_polynomial():
     product = np.prod([x - z for z in roots], axis=0)
     taylor = sum((-0.7 * (x - 1.5)) ** i / factorial(i) for i in range(7))
     assert np.allclose(product * (-0.7) ** 6 / factorial(6), taylor)
+
+
+def test_sliced_imaginary_time_roots_are_the_power_of_one_slice():
+    roots = imaginary_time_roots(1.2, 3, slices=4)
+    assert len(roots) == 12
+    x = np.linspace(-2, 2, 5)
+    product = np.prod([x - z for z in roots], axis=0) * ((-0.3) ** 3 / 6) ** 4
+    taylor = sum((-0.3 * x) ** i / factorial(i) for i in range(4))
+    assert np.allclose(product, taylor**4)
