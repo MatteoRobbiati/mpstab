@@ -368,7 +368,9 @@ statevector can hold.</p>
 <p>The Meyer-Wallach entanglement is the average single-qubit linear entropy,</p>
 <div class="math-wrapper docutils container">
 <div class="math">
-\[Q(\psi) = 2 \left(1 - \frac{1}{n} \sum_{k=0}^{n-1} \mathrm{Tr}\,\rho_k^2\right),\]</div>
+\[Q(\psi) = 2 \left(1 - \frac{1}{n} \sum_{k=0}^{n-1} \mathrm{Tr}\,\rho_k^2\right),
+
+\]</div>
 </div>
 <p>with <span class="math">\(\rho_k\)</span> the reduced state of qubit <span class="math">\(k\)</span>. It is 0 for product states and 1 when every qubit is maximally entangled with the rest. <code class="docutils literal notranslate"><span class="pre">meyer_wallach_mps</span></code> rebuilds each <span class="math">\(\rho_k\)</span> from the expectation values <span class="math">\(\langle X_k\rangle, \langle Y_k\rangle, \langle Z_k\rangle\)</span>, so it costs <span class="math">\(3n\)</span> contractions on the MPS.</p>
 <div class="nbinput docutils container">
@@ -479,7 +481,9 @@ qibo   : Q = 0.71045058
 <p>The stabilizer Rényi entropy of order <span class="math">\(\alpha\)</span> measures how far a state is from the stabilizer states,</p>
 <div class="math-wrapper docutils container">
 <div class="math">
-\[M_\alpha(\psi) = \frac{1}{1 - \alpha} \log_2 \sum_{P} \frac{\langle\psi|P|\psi\rangle^{2\alpha}}{2^n},\]</div>
+\[M_\alpha(\psi) = \frac{1}{1 - \alpha} \log_2 \sum_{P} \frac{\langle\psi|P|\psi\rangle^{2\alpha}}{2^n},
+
+\]</div>
 </div>
 <p>with the sum over all <span class="math">\(4^n\)</span> Pauli strings. It is zero exactly for stabilizer states. <code class="docutils literal notranslate"><span class="pre">stabilizer_renyi_entropy_mps</span></code> estimates the sum by sampling <code class="docutils literal notranslate"><span class="pre">n_samples</span></code> Pauli strings uniformly at random; pass a <code class="docutils literal notranslate"><span class="pre">seed</span></code> for reproducible results. Both functions return the total <span class="math">\(M_\alpha\)</span> in bits.</p>
 <div class="nbinput docutils container">
