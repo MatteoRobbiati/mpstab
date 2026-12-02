@@ -278,60 +278,55 @@ details.nav-section > ul > li {
   margin: 0.35rem 0;
 }
 
-/* A group of entries inside a section, collapsible on its own. */
-details.nav-subsection {
-  margin: -0.4rem 1rem 0.8rem 3.9rem;
-  padding-left: 0.7rem;
-  border-left: 2px solid color-mix(in srgb, var(--color-brand-primary) 35%, transparent);
+/* A list entry that opens onto a sublist, styled as the entries around it. */
+details.nav-section li > p {
+  margin: 0;
 }
 
-details.nav-subsection > summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.1rem 0.6rem;
-  padding: 0.3rem 0 0.3rem 1.1rem;
-  position: relative;
+details.nav-item > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--color-link);
+  text-decoration: underline;
+  text-decoration-color: var(--color-link-underline);
   cursor: pointer;
   list-style: none;
 }
 
-details.nav-subsection > summary::-webkit-details-marker {
+details.nav-item > summary::-webkit-details-marker {
   display: none;
 }
 
-details.nav-subsection > summary::before {
+details.nav-item > summary:hover {
+  color: var(--color-link--hover);
+  text-decoration-color: var(--color-link-underline--hover);
+}
+
+/* A chevron after the text: right when closed, down when open. */
+details.nav-item > summary::after {
   content: "";
-  position: absolute;
-  left: 0.1rem;
-  top: 0.78rem;
   width: 0.36rem;
   height: 0.36rem;
-  border-right: 2px solid var(--color-foreground-secondary);
-  border-bottom: 2px solid var(--color-foreground-secondary);
+  margin-top: -0.1rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
   transform: rotate(-45deg);
   transition: transform 0.2s;
 }
 
-details.nav-subsection[open] > summary::before {
+details.nav-item[open] > summary::after {
+  margin-top: -0.3rem;
   transform: rotate(45deg);
 }
 
-details.nav-subsection > summary .nav-title {
-  font-size: 1em;
+details.nav-item > ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.4rem;
 }
 
-details.nav-subsection > summary:hover .nav-title {
-  color: var(--color-brand-primary);
-}
-
-details.nav-subsection > ul {
-  margin: 0;
-  padding: 0 0 0.3rem 2.2rem;
-}
-
-details.nav-subsection > ul > li {
-  margin: 0.3rem 0;
+details.nav-item > ul > li {
+  margin: 0.35rem 0;
 }
 
 /* -- Motion off for readers who ask for it ------------------------------------ */
@@ -343,7 +338,7 @@ details.nav-subsection > ul > li {
   .feature-icon,
   .nav-icon,
   details.nav-section > summary::before,
-  details.nav-subsection > summary::before {
+  details.nav-item > summary::after {
     transition: none;
   }
 }
