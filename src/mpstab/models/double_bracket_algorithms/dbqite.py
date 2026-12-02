@@ -19,12 +19,16 @@ class DBQITE:
 
     One DB-QITE step with the first-order group commutator maps
 
+    .. code-block:: text
+
         |psi'> = e^{i t H} e^{i t psi} e^{-i t H} |psi>,   t = sqrt(s),
 
     with ``psi = |psi><psi|`` the state itself. On a quantum computer the
     reflection ``e^{i t psi}`` is compiled from the circuit that prepared
     ``|psi>``, so the depth grows as ``3^k`` with the step number ``k``. Since
     ``e^{i t psi} = 1 + (e^{i t} - 1) |psi><psi|`` the same map is exactly
+
+    .. code-block:: text
 
         |psi'> = |psi> + (e^{i t} - 1) <psi|e^{-i t H}|psi> e^{i t H} |psi>,
 

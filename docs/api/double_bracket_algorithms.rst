@@ -22,7 +22,8 @@ so a Trotter circuit, as run on a device, is emulated exactly too.
   order;
 - :class:`~mpstab.models.double_bracket_algorithms.ArrayMPS` holds the state,
   with factorizations on a pluggable
-  :class:`~mpstab.engines.tensor_networks._core.linalg.Linalg` backend.
+  :class:`~mpstab.engines.tensor_networks._core.linalg.Linalg` backend, on a
+  GPU too (:doc:`../user_guide/running_on_gpu`).
 
 Example
 -------
@@ -39,8 +40,15 @@ Example
     print(sim.energy() < sim.history[0]["energy"])
     # True
 
-See the :doc:`../tutorials/dbqite_at_scale` tutorial for runs on 50 qubits and
-a comparison with statevector simulation and Qrisp.
+Tutorials
+---------
+
+- :doc:`../tutorials/dbqite_at_scale`: runs on 50 qubits, and a comparison
+  with statevector simulation and Qrisp.
+- :doc:`../tutorials/dbqite_on_hardware`: the DB-QITE circuits themselves on a
+  noisy device. :class:`~mpstab.evolutors.hqsmpo.HQSMPO` cuts them, runs the
+  head on the device and folds the tail into the observable; see
+  :doc:`../methods/hqsmpo/index` and :doc:`../methods/hqsmpo/original_head`.
 
 API reference
 -------------
