@@ -886,7 +886,7 @@ def test_split_profile_window():
     assert profile.classical_bits == 4
     assert profile.best_classical.cut_index == 2
     assert not profile.classically_exact
-    assert profile.hqsmpo_window == (2, 3)
+    assert tuple(point.cut_index for point in profile.hqsmpo_window) == (2, 3)
 
 
 def test_split_profile_no_window_when_classically_exact():
@@ -1156,3 +1156,120 @@ def test_split_scan_other_frame_follows_new_parameters_and_settings():
     )
     for key, result in got.items():
         assert result.value == pytest.approx(expected[key].value, abs=1e-10)
+
+
+def _hardware_efficient_pair(bond=4):
+    np.random.seed(19)
+    ansatz = HardwareEfficient(nqubits=6, nlayers=3)
+    return (
+        HQSMPO(ansatz, max_bond_dimension=bond),
+        HQSMPO(ansatz, max_bond_dimension=bond, clifford_frame="local"),
+    )
+
+
+def test_cut_methods_in_the_other_frame_match_an_instance_in_it():
+    full, local = _hardware_efficient_pair()
+    observable = "ZZIIXI"
+    for frame, mine, other in (("local", full, local), ("full", local, full)):
+        cut = len(other._dressed_rotations()) // 2
+        assert mine.relevant_rotations(observable, frame=frame) == (
+            other.relevant_rotations(observable)
+        )
+        got = mine.expectation_at_cut(observable, cut, method="simulation", frame=frame)
+        expected = other.expectation_at_cut(observable, cut, method="simulation")
+        assert got.value == pytest.approx(expected.value, abs=1e-10)
+        assert got.state_fidelity == pytest.approx(expected.state_fidelity, abs=1e-10)
+
+        truncation = mine.tail_truncation(observable, cut, frame=frame)
+        expected_truncation = other.tail_truncation(observable, cut)
+        assert truncation.fidelity_estimate == pytest.approx(
+            expected_truncation.fidelity_estimate, abs=1e-10
+        )
+        assert truncation.relative_frobenius_error == pytest.approx(
+            expected_truncation.relative_frobenius_error, abs=1e-10
+        )
+
+        head = mine.resynthesize_head(cut, synthesis="cnot_ladder", frame=frame)
+        expected_head = other.resynthesize_head(cut, synthesis="cnot_ladder")
+        assert head.frame == expected_head.frame == frame
+        assert head.n_two_qubit_gates == expected_head.n_two_qubit_gates
+        assert head.residual_gates == expected_head.residual_gates
+
+        # The default simulator's shots are not seeded: compare the plans.
+        plan = mine.plan(
+            observable, cut, n_shots=2000, seed=5, out_folder=False, frame=frame
+        )
+        expected_plan = other.plan(
+            observable, cut, n_shots=2000, seed=5, out_folder=False
+        )
+        assert len(plan.circuits) == len(expected_plan.circuits)
+        for circuit, expected_circuit in zip(plan.circuits, expected_plan.circuits):
+            assert np.allclose(circuit.unitary(), expected_circuit.unitary())
+        assert plan.shots == expected_plan.shots
+        assert plan.truncation_l2 == pytest.approx(expected_plan.truncation_l2)
+
+
+def test_a_best_split_runs_in_its_own_frame():
+    ansatz = CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit())
+    hs = HQSMPO(ansatz, clifford_frame="auto")
+    reference = expectation_with_qibo(mpstab_ansatz=ansatz, observable_str="ZXYZ")
+    for point in hs.split_scan("ZXYZ"):
+        result = hs.expectation_at_cut(
+            "ZXYZ",
+            point.cut_index,
+            method="pauli",
+            n_shots=20000,
+            seed=3,
+            frame=point.frame,
+        )
+        assert result.value == pytest.approx(reference, abs=5 * result.stderr + 1e-9)
+
+
+def test_cut_methods_reject_auto_frame():
+    hs = HQSMPO(CircuitAnsatz(qibo_circuit=_mixed_clifford_circuit()))
+    with pytest.raises(ValueError, match="for one cut"):
+        hs.expectation_at_cut("ZIIZ", 1, method="simulation", frame="auto")
+    with pytest.raises(ValueError, match="for one cut"):
+        hs.resynthesize_head(1, frame="auto")
+
+
+def test_split_profile_auto_profiles_each_frame_on_its_own():
+    full, local = _hardware_efficient_pair(bond=2)
+    observable = "ZZIIXI"
+    profile = full.split_profile(observable, frame="auto")
+    per_frame = {
+        "full": full.split_profile(observable),
+        "local": local.split_profile(observable),
+    }
+    assert profile.cuts == per_frame["full"].cuts + per_frame["local"].cuts
+    assert {point.frame for point in per_frame["local"].cuts} == {"local"}
+    assert profile.classical_bits == min(p.classical_bits for p in per_frame.values())
+    assert profile.cap_bits == 1.0
+    if not profile.classically_exact:
+        assert profile.hqsmpo_window == tuple(
+            point for point in profile.cuts if point.tail_bits <= 1.0
+        )
+    assert local.split_profile(observable, frame="full").cuts == (
+        per_frame["full"].cuts
+    )
+    subset = full.split_profile(observable, cuts={"local": [0, 3]}, frame="auto")
+    assert [(p.frame, p.cut_index) for p in subset.cuts] == [
+        ("local", 0),
+        ("local", 3),
+    ]
+
+
+def test_split_profile_best_classical_compares_frames():
+    points = (
+        CutProfile(0, 0, 6, 1.0, 2, frame="full"),
+        CutProfile(1, 4, 4, 1.0, 2, frame="full"),
+        CutProfile(0, 0, 6, 1.0, 2, frame="local"),
+        CutProfile(2, 3, 2, 1.0, 2, frame="local"),
+    )
+    profile = SplitProfile(cuts=points, cap_bits=2.0)
+    assert (profile.best_classical.frame, profile.best_classical.cut_index) == (
+        "local",
+        2,
+    )
+    assert profile.classical_bits == 3
+    assert profile.hqsmpo_window == (points[3],)

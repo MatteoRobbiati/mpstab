@@ -118,6 +118,10 @@ class ResynthesizedHead:
         method: the name of the synthesis that produced it, e.g.
             ``"extraction"``; ``"cnot_ladder"`` when rustiq was asked for but
             is not installed.
+        frame: the Clifford frame of the rotations resynthesised, ``"full"``
+            or ``"local"``. It sets the head's gates: the full frame's dressed
+            rotations act on many qubits, the local frame's only where the
+            circuit's own gates do.
     """
 
     circuit: object
@@ -127,6 +131,7 @@ class ResynthesizedHead:
     n_two_qubit_gates: int
     cut_index: int
     method: str
+    frame: str = "full"
 
 
 @dataclass(frozen=True)
@@ -241,6 +246,8 @@ class CutProfile:
         tail_weight: bound on the weight of the folded Pauli strings, the
             largest over the terms. The classical-shadow variance grows like
             ``3**weight``.
+        frame: the Clifford frame of the cut, ``"full"`` or ``"local"``; head
+            and tail are both in it, and ``cut_index`` counts its rotations.
     """
 
     cut_index: int
@@ -248,6 +255,7 @@ class CutProfile:
     tail_bits: int
     tail_l1: float
     tail_weight: int
+    frame: str = "full"
 
     @property
     def classical_bits(self) -> int:
@@ -266,8 +274,12 @@ class SplitProfile:
     classical split is cheapest near where the two cross. A device run pays no
     classical cost for the head: it only needs a cut whose tail fits the cap.
 
+    A profile of both Clifford frames compares a device run against the best
+    classical split in either frame, each split in one frame only.
+
     Attributes:
-        cuts: one :class:`CutProfile` per cut, sorted by ``cut_index``.
+        cuts: one :class:`CutProfile` per cut and frame, sorted by frame
+            (``"full"`` first), then ``cut_index``.
         cap_bits: ``log2`` of the bond cap the bounds are compared against, or
             ``None`` when uncapped.
     """
@@ -277,9 +289,16 @@ class SplitProfile:
 
     @property
     def best_classical(self) -> CutProfile:
-        """The cut with the lowest :attr:`CutProfile.classical_bits`; ties go to
-        the shorter head."""
-        return min(self.cuts, key=lambda point: (point.classical_bits, point.cut_index))
+        """The cut with the lowest :attr:`CutProfile.classical_bits`, over every
+        frame profiled; ties go to the shorter head, then to the full frame."""
+        return min(
+            self.cuts,
+            key=lambda point: (
+                point.classical_bits,
+                point.cut_index,
+                _FRAMES.index(point.frame),
+            ),
+        )
 
     @property
     def classical_bits(self) -> int:
@@ -296,20 +315,19 @@ class SplitProfile:
         return self.cap_bits is None or self.classical_bits <= self.cap_bits
 
     @property
-    def hqsmpo_window(self) -> Tuple[int, ...]:
+    def hqsmpo_window(self) -> Tuple[CutProfile, ...]:
         """
         The cuts where a device run keeps the classical side within the cap
-        although no classical split does: ``tail_bits <= cap_bits`` while
-        :attr:`classical_bits` ``> cap_bits``. Empty when the circuit is
-        :attr:`classically_exact`. A cut in the window still has to be weighed
-        against its head's two-qubit gates on the device and its
+        although no classical split does, in any frame profiled:
+        ``tail_bits <= cap_bits`` while :attr:`classical_bits` ``> cap_bits``.
+        Empty when the circuit is :attr:`classically_exact`. A cut in the
+        window still has to be weighed against its head's two-qubit gates on
+        the device (:meth:`HQSMPO.resynthesize_head` in its frame) and its
         :attr:`CutProfile.tail_l1` or :attr:`CutProfile.tail_weight`.
         """
         if self.classically_exact:
             return ()
-        return tuple(
-            point.cut_index for point in self.cuts if point.tail_bits <= self.cap_bits
-        )
+        return tuple(point for point in self.cuts if point.tail_bits <= self.cap_bits)
 
 
 @dataclass
@@ -340,7 +358,9 @@ class HQSMPO(HSMPO):
     head_synthesis: Union[str, HeadSynthesis] = "rustiq"
     light_cone: bool = False
 
-    def relevant_rotations(self, observable: Observable) -> Tuple[int, ...]:
+    def relevant_rotations(
+        self, observable: Observable, frame: Union[str, None] = None
+    ) -> Tuple[int, ...]:
         """
         Indices of the dressed rotations inside the light cone of ``observable``.
 
@@ -355,7 +375,16 @@ class HQSMPO(HSMPO):
         Cheap (commutation of Pauli strings only) and exact. With a truncated
         tail it stays consistent with the truncation: the rotations removed
         are those that commute with the exact folded observable.
+
+        Args:
+            observable: a Pauli string or a ``SymbolicHamiltonian``.
+            frame: ``"full"`` or ``"local"``, the frame whose rotations the
+                indices count, whichever :attr:`frame` the instance is in.
+                ``None`` means :attr:`frame`.
         """
+        view = self._in_frame(frame)
+        if view is not self:
+            return view.relevant_rotations(observable)
         _, terms = pauli_terms(observable, self.nqubits)
         backpropagated = self.stab_engine.backpropagate_many(
             terms, self.clifford_circuit
@@ -377,6 +406,7 @@ class HQSMPO(HSMPO):
         max_bond_dimension: int = -1,
         residual: Union[Circuit, None] = None,
         light_cone: Union[bool, None] = None,
+        frame: Union[str, None] = None,
     ):
         """
         The observable with everything after the head folded in, as an MPO.
@@ -423,11 +453,21 @@ class HQSMPO(HSMPO):
                 out.
             light_cone: skip the tail rotations ``observable`` cannot see, see
                 :meth:`relevant_rotations`. ``None`` means ``self.light_cone``.
+            frame: the Clifford frame of the cut, ``"full"`` or ``"local"``,
+                whichever :attr:`frame` the instance is in: ``cut_index``
+                counts that frame's rotations, as in the
+                :class:`SplitCandidate` of a scan with ``frame="auto"``.
+                ``None`` means :attr:`frame`.
 
         Returns:
             ``(operator, sign)``: the folded MPO and the +-1 sign picked up by
             the Clifford backpropagation and, if given, the residual fold.
         """
+        view = self._in_frame(frame)
+        if view is not self:
+            return view.build_post_head_mpo(
+                observable, cut_index, max_bond_dimension, residual, light_cone
+            )
         validate_pauli_string(observable, self.nqubits)
         max_bond_dimension = self._bond(max_bond_dimension)
 
@@ -632,6 +672,7 @@ class HQSMPO(HSMPO):
         residual: Union[Circuit, None] = None,
         with_expval: bool = False,
         max_bond_dimension: Union[int, None] = -1,
+        frame: Union[str, None] = None,
     ) -> TailTruncation:
         """
         Quantify how closely the truncated tail fold approximates the exact one.
@@ -659,6 +700,11 @@ class HQSMPO(HSMPO):
                 ``expval_abs_error``. Needs ``exact=True``.
             max_bond_dimension: bond cap for the fold under test. ``-1`` means
                 ``self.max_bond_dimension``, ``None`` means untruncated.
+            frame: the Clifford frame of the cut, ``"full"`` or ``"local"``,
+                whichever :attr:`frame` the instance is in: ``cut_index``
+                counts that frame's rotations, as in the
+                :class:`SplitCandidate` of a scan with ``frame="auto"``.
+                ``None`` means :attr:`frame`.
 
         Returns:
             A :class:`TailTruncation`. ``fidelity_estimate`` is always set,
@@ -672,6 +718,17 @@ class HQSMPO(HSMPO):
                 ``expval_abs_error`` of a folded tail needs the device head
                 state ``R^dag |head>``, which is not built here.
         """
+        view = self._in_frame(frame)
+        if view is not self:
+            return view.tail_truncation(
+                observable,
+                cut_index,
+                reference_max_bond,
+                exact,
+                residual,
+                with_expval,
+                max_bond_dimension,
+            )
         validate_pauli_string(observable, self.nqubits)
         if with_expval and not exact:
             raise ValueError("tail_truncation(with_expval=True) needs exact=True.")
@@ -842,6 +899,23 @@ class HQSMPO(HSMPO):
                 "frame='auto', pass cuts as {frame: cuts} or None."
             )
         return {frame: cuts}
+
+    def _in_frame(self, frame: Union[str, None]) -> "HQSMPO":
+        """
+        This instance in the Clifford frame of one cut: ``self`` for ``None``
+        or :attr:`frame`, :meth:`_frame_view` otherwise.
+
+        Raises:
+            ValueError: on anything but ``None``, ``"full"`` and ``"local"``;
+                ``"auto"`` too, since one cut is in one frame.
+        """
+        if frame is None or frame == self.frame:
+            return self
+        if frame not in _FRAMES:
+            raise ValueError(
+                f"Unknown frame {frame!r} for one cut, expected 'full' or 'local'."
+            )
+        return self._frame_view(frame)
 
     def _frame_view(self, frame: str) -> "HQSMPO":
         """
@@ -1155,9 +1229,10 @@ class HQSMPO(HSMPO):
     def split_profile(
         self,
         observable: Observable,
-        cuts: Union[Sequence[int], None] = None,
+        cuts: Union[Sequence[int], Mapping[str, Sequence[int]], None] = None,
         max_bond_dimension: Union[int, None] = -1,
         light_cone: Union[bool, None] = None,
+        frame: Union[str, None] = None,
     ) -> SplitProfile:
         """
         Bound the cost of every head/tail cut without contracting anything.
@@ -1181,29 +1256,52 @@ class HQSMPO(HSMPO):
         of rotations: a scan of all ``K + 1`` cuts is quadratic in ``K``. Pass
         ``cuts`` to thin it out.
 
+        With ``frame="auto"`` each Clifford frame is profiled on its own, as
+        :meth:`split_scan` scans it, and :attr:`SplitProfile.classical_bits`
+        is the best over both.
+
         Args:
             observable: a Pauli string (qubit-0-leftmost) or a
                 ``SymbolicHamiltonian``, as for :meth:`split_scan`.
             cuts: the split points to bound, each in ``[0, K]``; order and
-                duplicates do not matter. Defaults to all ``K + 1``.
+                duplicates do not matter. Defaults to all ``K + 1``. With
+                ``frame="auto"``, ``{frame: cuts}`` or ``None``, as for
+                :meth:`split_scan`.
             max_bond_dimension: the bond cap the bounds are compared against;
                 ``-1`` means ``self.max_bond_dimension``, ``None`` uncapped.
             light_cone: drop the rotations no term can see from the head too
                 (:meth:`relevant_rotations`), as a device head does with
                 ``light_cone``. ``None`` follows ``self.light_cone``.
+            frame: ``"full"``, ``"local"`` or ``"auto"`` (both), as for
+                :meth:`split_scan`; ``None`` follows ``clifford_frame``.
 
         Returns:
             A :class:`SplitProfile` with one :class:`CutProfile` per distinct
-            cut, sorted by ``cut_index``.
+            cut and frame, sorted by frame (``"full"`` first), then
+            ``cut_index``.
 
         Raises:
-            ValueError: if ``cuts`` is empty or has a cut outside ``[0, K]``.
+            ValueError: if ``cuts`` is empty or has a cut outside ``[0, K]``,
+                or as :meth:`split_scan` on ``frame`` and ``cuts``.
         """
         if light_cone is None:
             light_cone = self.light_cone
         cap = self._bond(max_bond_dimension)
-        cut_list = self._validated_cuts(cuts)
         _, terms = pauli_terms(observable, self.nqubits)
+        profiles = []
+        for name, frame_cuts in self._frame_cuts(frame, cuts).items():
+            profiles.extend(
+                self._frame_view(name)._cut_profiles(terms, frame_cuts, light_cone)
+            )
+        cap_bits = None if cap is None else float(np.log2(cap))
+        return SplitProfile(cuts=tuple(profiles), cap_bits=cap_bits)
+
+    def _cut_profiles(
+        self, terms: dict, cuts: Union[Sequence[int], None], light_cone: bool
+    ) -> List[CutProfile]:
+        """:meth:`split_profile` in :attr:`frame`, one :class:`CutProfile` per
+        cut, sorted by ``cut_index``."""
+        cut_list = self._validated_cuts(cuts)
         rotations = self._dressed_rotations()
         supports = [
             frozenset(q for q, letter in enumerate(generator) if letter not in "Ii")
@@ -1255,16 +1353,17 @@ class HQSMPO(HSMPO):
                     tail_bits=tail_bits,
                     tail_l1=tail_l1,
                     tail_weight=tail_weight,
+                    frame=self.frame,
                 )
             )
-        cap_bits = None if cap is None else float(np.log2(cap))
-        return SplitProfile(cuts=tuple(profiles), cap_bits=cap_bits)
+        return profiles
 
     def resynthesize_head(
         self,
         cut_index: int,
         synthesis: Union[str, HeadSynthesis, None] = None,
         observable: Union[Observable, None] = None,
+        frame: Union[str, None] = None,
     ) -> ResynthesizedHead:
         """
         Resynthesise the head rotations ``[0:cut_index)`` into a runnable circuit
@@ -1290,10 +1389,18 @@ class HQSMPO(HSMPO):
             observable: keep only the head rotations inside the light cone of
                 this observable (:meth:`relevant_rotations`). The head is then
                 valid for this observable only. ``None`` keeps them all.
+            frame: the Clifford frame of the cut, ``"full"`` or ``"local"``,
+                whichever :attr:`frame` the instance is in: ``cut_index``
+                counts that frame's rotations, as in the
+                :class:`SplitCandidate` of a scan with ``frame="auto"``.
+                ``None`` means :attr:`frame`.
 
         Raises:
             ValueError: on an unknown synthesis name.
         """
+        view = self._in_frame(frame)
+        if view is not self:
+            return view.resynthesize_head(cut_index, synthesis, observable)
         synthesis = resolve_synthesis(
             self.head_synthesis if synthesis is None else synthesis
         )
@@ -1313,6 +1420,7 @@ class HQSMPO(HSMPO):
             n_two_qubit_gates=cached.n_two_qubit_gates,
             cut_index=cut_index,
             method=cached.method,
+            frame=self.frame,
         )
 
     def expectation_at_cut(
@@ -1325,6 +1433,7 @@ class HQSMPO(HSMPO):
         backend=None,
         max_bond_dimension: Union[int, None] = -1,
         seed: Union[int, None] = None,
+        frame: Union[str, None] = None,
         **method_options,
     ) -> ExpectationResult:
         """
@@ -1371,6 +1480,11 @@ class HQSMPO(HSMPO):
             method_options: options of a method given by name, e.g.
                 ``n_string_samples`` for ``"pauli"`` or ``tail_handling`` for
                 ``"shadows"``; see each method's class.
+            frame: the Clifford frame of the cut, ``"full"`` or ``"local"``,
+                whichever :attr:`frame` the instance is in: ``cut_index``
+                counts that frame's rotations, as in the
+                :class:`SplitCandidate` of a scan with ``frame="auto"``.
+                ``None`` means :attr:`frame`.
 
         Raises:
             ValueError: on an unknown ``method``, if neither or both of
@@ -1378,6 +1492,19 @@ class HQSMPO(HSMPO):
                 if either is given with ``method="simulation"``.
             TypeError: on ``method_options`` the method does not take.
         """
+        view = self._in_frame(frame)
+        if view is not self:
+            return view.expectation_at_cut(
+                observable,
+                cut_index,
+                method,
+                n_shots,
+                epsilon,
+                backend,
+                max_bond_dimension,
+                seed,
+                **method_options,
+            )
         if method == "simulation":
             if n_shots is not None or epsilon is not None:
                 raise ValueError(
@@ -1417,6 +1544,7 @@ class HQSMPO(HSMPO):
         max_bond_dimension: Union[int, None] = -1,
         seed: Union[int, None] = None,
         out_folder=None,
+        frame: Union[str, None] = None,
         **method_options,
     ) -> MeasurementPlan:
         """
@@ -1452,6 +1580,11 @@ class HQSMPO(HSMPO):
                 under the current directory and prints its path; ``False``
                 saves nothing.
             method_options: as in :meth:`expectation_at_cut`.
+            frame: the Clifford frame of the cut, ``"full"`` or ``"local"``,
+                whichever :attr:`frame` the instance is in: ``cut_index``
+                counts that frame's rotations, as in the
+                :class:`SplitCandidate` of a scan with ``frame="auto"``.
+                ``None`` means :attr:`frame`.
 
         Returns:
             A :class:`~mpstab.qpu.measurement.abstract.MeasurementPlan`.
@@ -1462,6 +1595,19 @@ class HQSMPO(HSMPO):
                 saved (``out_folder`` is not ``False``) without a ``seed``.
 
         """
+        view = self._in_frame(frame)
+        if view is not self:
+            return view.plan(
+                observable,
+                cut_index,
+                method,
+                n_shots,
+                epsilon,
+                max_bond_dimension,
+                seed,
+                out_folder,
+                **method_options,
+            )
         if method == "simulation":
             raise ValueError(
                 "method='simulation' builds no circuits; use expectation_at_cut."
