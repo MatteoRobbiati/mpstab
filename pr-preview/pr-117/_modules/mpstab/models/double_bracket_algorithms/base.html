@@ -490,6 +490,32 @@
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">combine</span><span class="p">(</span><span class="n">vector</span><span class="p">,</span> <span class="n">reference</span><span class="p">,</span> <span class="n">coefficient</span><span class="p">)</span></div>
 
 
+<div class="viewcode-block" id="DoubleBracketEmulator.phases">
+<a class="viewcode-back" href="../../../../api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.phases">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">phases</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">vector</span><span class="p">:</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span><span class="p">,</span>
+        <span class="n">references</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span><span class="p">],</span>
+        <span class="n">angles</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span><span class="p">],</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        ``e^{i sum_q angle_q |ref_q&gt;&lt;ref_q|} |vector&gt;`` for orthonormal</span>
+<span class="sd">        references, ``|vector&gt; + sum_q (e^{i angle_q} - 1) &lt;ref_q|vector&gt;</span>
+<span class="sd">        |ref_q&gt;``: one compression for the whole sum, normalized.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">total</span> <span class="o">=</span> <span class="n">vector</span>
+        <span class="k">for</span> <span class="n">reference</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">references</span><span class="p">,</span> <span class="n">angles</span><span class="p">):</span>
+            <span class="n">term</span> <span class="o">=</span> <span class="n">reference</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+            <span class="n">coefficient</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="mi">1</span><span class="n">j</span> <span class="o">*</span> <span class="n">angle</span><span class="p">)</span> <span class="o">-</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">*</span> <span class="nb">complex</span><span class="p">(</span><span class="n">reference</span><span class="o">.</span><span class="n">H</span> <span class="o">@</span> <span class="n">vector</span><span class="p">)</span>
+            <span class="n">term</span><span class="o">.</span><span class="n">multiply_</span><span class="p">(</span><span class="n">coefficient</span><span class="p">,</span> <span class="n">spread_over</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+            <span class="n">total</span> <span class="o">=</span> <span class="n">total</span><span class="o">.</span><span class="n">add_MPS</span><span class="p">(</span><span class="n">term</span><span class="p">)</span>
+        <span class="n">before</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">total</span><span class="o">.</span><span class="n">H</span> <span class="o">@</span> <span class="n">total</span><span class="p">))</span>
+        <span class="n">total</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">max_bond</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">chi</span><span class="p">,</span> <span class="n">cutoff</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">lost</span> <span class="o">+=</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">total</span><span class="o">.</span><span class="n">H</span> <span class="o">@</span> <span class="n">total</span><span class="p">))</span> <span class="o">/</span> <span class="n">before</span>
+        <span class="n">total</span><span class="o">.</span><span class="n">normalize</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">total</span></div>
+
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_record</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">fields</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
         <span class="n">record</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span>
             <span class="n">step</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;history&quot;</span><span class="p">,</span> <span class="p">[])),</span>

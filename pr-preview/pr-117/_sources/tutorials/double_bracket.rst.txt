@@ -122,6 +122,10 @@ The algorithms
      - :class:`~mpstab.models.double_bracket_algorithms.DBQITE`: one step per
        group commutator, with the step :math:`s_k` from a grid
        (``grid_step``) or optimal (``greedy_step``)
+   * - DB-MEX
+     - several low-lying eigenstates at once
+     - :class:`~mpstab.models.double_bracket_algorithms.DBMEX`: the phase about
+       a weighted ensemble of orthonormal states, a rank-:math:`r` update
    * - DB-QSP
      - :math:`p(H)|\psi_0\rangle` for a polynomial :math:`p`
      - :class:`~mpstab.models.double_bracket_algorithms.DBQSP`: one step per
@@ -151,7 +155,8 @@ Where the ideas come from
 -------------------------
 
 The algorithms are those of the papers: DB-QITE of Gluza et al.
-(`arXiv:2412.04554 <https://arxiv.org/abs/2412.04554>`_), DB-QSP of Suzuki et
+(`arXiv:2412.04554 <https://arxiv.org/abs/2412.04554>`_), DB-MEX
+(`arXiv:2611.22774 <https://arxiv.org/abs/2611.22774>`_), DB-QSP of Suzuki et
 al. (`arXiv:2504.01077 <https://arxiv.org/abs/2504.01077>`_), and both DB-TFD
 variants of Wright et al. (`arXiv:2606.05947
 <https://arxiv.org/abs/2606.05947>`_), who build the polynomial from Chebyshev

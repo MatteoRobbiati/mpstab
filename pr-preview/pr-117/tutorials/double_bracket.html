@@ -429,13 +429,18 @@ and its errors.</p>
 group commutator, with the step <span class="math">\(s_k\)</span> from a grid
 (<code class="docutils literal notranslate"><span class="pre">grid_step</span></code>) or optimal (<code class="docutils literal notranslate"><span class="pre">greedy_step</span></code>)</p></td>
 </tr>
-<tr class="row-odd"><td><p>DB-QSP</p></td>
+<tr class="row-odd"><td><p>DB-MEX</p></td>
+<td><p>several low-lying eigenstates at once</p></td>
+<td><p><code class="xref py py-class docutils literal notranslate"><span class="pre">DBMEX</span></code>: the phase about
+a weighted ensemble of orthonormal states, a rank-<span class="math">\(r\)</span> update</p></td>
+</tr>
+<tr class="row-even"><td><p>DB-QSP</p></td>
 <td><p><span class="math">\(p(H)|\psi_0\rangle\)</span> for a polynomial <span class="math">\(p\)</span></p></td>
 <td><p><code class="xref py py-class docutils literal notranslate"><span class="pre">DBQSP</span></code>: one step per
 root <span class="math">\(z\)</span> of <span class="math">\(p\)</span>, which multiplies the state by
 <span class="math">\(H - z\)</span></p></td>
 </tr>
-<tr class="row-even"><td><p>DB-TFD</p></td>
+<tr class="row-odd"><td><p>DB-TFD</p></td>
 <td><p>thermal states <span class="math">\(e^{-\beta H}/Z\)</span>, through the thermofield double</p></td>
 <td><p><code class="xref py py-func docutils literal notranslate"><span class="pre">thermofield_double()</span></code>
 with either: DB-QITE steps (vanilla), or DB-QSP and a polynomial of
@@ -462,7 +467,8 @@ qubits, with energies and free energies against the exact answer.</p></li>
 <section id="where-the-ideas-come-from">
 <h2>Where the ideas come from<a class="headerlink" href="#where-the-ideas-come-from" title="Link to this heading">¶</a></h2>
 <p>The algorithms are those of the papers: DB-QITE of Gluza et al.
-(<a class="reference external" href="https://arxiv.org/abs/2412.04554">arXiv:2412.04554</a>), DB-QSP of Suzuki et
+(<a class="reference external" href="https://arxiv.org/abs/2412.04554">arXiv:2412.04554</a>), DB-MEX
+(<a class="reference external" href="https://arxiv.org/abs/2611.22774">arXiv:2611.22774</a>), DB-QSP of Suzuki et
 al. (<a class="reference external" href="https://arxiv.org/abs/2504.01077">arXiv:2504.01077</a>), and both DB-TFD
 variants of Wright et al. (<a class="reference external" href="https://arxiv.org/abs/2606.05947">arXiv:2606.05947</a>), who build the polynomial from Chebyshev
 approximations where mpstab uses sliced Taylor polynomials. mpstab contributes
