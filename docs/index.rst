@@ -139,6 +139,7 @@ Explore the documentation
 * :doc:`tutorials/frameworks`
 * :doc:`tutorials/dbqite_at_scale`
 * :doc:`tutorials/dbqite_on_hardware`
+* :doc:`tutorials/thermal_states`
 
 .. raw:: html
 
