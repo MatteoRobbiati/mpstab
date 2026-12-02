@@ -303,18 +303,14 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">quimb.tensor</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">qtn</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines</span><span class="w"> </span><span class="kn">import</span> <span class="n">QuimbEngine</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core.linalg</span><span class="w"> </span><span class="kn">import</span> <span class="n">Linalg</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.double_bracket_algorithms.evolution</span><span class="w"> </span><span class="kn">import</span> <span class="n">BlockTEBD</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.double_bracket_algorithms.mps</span><span class="w"> </span><span class="kn">import</span> <span class="n">EXACT_SVD</span><span class="p">,</span> <span class="n">ArrayMPS</span><span class="p">,</span> <span class="n">overlap</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.double_bracket_algorithms.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">DoubleBracketEmulator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.double_bracket_algorithms.mps</span><span class="w"> </span><span class="kn">import</span> <span class="n">ArrayMPS</span><span class="p">,</span> <span class="n">overlap</span>
 
 
 <div class="viewcode-block" id="DBQITE">
 <a class="viewcode-back" href="../../../../api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.dbqite.DBQITE">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">DBQITE</span><span class="p">:</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DBQITE</span><span class="p">(</span><span class="n">DoubleBracketEmulator</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Emulator of double-bracket quantum imaginary-time evolution.</span>
 
@@ -342,24 +338,7 @@
 <span class="sd">    truncation; all discarded weight is accumulated in :attr:`lost`.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        hamiltonian: any format :func:`~mpstab.hamiltonians.pauli_terms`</span>
-<span class="sd">            accepts, with local terms (at most four consecutive sites).</span>
-<span class="sd">        nqubits: number of qubits.</span>
-<span class="sd">        initial_state: computational-basis bits, or a quimb MPS.</span>
-<span class="sd">        max_bond_dimension: bond cap of every operation, ``None`` for none.</span>
-<span class="sd">        dt: Trotter step of the evolutions.</span>
-<span class="sd">        order: Trotter order, 2 or 4.</span>
-<span class="sd">        cutoff: truncation cutoff, relative discarded squared weight</span>
-<span class="sd">            (mpstab&#39;s ``&quot;rsum2&quot;`` rule).</span>
-<span class="sd">        trotter_steps: a fixed number of Trotter steps per evolution, whatever</span>
-<span class="sd">            its duration, as a compiled circuit does; ``None`` uses steps of</span>
-<span class="sd">            at most ``dt``.</span>
-<span class="sd">        reverse_layers: layer order of the Trotter steps, see</span>
-<span class="sd">            :class:`~mpstab.models.double_bracket_algorithms.evolution.BlockTEBD`.</span>
-<span class="sd">        linalg: factorization backend of the evolutions; true SVD on the CPU</span>
-<span class="sd">            by default, a GPU backend such as</span>
-<span class="sd">            :class:`~mpstab.engines.tensor_networks._core.linalg.CupyLinalg`</span>
-<span class="sd">            to run them on a GPU.</span>
+<span class="sd">        As :class:`~mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator`.</span>
 
 <span class="sd">    Example::</span>
 
@@ -374,64 +353,9 @@
 <span class="sd">        # True</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
-        <span class="bp">self</span><span class="p">,</span>
-        <span class="n">hamiltonian</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
-        <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-        <span class="n">initial_state</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span><span class="p">,</span>
-        <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mi">64</span><span class="p">,</span>
-        <span class="n">dt</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.05</span><span class="p">,</span>
-        <span class="n">order</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4</span><span class="p">,</span>
-        <span class="n">cutoff</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-16</span><span class="p">,</span>
-        <span class="n">trotter_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">reverse_layers</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-        <span class="n">linalg</span><span class="p">:</span> <span class="n">Linalg</span> <span class="o">=</span> <span class="n">EXACT_SVD</span><span class="p">,</span>
-    <span class="p">):</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">trotter_steps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">linalg</span> <span class="o">=</span> <span class="n">trotter_steps</span><span class="p">,</span> <span class="n">linalg</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span> <span class="o">=</span> <span class="n">nqubits</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">constant</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">hamiltonian</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">chi</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dt</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span> <span class="o">=</span> <span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">dt</span><span class="p">,</span> <span class="n">cutoff</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">engine</span> <span class="o">=</span> <span class="n">QuimbEngine</span><span class="p">(</span><span class="n">svd_cutoff</span><span class="o">=</span><span class="n">cutoff</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">evolution</span> <span class="o">=</span> <span class="n">BlockTEBD</span><span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">terms</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="n">order</span><span class="p">,</span> <span class="n">reverse_layers</span><span class="o">=</span><span class="n">reverse_layers</span>
-        <span class="p">)</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">initial_state</span><span class="p">,</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span><span class="p">):</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">state</span> <span class="o">=</span> <span class="n">initial_state</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">state</span> <span class="o">=</span> <span class="n">ArrayMPS</span><span class="o">.</span><span class="n">product</span><span class="p">(</span><span class="n">initial_state</span><span class="p">)</span><span class="o">.</span><span class="n">to_quimb</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">lost</span> <span class="o">=</span> <span class="mf">0.0</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_hamiltonian_mpo</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">history</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="nb">dict</span><span class="p">(</span>
-                <span class="n">step</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-                <span class="n">energy</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">energy</span><span class="p">(),</span>
-                <span class="n">s</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
-                <span class="n">lost</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
-                <span class="n">max_bond</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">max_bond</span><span class="p">(),</span>
-                <span class="n">time</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
-            <span class="p">)</span>
-        <span class="p">]</span>
-
-    <span class="c1"># -- observables ---------------------------------------------------------</span>
-
-<div class="viewcode-block" id="DBQITE.energy">
-<a class="viewcode-back" href="../../../../api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.energy">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">energy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;``&lt;H&gt;`` on ``state`` (the current state by default), normalized.&quot;&quot;&quot;</span>
-        <span class="n">state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">state</span> <span class="k">if</span> <span class="n">state</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">state</span>
-        <span class="n">paulis</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">terms</span><span class="p">)</span>
-        <span class="n">values</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">pauli_expvals</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">paulis</span><span class="p">)</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">constant</span> <span class="o">+</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">dot</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">terms</span><span class="p">[</span><span class="n">p</span><span class="p">]</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">],</span> <span class="n">values</span><span class="p">))</span></div>
-
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">hamiltonian_mpo</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The MPO of ``H`` without its constant, compressed exactly.&quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hamiltonian_mpo</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">mpo</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">pauli_sum_mpo</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">terms</span><span class="p">)</span>
-            <span class="n">mpo</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">cutoff</span><span class="o">=</span><span class="mf">1e-14</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_hamiltonian_mpo</span> <span class="o">=</span> <span class="n">mpo</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hamiltonian_mpo</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">history</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">&quot;s&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="mf">0.0</span>
 
     <span class="c1"># -- steps ---------------------------------------------------------------</span>
 
@@ -569,29 +493,12 @@
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_combine</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">evolved</span><span class="p">:</span> <span class="n">ArrayMPS</span><span class="p">,</span> <span class="n">t</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">start</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">predicted</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;``|psi&gt; + (e^{it} - 1) &lt;psi|e^{-itH}|psi&gt; e^{itH}|psi&gt;``, compressed.&quot;&quot;&quot;</span>
-        <span class="n">lost</span> <span class="o">=</span> <span class="n">evolved</span><span class="o">.</span><span class="n">discarded</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">lost</span> <span class="o">+=</span> <span class="n">evolved</span><span class="o">.</span><span class="n">discarded</span>
         <span class="n">phi</span> <span class="o">=</span> <span class="n">evolved</span><span class="o">.</span><span class="n">to_quimb</span><span class="p">()</span>
         <span class="n">phi</span><span class="o">.</span><span class="n">normalize</span><span class="p">()</span>
         <span class="n">coefficient</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="mi">1</span><span class="n">j</span> <span class="o">*</span> <span class="n">t</span><span class="p">)</span> <span class="o">-</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">conj</span><span class="p">(</span><span class="nb">complex</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">H</span> <span class="o">@</span> <span class="n">phi</span><span class="p">))</span>
-        <span class="n">phi</span><span class="o">.</span><span class="n">multiply_</span><span class="p">(</span><span class="n">coefficient</span><span class="p">,</span> <span class="n">spread_over</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
-        <span class="n">new</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">add_MPS</span><span class="p">(</span><span class="n">phi</span><span class="p">)</span>
-        <span class="n">before</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">new</span><span class="o">.</span><span class="n">H</span> <span class="o">@</span> <span class="n">new</span><span class="p">))</span>
-        <span class="n">new</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">max_bond</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">chi</span><span class="p">,</span> <span class="n">cutoff</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span><span class="p">)</span>
-        <span class="n">lost</span> <span class="o">+=</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">new</span><span class="o">.</span><span class="n">H</span> <span class="o">@</span> <span class="n">new</span><span class="p">))</span> <span class="o">/</span> <span class="n">before</span>
-        <span class="n">new</span><span class="o">.</span><span class="n">normalize</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">state</span> <span class="o">=</span> <span class="n">new</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">lost</span> <span class="o">+=</span> <span class="n">lost</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">history</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-            <span class="nb">dict</span><span class="p">(</span>
-                <span class="n">step</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">history</span><span class="p">),</span>
-                <span class="n">energy</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">energy</span><span class="p">(),</span>
-                <span class="n">s</span><span class="o">=</span><span class="n">t</span> <span class="o">*</span> <span class="n">t</span><span class="p">,</span>
-                <span class="n">lost</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">lost</span><span class="p">,</span>
-                <span class="n">max_bond</span><span class="o">=</span><span class="n">new</span><span class="o">.</span><span class="n">max_bond</span><span class="p">(),</span>
-                <span class="n">time</span><span class="o">=</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span><span class="p">,</span>
-                <span class="n">predicted</span><span class="o">=</span><span class="n">predicted</span><span class="p">,</span>
-            <span class="p">)</span>
-        <span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">combine</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">state</span><span class="p">,</span> <span class="n">phi</span><span class="p">,</span> <span class="n">coefficient</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_append</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">s</span><span class="o">=</span><span class="n">t</span> <span class="o">*</span> <span class="n">t</span><span class="p">,</span> <span class="n">predicted</span><span class="o">=</span><span class="n">predicted</span><span class="p">)</span></div>
 
 </pre></div>
         </article>

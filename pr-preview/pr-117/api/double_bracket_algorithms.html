@@ -313,6 +313,11 @@
 Hamiltonian evolutions and reflections about the current state, so the depth
 of the circuit grows exponentially with the number of steps. mpstab emulates
 the algorithm instead of the circuit.</p>
+<p>Every emulator applies the phases about the current state as rank-one updates
+(<a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator" title="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator"><code class="xref py py-class docutils literal notranslate"><span class="pre">DoubleBracketEmulator</span></code></a>),
+so the cost of a step does not grow with the step number.</p>
+<section id="db-qite">
+<h2>DB-QITE<a class="headerlink" href="#db-qite" title="Link to this heading">¶</a></h2>
 <p><code class="xref py py-class docutils literal notranslate"><span class="pre">DBQITE</span></code> runs double-bracket
 imaginary-time evolution (DB-QITE). The reflection about the current state is a
 rank-one update, so one step is one Hamiltonian evolution, one overlap and one
@@ -332,6 +337,7 @@ with factorizations on a pluggable
 <code class="xref py py-class docutils literal notranslate"><span class="pre">Linalg</span></code> backend, on a
 GPU too (<a class="reference internal" href="../user_guide/running_on_gpu.html"><span class="doc">Running on a GPU</span></a>).</p></li>
 </ul>
+</section>
 <section id="example">
 <h2>Example<a class="headerlink" href="#example" title="Link to this heading">¶</a></h2>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.double_bracket_algorithms</span><span class="w"> </span><span class="kn">import</span> <span class="n">DBQITE</span>
@@ -346,6 +352,49 @@ GPU too (<a class="reference internal" href="../user_guide/running_on_gpu.html">
 </pre></div>
 </div>
 </section>
+<section id="db-qsp">
+<h2>DB-QSP<a class="headerlink" href="#db-qsp" title="Link to this heading">¶</a></h2>
+<p><code class="xref py py-class docutils literal notranslate"><span class="pre">DBQSP</span></code> runs double-bracket
+quantum signal processing (<a class="reference external" href="https://arxiv.org/abs/2504.01077">arXiv:2504.01077</a>): it prepares <code class="docutils literal notranslate"><span class="pre">p(H)|psi_0&gt;</span></code>, normalized,
+for a polynomial given by its roots, one root per step and with no
+post-selection. <code class="docutils literal notranslate"><span class="pre">repetitions=None</span></code> applies the exact factor <code class="docutils literal notranslate"><span class="pre">H</span> <span class="pre">-</span> <span class="pre">z</span></code> of each
+step; <code class="docutils literal notranslate"><span class="pre">repetitions=N</span></code> emulates the circuit, <code class="docutils literal notranslate"><span class="pre">N</span></code> group commutators per step,
+and with it the error the circuit makes. <code class="xref py py-attr docutils literal notranslate"><span class="pre">log_norm</span></code>
+keeps <code class="docutils literal notranslate"><span class="pre">log</span> <span class="pre">||p(H)|psi_0&gt;||</span></code>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.double_bracket_algorithms</span><span class="w"> </span><span class="kn">import</span> <span class="n">DBQSP</span>
+
+<span class="n">sim</span> <span class="o">=</span> <span class="n">DBQSP</span><span class="p">(</span><span class="n">H</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">initial_state</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">n</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
+<span class="n">sim</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">roots</span><span class="o">=</span><span class="p">[</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sim</span><span class="o">.</span><span class="n">energy</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">sim</span><span class="o">.</span><span class="n">history</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">&quot;energy&quot;</span><span class="p">])</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
+</section>
+<section id="thermal-states">
+<h2>Thermal states<a class="headerlink" href="#thermal-states" title="Link to this heading">¶</a></h2>
+<p><code class="xref py py-func docutils literal notranslate"><span class="pre">thermofield_double()</span></code> doubles the
+qubits into the thermofield double (<a class="reference external" href="https://arxiv.org/abs/2606.05947">arXiv:2606.05947</a>), whose ancillas purify the Gibbs state:
+imaginary-time evolution from <code class="docutils literal notranslate"><span class="pre">|TFD(0)&gt;</span></code>, a product of Bell pairs, for
+<code class="docutils literal notranslate"><span class="pre">beta</span> <span class="pre">/</span> <span class="pre">2</span></code> leaves <code class="docutils literal notranslate"><span class="pre">e^{-beta</span> <span class="pre">H}</span> <span class="pre">/</span> <span class="pre">Z</span></code> on the system. Either emulator gets
+there:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.double_bracket_algorithms</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">DBQITE</span><span class="p">,</span> <span class="n">DBQSP</span><span class="p">,</span> <span class="n">imaginary_time_roots</span><span class="p">,</span> <span class="n">thermofield_double</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="n">beta</span> <span class="o">=</span> <span class="mf">1.0</span>
+<span class="n">terms</span><span class="p">,</span> <span class="n">tfd</span> <span class="o">=</span> <span class="n">thermofield_double</span><span class="p">(</span><span class="n">H</span><span class="p">,</span> <span class="n">n</span><span class="p">)</span>  <span class="c1"># 2 n qubits, system and ancilla interleaved</span>
+
+<span class="c1"># DB-TFD: DB-QITE steps of fixed duration beta / (2 k)</span>
+<span class="n">vanilla</span> <span class="o">=</span> <span class="n">DBQITE</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">n</span><span class="p">,</span> <span class="n">tfd</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
+<span class="n">vanilla</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="n">s</span><span class="o">=</span><span class="n">beta</span> <span class="o">/</span> <span class="mi">40</span><span class="p">)</span>
+
+<span class="c1"># poly DB-TFD: DB-QSP with a polynomial of exp(-beta x / 2)</span>
+<span class="n">poly</span> <span class="o">=</span> <span class="n">DBQSP</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">n</span><span class="p">,</span> <span class="n">tfd</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
+<span class="n">poly</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">imaginary_time_roots</span><span class="p">(</span><span class="n">beta</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="n">degree</span><span class="o">=</span><span class="mi">12</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">poly</span><span class="o">.</span><span class="n">energy</span><span class="p">())</span>  <span class="c1"># the Gibbs energy &lt;H&gt;_beta</span>
+</pre></div>
+</div>
+</section>
 <section id="tutorials">
 <h2>Tutorials<a class="headerlink" href="#tutorials" title="Link to this heading">¶</a></h2>
 <ul class="simple">
@@ -357,30 +406,20 @@ head on the device and folds the tail into the observable; see
 <a class="reference internal" href="../methods/hqsmpo/index.html"><span class="doc">Hybrid quantum-classical execution: HQSMPO</span></a> and <a class="reference internal" href="../methods/hqsmpo/original_head.html"><span class="doc">The Original Head</span></a>.</p></li>
 </ul>
 </section>
-<section id="module-mpstab.models.double_bracket_algorithms.dbqite">
-<span id="api-reference"></span><h2>API reference<a class="headerlink" href="#module-mpstab.models.double_bracket_algorithms.dbqite" title="Link to this heading">¶</a></h2>
-<p>Double-bracket quantum imaginary-time evolution (DB-QITE) on an MPS.</p>
+<section id="module-mpstab.models.double_bracket_algorithms.base">
+<span id="api-reference"></span><h2>API reference<a class="headerlink" href="#module-mpstab.models.double_bracket_algorithms.base" title="Link to this heading">¶</a></h2>
+<p>What every double-bracket emulator shares: the state, its evolutions and sums.</p>
 <dl class="py class">
-<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqite.DBQITE">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.models.double_bracket_algorithms.dbqite.</span></span><span class="sig-name descname"><span class="pre">DBQITE</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hamiltonian</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_state</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">MatrixProductState</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_bond_dimension</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">64</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dt</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.05</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">order</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cutoff</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1e-16</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trotter_steps</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reverse_layers</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">linalg</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="engines.html#mpstab.engines.Linalg" title="mpstab.engines.tensor_networks._core.linalg.base.Linalg"><span class="pre">Linalg</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">&lt;mpstab.models.double_bracket_algorithms.mps.ExactSVDLinalg</span> <span class="pre">object&gt;</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/dbqite.html#DBQITE"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE" title="Link to this definition">¶</a></dt>
-<dd><p>Emulator of double-bracket quantum imaginary-time evolution.</p>
-<p>One DB-QITE step with the first-order group commutator maps</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>|psi&#39;&gt; = e^{i t H} e^{i t psi} e^{-i t H} |psi&gt;,   t = sqrt(s),
-</pre></div>
-</div>
-<p>with <code class="docutils literal notranslate"><span class="pre">psi</span> <span class="pre">=</span> <span class="pre">|psi&gt;&lt;psi|</span></code> the state itself. On a quantum computer the
-reflection <code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">t</span> <span class="pre">psi}</span></code> is compiled from the circuit that prepared
-<code class="docutils literal notranslate"><span class="pre">|psi&gt;</span></code>, so the depth grows as <code class="docutils literal notranslate"><span class="pre">3^k</span></code> with the step number <code class="docutils literal notranslate"><span class="pre">k</span></code>. Since
-<code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">t</span> <span class="pre">psi}</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">(e^{i</span> <span class="pre">t}</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">|psi&gt;&lt;psi|</span></code> the same map is exactly</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>|psi&#39;&gt; = |psi&gt; + (e^{i t} - 1) &lt;psi|e^{-i t H}|psi&gt; e^{i t H} |psi&gt;,
-</pre></div>
-</div>
-<p>one forward evolution, one overlap and one compressed sum per step: the
-emulation cost is linear in the number of steps. The identity holds for
-any unitary in place of <code class="docutils literal notranslate"><span class="pre">e^{-i</span> <span class="pre">t</span> <span class="pre">H}</span></code>, Trotterized ones included.</p>
-<p><code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">t</span> <span class="pre">H}</span></code> runs as fourth-order block TEBD
-(<a class="reference internal" href="#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD" title="mpstab.models.double_bracket_algorithms.evolution.BlockTEBD"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockTEBD</span></code></a>) with true-SVD
-truncation; all discarded weight is accumulated in <code class="xref py py-attr docutils literal notranslate"><span class="pre">lost</span></code>.</p>
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.models.double_bracket_algorithms.base.</span></span><span class="sig-name descname"><span class="pre">DoubleBracketEmulator</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hamiltonian</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_state</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">MatrixProductState</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_bond_dimension</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">64</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dt</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.05</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">order</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cutoff</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1e-16</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trotter_steps</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reverse_layers</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">linalg</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="engines.html#mpstab.engines.Linalg" title="mpstab.engines.tensor_networks._core.linalg.base.Linalg"><span class="pre">Linalg</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">&lt;mpstab.models.double_bracket_algorithms.mps.ExactSVDLinalg</span> <span class="pre">object&gt;</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/base.html#DoubleBracketEmulator"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator" title="Link to this definition">¶</a></dt>
+<dd><p>The state of a double-bracket algorithm as an MPS, and the operations its
+recursions are made of.</p>
+<p>A double-bracket step combines Hamiltonian evolutions with phases about
+the current state, <code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">a</span> <span class="pre">psi}</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">(e^{i</span> <span class="pre">a}</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">|psi&gt;&lt;psi|</span></code>. On a
+quantum computer the phase is compiled from the circuit that prepared
+<code class="docutils literal notranslate"><span class="pre">|psi&gt;</span></code>, so the depth grows exponentially with the steps. Here it is a
+rank-one update, <a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.phase" title="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.phase"><code class="xref py py-meth docutils literal notranslate"><span class="pre">phase()</span></code></a>, and every step costs a fixed number of
+evolutions and compressed sums whatever the step number.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -404,7 +443,75 @@ by default, a GPU backend such as
 to run them on a GPU.</p></li>
 </ul>
 </dd>
+<dt class="field-even">Variables<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>state</strong> – the current state, a normalized quimb MPS.</p></li>
+<li><p><strong>lost</strong> – squared weight discarded by every truncation so far.</p></li>
+<li><p><strong>history</strong> – one record per step, the initial state first.</p></li>
+</ul>
+</dd>
 </dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.combine">
+<span class="sig-name descname"><span class="pre">combine</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">first</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">second</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficient</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">complex</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">MatrixProductState</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/base.html#DoubleBracketEmulator.combine"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.combine" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">first</span> <span class="pre">+</span> <span class="pre">coefficient</span> <span class="pre">*</span> <span class="pre">second</span></code>, compressed and normalized.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy">
+<span class="sig-name descname"><span class="pre">energy</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">float</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/base.html#DoubleBracketEmulator.energy"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">&lt;H&gt;</span></code> on <code class="docutils literal notranslate"><span class="pre">state</span></code> (the current state by default), normalized.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy_variance">
+<span class="sig-name descname"><span class="pre">energy_variance</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/base.html#DoubleBracketEmulator.energy_variance"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy_variance" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">(&lt;H&gt;,</span> <span class="pre">&lt;H^2&gt;</span> <span class="pre">-</span> <span class="pre">&lt;H&gt;^2)</span></code> on <code class="docutils literal notranslate"><span class="pre">state</span></code> (the current state by default).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.evolve">
+<span class="sig-name descname"><span class="pre">evolve</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">t</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">MatrixProductState</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/base.html#DoubleBracketEmulator.evolve"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.evolve" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">t</span> <span class="pre">H}</span> <span class="pre">|state&gt;</span></code>, by block TEBD; its discarded weight is added to <code class="xref py py-attr docutils literal notranslate"><span class="pre">lost</span></code>.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.hamiltonian_mpo">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">hamiltonian_mpo</span></span><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.hamiltonian_mpo" title="Link to this definition">¶</a></dt>
+<dd><p>The MPO of <code class="docutils literal notranslate"><span class="pre">H</span></code> without its constant, compressed exactly.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.phase">
+<span class="sig-name descname"><span class="pre">phase</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">vector</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">angle</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">MatrixProductState</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/base.html#DoubleBracketEmulator.phase"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.phase" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">angle</span> <span class="pre">|ref&gt;&lt;ref|}</span> <span class="pre">|vector&gt;</span> <span class="pre">=</span> <span class="pre">|vector&gt;</span> <span class="pre">+</span> <span class="pre">(e^{i</span> <span class="pre">angle}</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">&lt;ref|vector&gt;</span> <span class="pre">|ref&gt;</span></code>.</p>
+</dd></dl>
+
+</dd></dl>
+
+<p id="module-mpstab.models.double_bracket_algorithms.dbqite">Double-bracket quantum imaginary-time evolution (DB-QITE) on an MPS.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqite.DBQITE">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.models.double_bracket_algorithms.dbqite.</span></span><span class="sig-name descname"><span class="pre">DBQITE</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/dbqite.html#DBQITE"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE" title="Link to this definition">¶</a></dt>
+<dd><p>Emulator of double-bracket quantum imaginary-time evolution.</p>
+<p>One DB-QITE step with the first-order group commutator maps</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>|psi&#39;&gt; = e^{i t H} e^{i t psi} e^{-i t H} |psi&gt;,   t = sqrt(s),
+</pre></div>
+</div>
+<p>with <code class="docutils literal notranslate"><span class="pre">psi</span> <span class="pre">=</span> <span class="pre">|psi&gt;&lt;psi|</span></code> the state itself. On a quantum computer the
+reflection <code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">t</span> <span class="pre">psi}</span></code> is compiled from the circuit that prepared
+<code class="docutils literal notranslate"><span class="pre">|psi&gt;</span></code>, so the depth grows as <code class="docutils literal notranslate"><span class="pre">3^k</span></code> with the step number <code class="docutils literal notranslate"><span class="pre">k</span></code>. Since
+<code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">t</span> <span class="pre">psi}</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">+</span> <span class="pre">(e^{i</span> <span class="pre">t}</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">|psi&gt;&lt;psi|</span></code> the same map is exactly</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>|psi&#39;&gt; = |psi&gt; + (e^{i t} - 1) &lt;psi|e^{-i t H}|psi&gt; e^{i t H} |psi&gt;,
+</pre></div>
+</div>
+<p>one forward evolution, one overlap and one compressed sum per step: the
+emulation cost is linear in the number of steps. The identity holds for
+any unitary in place of <code class="docutils literal notranslate"><span class="pre">e^{-i</span> <span class="pre">t</span> <span class="pre">H}</span></code>, Trotterized ones included.</p>
+<p><code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">t</span> <span class="pre">H}</span></code> runs as fourth-order block TEBD
+(<a class="reference internal" href="#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD" title="mpstab.models.double_bracket_algorithms.evolution.BlockTEBD"><code class="xref py py-class docutils literal notranslate"><span class="pre">BlockTEBD</span></code></a>) with true-SVD
+truncation; all discarded weight is accumulated in <code class="xref py py-attr docutils literal notranslate"><span class="pre">lost</span></code>.</p>
+<p>:param As <a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator" title="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator"><code class="xref py py-class docutils literal notranslate"><span class="pre">DoubleBracketEmulator</span></code></a>.:</p>
 <p>Example:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.double_bracket_algorithms</span><span class="w"> </span><span class="kn">import</span> <span class="n">DBQITE</span>
 
@@ -417,12 +524,6 @@ to run them on a GPU.</p></li>
 <span class="c1"># True</span>
 </pre></div>
 </div>
-<dl class="py method">
-<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqite.DBQITE.energy">
-<span class="sig-name descname"><span class="pre">energy</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">float</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/dbqite.html#DBQITE.energy"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.energy" title="Link to this definition">¶</a></dt>
-<dd><p><code class="docutils literal notranslate"><span class="pre">&lt;H&gt;</span></code> on <code class="docutils literal notranslate"><span class="pre">state</span></code> (the current state by default), normalized.</p>
-</dd></dl>
-
 <dl class="py method">
 <dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqite.DBQITE.greedy_step">
 <span class="sig-name descname"><span class="pre">greedy_step</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">t_max</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1.2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">t_min</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.01</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ratio</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1.2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">patience</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/dbqite.html#DBQITE.greedy_step"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.greedy_step" title="Link to this definition">¶</a></dt>
@@ -451,12 +552,6 @@ a fixed Trotter circuit (<code class="docutils literal notranslate"><span class=
 with <code class="docutils literal notranslate"><span class="pre">H</span></code>.</p>
 </dd></dl>
 
-<dl class="py property">
-<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqite.DBQITE.hamiltonian_mpo">
-<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">hamiltonian_mpo</span></span><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.hamiltonian_mpo" title="Link to this definition">¶</a></dt>
-<dd><p>The MPO of <code class="docutils literal notranslate"><span class="pre">H</span></code> without its constant, compressed exactly.</p>
-</dd></dl>
-
 <dl class="py method">
 <dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqite.DBQITE.run">
 <span class="sig-name descname"><span class="pre">run</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">steps</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">greedy</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/dbqite.html#DBQITE.run"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.run" title="Link to this definition">¶</a></dt>
@@ -475,6 +570,124 @@ with <code class="docutils literal notranslate"><span class="pre">H</span></code
 <dd><p>One DB-QITE step of duration <code class="docutils literal notranslate"><span class="pre">s</span></code>; returns its history record.</p>
 </dd></dl>
 
+</dd></dl>
+
+<p id="module-mpstab.models.double_bracket_algorithms.dbqsp">Double-bracket quantum signal processing (DB-QSP) on an MPS.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqsp.DBQSP">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.models.double_bracket_algorithms.dbqsp.</span></span><span class="sig-name descname"><span class="pre">DBQSP</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">repetitions</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/dbqsp.html#DBQSP"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqsp.DBQSP" title="Link to this definition">¶</a></dt>
+<dd><p>Emulator of double-bracket quantum signal processing (arXiv:2504.01077).</p>
+<p>DB-QSP prepares <code class="docutils literal notranslate"><span class="pre">p(H)|psi_0&gt;</span> <span class="pre">/</span> <span class="pre">||p(H)|psi_0&gt;||</span></code> for a polynomial given by
+its roots, <code class="docutils literal notranslate"><span class="pre">p(x)</span> <span class="pre">~</span> <span class="pre">prod_k</span> <span class="pre">(x</span> <span class="pre">-</span> <span class="pre">z_k)</span></code>, without post-selection. Step <code class="docutils literal notranslate"><span class="pre">k</span></code>
+multiplies the state by one factor,</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>|psi_{k+1}&gt; = e^{i theta_k psi_k} e^{s_k [psi_k, H]} |psi_k&gt;
+            = (H - z_k)|psi_k&gt; / ||(H - z_k)|psi_k&gt;||,
+</pre></div>
+</div>
+<p>with <code class="docutils literal notranslate"><span class="pre">psi_k</span> <span class="pre">=</span> <span class="pre">|psi_k&gt;&lt;psi_k|</span></code>, <code class="docutils literal notranslate"><span class="pre">E</span></code>, <code class="docutils literal notranslate"><span class="pre">V</span></code> the energy and variance of
+<code class="docutils literal notranslate"><span class="pre">|psi_k&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">s_k</span> <span class="pre">=</span> <span class="pre">-arccos(|E</span> <span class="pre">-</span> <span class="pre">z_k|</span> <span class="pre">/</span> <span class="pre">sqrt(V</span> <span class="pre">+</span> <span class="pre">|E</span> <span class="pre">-</span> <span class="pre">z_k|^2))</span> <span class="pre">/</span> <span class="pre">sqrt(V)</span></code>
+and <code class="docutils literal notranslate"><span class="pre">theta_k</span> <span class="pre">=</span> <span class="pre">arg(E</span> <span class="pre">-</span> <span class="pre">z_k)</span></code>.</p>
+<p>On a quantum computer <code class="docutils literal notranslate"><span class="pre">e^{s</span> <span class="pre">[psi,</span> <span class="pre">H]}</span></code> is a product of <code class="docutils literal notranslate"><span class="pre">N</span></code> group
+commutators <code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">a</span> <span class="pre">psi}</span> <span class="pre">e^{i</span> <span class="pre">a</span> <span class="pre">H}</span> <span class="pre">e^{-i</span> <span class="pre">a</span> <span class="pre">psi}</span> <span class="pre">e^{-i</span> <span class="pre">a</span> <span class="pre">H}</span></code>, <code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">=</span>
+<span class="pre">sqrt(|s|</span> <span class="pre">/</span> <span class="pre">N)</span></code>, which approximates it to <code class="docutils literal notranslate"><span class="pre">O(sqrt(|s|^3</span> <span class="pre">/</span> <span class="pre">N))</span></code>, and the
+phases about <code class="docutils literal notranslate"><span class="pre">psi_k</span></code> are compiled from the circuit that prepared it:
+the depth grows as <code class="docutils literal notranslate"><span class="pre">(4N</span> <span class="pre">+</span> <span class="pre">3)^k</span></code>. <code class="docutils literal notranslate"><span class="pre">repetitions=N</span></code> emulates that circuit,
+each phase as a rank-one update, at a cost linear in <code class="docutils literal notranslate"><span class="pre">k</span></code>;
+<code class="docutils literal notranslate"><span class="pre">repetitions=None</span></code> applies the exact factor <code class="docutils literal notranslate"><span class="pre">H</span> <span class="pre">-</span> <span class="pre">z_k</span></code> instead.</p>
+<p>The norms multiply to <code class="docutils literal notranslate"><span class="pre">||p(H)|psi_0&gt;||</span></code>: <code class="xref py py-attr docutils literal notranslate"><span class="pre">log_norm</span></code> keeps their
+logarithm, so that, with the thermofield double of
+<a class="reference internal" href="#mpstab.models.double_bracket_algorithms.thermal.thermofield_double" title="mpstab.models.double_bracket_algorithms.thermal.thermofield_double"><code class="xref py py-func docutils literal notranslate"><span class="pre">thermofield_double()</span></code></a>,
+it estimates the partition function.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>repetitions</strong> – group commutators per step, <code class="docutils literal notranslate"><span class="pre">None</span></code> for the exact step.</p></li>
+<li><p><strong>Others</strong> – as
+<a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator" title="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator"><code class="xref py py-class docutils literal notranslate"><span class="pre">DoubleBracketEmulator</span></code></a>.</p></li>
+</ul>
+</dd>
+</dl>
+<p>Example:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.double_bracket_algorithms</span><span class="w"> </span><span class="kn">import</span> <span class="n">DBQSP</span>
+
+<span class="n">n</span> <span class="o">=</span> <span class="mi">8</span>
+<span class="n">H</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="n">j</span> <span class="o">+</span> <span class="s2">&quot;ZZ&quot;</span> <span class="o">+</span> <span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="p">(</span><span class="n">n</span> <span class="o">-</span> <span class="n">j</span> <span class="o">-</span> <span class="mi">2</span><span class="p">):</span> <span class="o">-</span><span class="mf">1.0</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)}</span>
+<span class="n">H</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="n">j</span> <span class="o">+</span> <span class="s2">&quot;X&quot;</span> <span class="o">+</span> <span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="p">(</span><span class="n">n</span> <span class="o">-</span> <span class="n">j</span> <span class="o">-</span> <span class="mi">1</span><span class="p">):</span> <span class="o">-</span><span class="mf">1.0</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span><span class="p">)})</span>
+<span class="n">sim</span> <span class="o">=</span> <span class="n">DBQSP</span><span class="p">(</span><span class="n">H</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">initial_state</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">n</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
+<span class="n">sim</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">roots</span><span class="o">=</span><span class="p">[</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">])</span>   <span class="c1"># (H - 2)^3: away from E = 2</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sim</span><span class="o">.</span><span class="n">energy</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">sim</span><span class="o">.</span><span class="n">history</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">&quot;energy&quot;</span><span class="p">])</span>
+<span class="c1"># True</span>
+</pre></div>
+</div>
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqsp.DBQSP.parameters">
+<span class="sig-name descname"><span class="pre">parameters</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">complex</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/dbqsp.html#DBQSP.parameters"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqsp.DBQSP.parameters" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">(s,</span> <span class="pre">theta,</span> <span class="pre">log</span> <span class="pre">||(H</span> <span class="pre">-</span> <span class="pre">root)|psi&gt;||)</span></code> of a step on the current state.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqsp.DBQSP.run">
+<span class="sig-name descname"><span class="pre">run</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">roots</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">complex</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/dbqsp.html#DBQSP.run"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqsp.DBQSP.run" title="Link to this definition">¶</a></dt>
+<dd><p>One step per root, in order; returns <code class="xref py py-attr docutils literal notranslate"><span class="pre">history</span></code>.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.dbqsp.DBQSP.step">
+<span class="sig-name descname"><span class="pre">step</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">complex</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/dbqsp.html#DBQSP.step"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.dbqsp.DBQSP.step" title="Link to this definition">¶</a></dt>
+<dd><p>Multiply the state by <code class="docutils literal notranslate"><span class="pre">H</span> <span class="pre">-</span> <span class="pre">root</span></code>; returns the step’s history record.</p>
+</dd></dl>
+
+</dd></dl>
+
+<p id="module-mpstab.models.double_bracket_algorithms.thermal">Thermal states through the thermofield double (arXiv:2606.05947).</p>
+<p>The thermofield double of <code class="docutils literal notranslate"><span class="pre">H</span></code> at inverse temperature <code class="docutils literal notranslate"><span class="pre">beta</span></code> purifies the
+Gibbs state on twice the qubits,</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>|TFD(beta)&gt; = sum_i e^{-beta E_i / 2} |i&gt;|i~&gt; / sqrt(Z(beta))
+            = e^{-(beta / 2) (H x 1)} |TFD(0)&gt; / norm,
+</pre></div>
+</div>
+<p>and <code class="docutils literal notranslate"><span class="pre">|TFD(0)&gt;</span></code> is a product of Bell pairs, one per system qubit and its
+ancilla. Tracing out the ancillas leaves <code class="docutils literal notranslate"><span class="pre">e^{-beta</span> <span class="pre">H}</span> <span class="pre">/</span> <span class="pre">Z</span></code>, so preparing the
+TFD is imaginary-time evolution for <code class="docutils literal notranslate"><span class="pre">tau</span> <span class="pre">=</span> <span class="pre">beta</span> <span class="pre">/</span> <span class="pre">2</span></code> from <code class="docutils literal notranslate"><span class="pre">|TFD(0)&gt;</span></code>: with
+<code class="xref py py-class docutils literal notranslate"><span class="pre">DBQITE</span></code> at a fixed step
+<code class="docutils literal notranslate"><span class="pre">s</span> <span class="pre">=</span> <span class="pre">beta</span> <span class="pre">/</span> <span class="pre">(2</span> <span class="pre">k)</span></code> (DB-TFD), or with
+<code class="xref py py-class docutils literal notranslate"><span class="pre">DBQSP</span></code> and the roots of a
+polynomial of <code class="docutils literal notranslate"><span class="pre">e^{-tau</span> <span class="pre">x}</span></code> (poly DB-TFD).</p>
+<p>The system qubit <code class="docutils literal notranslate"><span class="pre">j</span></code> sits at site <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">j</span></code> and its ancilla at <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">j</span> <span class="pre">+</span> <span class="pre">1</span></code>, so
+the Bell pairs are nearest neighbours and the MPS of <code class="docutils literal notranslate"><span class="pre">|TFD(0)&gt;</span></code> has bond
+dimension 2; a term of <code class="docutils literal notranslate"><span class="pre">H</span></code> on <code class="docutils literal notranslate"><span class="pre">w</span></code> consecutive system qubits spans
+<code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">w</span> <span class="pre">-</span> <span class="pre">1</span></code> sites, which the block evolutions allow up to <code class="docutils literal notranslate"><span class="pre">w</span> <span class="pre">=</span> <span class="pre">2</span></code>.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.thermal.imaginary_time_roots">
+<span class="sig-prename descclassname"><span class="pre">mpstab.models.double_bracket_algorithms.thermal.</span></span><span class="sig-name descname"><span class="pre">imaginary_time_roots</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tau</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">degree</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shift</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">slices</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">ndarray</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/thermal.html#imaginary_time_roots"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.thermal.imaginary_time_roots" title="Link to this definition">¶</a></dt>
+<dd><p>Roots of a polynomial of <code class="docutils literal notranslate"><span class="pre">e^{-tau</span> <span class="pre">(x</span> <span class="pre">-</span> <span class="pre">shift)}</span></code> of degree <code class="docutils literal notranslate"><span class="pre">degree</span> <span class="pre">*</span>
+<span class="pre">slices</span></code>, for <code class="xref py py-meth docutils literal notranslate"><span class="pre">run()</span></code>:
+the Taylor polynomial <code class="docutils literal notranslate"><span class="pre">T(y)</span> <span class="pre">=</span> <span class="pre">sum_{i</span> <span class="pre">&lt;=</span> <span class="pre">degree}</span> <span class="pre">(-tau</span> <span class="pre">y</span> <span class="pre">/</span> <span class="pre">slices)^i</span> <span class="pre">/</span> <span class="pre">i!</span></code>
+of one slice <code class="docutils literal notranslate"><span class="pre">tau</span> <span class="pre">/</span> <span class="pre">slices</span></code>, raised to the power <code class="docutils literal notranslate"><span class="pre">slices</span></code>.</p>
+<p>Its error is about <code class="docutils literal notranslate"><span class="pre">slices</span> <span class="pre">(tau</span> <span class="pre">|x</span> <span class="pre">-</span> <span class="pre">shift|</span> <span class="pre">/</span> <span class="pre">slices)^(degree</span> <span class="pre">+</span> <span class="pre">1)</span> <span class="pre">/</span>
+<span class="pre">(degree</span> <span class="pre">+</span> <span class="pre">1)!</span></code>. Slicing keeps the degree of each factor small: the roots
+of a single Taylor polynomial of high degree are ill-conditioned, those of
+a small one are not. The overall factor is irrelevant for the normalized
+state, and <code class="docutils literal notranslate"><span class="pre">shift</span></code>, best near the middle of the spectrum the state
+covers, keeps the polynomial accurate where it matters.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.thermal.thermofield_double">
+<span class="sig-prename descclassname"><span class="pre">mpstab.models.double_bracket_algorithms.thermal.</span></span><span class="sig-name descname"><span class="pre">thermofield_double</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hamiltonian</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/thermal.html#thermofield_double"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.thermal.thermofield_double" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">(terms,</span> <span class="pre">state)</span></code>: <code class="docutils literal notranslate"><span class="pre">H</span> <span class="pre">x</span> <span class="pre">1</span></code> on <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">nqubits</span></code> interleaved sites, as
+<code class="docutils literal notranslate"><span class="pre">{pauli:</span> <span class="pre">coefficient}</span></code> with the constant under the identity, and
+<code class="docutils literal notranslate"><span class="pre">|TFD(0)&gt;</span></code> as a quimb MPS.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>hamiltonian</strong> – any format <a class="reference internal" href="pauli.html#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a>
+accepts, on the <code class="docutils literal notranslate"><span class="pre">nqubits</span></code> system qubits.</p></li>
+<li><p><strong>nqubits</strong> – number of system qubits.</p></li>
+</ul>
+</dd>
+</dl>
 </dd></dl>
 
 <p id="module-mpstab.models.double_bracket_algorithms.evolution">Block TEBD for <code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">t</span> <span class="pre">H}</span></code>, <code class="docutils literal notranslate"><span class="pre">H</span></code> a sum of local Pauli strings.</p>
@@ -752,18 +965,36 @@ bonds.</p>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Double-Bracket Algorithms</a><ul>
+<li><a class="reference internal" href="#db-qite">DB-QITE</a></li>
 <li><a class="reference internal" href="#example">Example</a></li>
+<li><a class="reference internal" href="#db-qsp">DB-QSP</a></li>
+<li><a class="reference internal" href="#thermal-states">Thermal states</a></li>
 <li><a class="reference internal" href="#tutorials">Tutorials</a></li>
-<li><a class="reference internal" href="#module-mpstab.models.double_bracket_algorithms.dbqite">API reference</a><ul>
+<li><a class="reference internal" href="#module-mpstab.models.double_bracket_algorithms.base">API reference</a><ul>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator</span></code></a><ul>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.combine"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.combine()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.energy()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy_variance"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.energy_variance()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.evolve"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.evolve()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.hamiltonian_mpo"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.hamiltonian_mpo</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.phase"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.phase()</span></code></a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE"><code class="docutils literal notranslate"><span class="pre">DBQITE</span></code></a><ul>
-<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.energy"><code class="docutils literal notranslate"><span class="pre">DBQITE.energy()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.greedy_step"><code class="docutils literal notranslate"><span class="pre">DBQITE.greedy_step()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.grid_step"><code class="docutils literal notranslate"><span class="pre">DBQITE.grid_step()</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.hamiltonian_mpo"><code class="docutils literal notranslate"><span class="pre">DBQITE.hamiltonian_mpo</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.run"><code class="docutils literal notranslate"><span class="pre">DBQITE.run()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqite.DBQITE.step"><code class="docutils literal notranslate"><span class="pre">DBQITE.step()</span></code></a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqsp.DBQSP"><code class="docutils literal notranslate"><span class="pre">DBQSP</span></code></a><ul>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqsp.DBQSP.parameters"><code class="docutils literal notranslate"><span class="pre">DBQSP.parameters()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqsp.DBQSP.run"><code class="docutils literal notranslate"><span class="pre">DBQSP.run()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.dbqsp.DBQSP.step"><code class="docutils literal notranslate"><span class="pre">DBQSP.step()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.thermal.imaginary_time_roots"><code class="docutils literal notranslate"><span class="pre">imaginary_time_roots()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.thermal.thermofield_double"><code class="docutils literal notranslate"><span class="pre">thermofield_double()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD"><code class="docutils literal notranslate"><span class="pre">BlockTEBD</span></code></a><ul>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD.evolve"><code class="docutils literal notranslate"><span class="pre">BlockTEBD.evolve()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD.schedule"><code class="docutils literal notranslate"><span class="pre">BlockTEBD.schedule()</span></code></a></li>

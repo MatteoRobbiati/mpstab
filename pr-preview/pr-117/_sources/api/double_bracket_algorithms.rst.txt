@@ -6,6 +6,13 @@ Hamiltonian evolutions and reflections about the current state, so the depth
 of the circuit grows exponentially with the number of steps. mpstab emulates
 the algorithm instead of the circuit.
 
+Every emulator applies the phases about the current state as rank-one updates
+(:class:`~mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator`),
+so the cost of a step does not grow with the step number.
+
+DB-QITE
+-------
+
 :class:`~mpstab.models.double_bracket_algorithms.DBQITE` runs double-bracket
 imaginary-time evolution (DB-QITE). The reflection about the current state is a
 rank-one update, so one step is one Hamiltonian evolution, one overlap and one
@@ -40,6 +47,55 @@ Example
     print(sim.energy() < sim.history[0]["energy"])
     # True
 
+DB-QSP
+------
+
+:class:`~mpstab.models.double_bracket_algorithms.DBQSP` runs double-bracket
+quantum signal processing (`arXiv:2504.01077
+<https://arxiv.org/abs/2504.01077>`_): it prepares ``p(H)|psi_0>``, normalized,
+for a polynomial given by its roots, one root per step and with no
+post-selection. ``repetitions=None`` applies the exact factor ``H - z`` of each
+step; ``repetitions=N`` emulates the circuit, ``N`` group commutators per step,
+and with it the error the circuit makes. :attr:`~mpstab.models.double_bracket_algorithms.DBQSP.log_norm`
+keeps ``log ||p(H)|psi_0>||``.
+
+.. code-block:: python
+
+    from mpstab.models.double_bracket_algorithms import DBQSP
+
+    sim = DBQSP(H, n, initial_state=[0] * n, max_bond_dimension=32)
+    sim.run(roots=[2.0, 2.0, 2.0])
+    print(sim.energy() < sim.history[0]["energy"])
+    # True
+
+Thermal states
+--------------
+
+:func:`~mpstab.models.double_bracket_algorithms.thermofield_double` doubles the
+qubits into the thermofield double (`arXiv:2606.05947
+<https://arxiv.org/abs/2606.05947>`_), whose ancillas purify the Gibbs state:
+imaginary-time evolution from ``|TFD(0)>``, a product of Bell pairs, for
+``beta / 2`` leaves ``e^{-beta H} / Z`` on the system. Either emulator gets
+there:
+
+.. code-block:: python
+
+    from mpstab.models.double_bracket_algorithms import (
+        DBQITE, DBQSP, imaginary_time_roots, thermofield_double,
+    )
+
+    beta = 1.0
+    terms, tfd = thermofield_double(H, n)  # 2 n qubits, system and ancilla interleaved
+
+    # DB-TFD: DB-QITE steps of fixed duration beta / (2 k)
+    vanilla = DBQITE(terms, 2 * n, tfd, max_bond_dimension=32)
+    vanilla.run(20, s=beta / 40)
+
+    # poly DB-TFD: DB-QSP with a polynomial of exp(-beta x / 2)
+    poly = DBQSP(terms, 2 * n, tfd, max_bond_dimension=32)
+    poly.run(imaginary_time_roots(beta / 2, degree=12))
+    print(poly.energy())  # the Gibbs energy <H>_beta
+
 Tutorials
 ---------
 
@@ -53,7 +109,16 @@ Tutorials
 API reference
 -------------
 
+.. automodule:: mpstab.models.double_bracket_algorithms.base
+   :members:
+
 .. automodule:: mpstab.models.double_bracket_algorithms.dbqite
+   :members:
+
+.. automodule:: mpstab.models.double_bracket_algorithms.dbqsp
+   :members:
+
+.. automodule:: mpstab.models.double_bracket_algorithms.thermal
    :members:
 
 .. automodule:: mpstab.models.double_bracket_algorithms.evolution
