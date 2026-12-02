@@ -374,9 +374,8 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">constant</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">hamiltonian</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">chi</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dt</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span> <span class="o">=</span> <span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">dt</span><span class="p">,</span> <span class="n">cutoff</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">engine</span> <span class="o">=</span> <span class="n">QuimbEngine</span><span class="p">(</span><span class="n">svd_cutoff</span><span class="o">=</span><span class="n">cutoff</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">evolution</span> <span class="o">=</span> <span class="n">BlockTEBD</span><span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">terms</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="n">order</span><span class="p">,</span> <span class="n">reverse_layers</span><span class="o">=</span><span class="n">reverse_layers</span>
-        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_evolution_options</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">order</span><span class="o">=</span><span class="n">order</span><span class="p">,</span> <span class="n">reverse_layers</span><span class="o">=</span><span class="n">reverse_layers</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_evolution</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">initial_state</span><span class="p">,</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span><span class="p">):</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">state</span> <span class="o">=</span> <span class="n">initial_state</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">state</span><span class="o">.</span><span class="n">normalize</span><span class="p">()</span>
@@ -402,11 +401,26 @@
 <a class="viewcode-back" href="../../../../api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy_variance">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">energy_variance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;``(&lt;H&gt;, &lt;H^2&gt; - &lt;H&gt;^2)`` on ``state`` (the current state by default).&quot;&quot;&quot;</span>
-        <span class="n">state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">state</span> <span class="k">if</span> <span class="n">state</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">state</span>
-        <span class="n">h_state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hamiltonian_mpo</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
+        <span class="n">energy</span><span class="p">,</span> <span class="n">variance</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_moments</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">state</span> <span class="k">if</span> <span class="n">state</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">state</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">energy</span><span class="p">,</span> <span class="n">variance</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_moments</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;``(&lt;H&gt;, variance, H&#39;|state&gt;)``, with ``H&#39;`` the Hamiltonian without its constant.&quot;&quot;&quot;</span>
+        <span class="n">h_state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">apply_hamiltonian</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
         <span class="n">mean</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">H</span> <span class="o">@</span> <span class="n">h_state</span><span class="p">))</span>
         <span class="n">square</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">h_state</span><span class="o">.</span><span class="n">H</span> <span class="o">@</span> <span class="n">h_state</span><span class="p">))</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">constant</span> <span class="o">+</span> <span class="n">mean</span><span class="p">,</span> <span class="nb">max</span><span class="p">(</span><span class="n">square</span> <span class="o">-</span> <span class="n">mean</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">constant</span> <span class="o">+</span> <span class="n">mean</span><span class="p">,</span> <span class="nb">max</span><span class="p">(</span><span class="n">square</span> <span class="o">-</span> <span class="n">mean</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">),</span> <span class="n">h_state</span>
+
+<div class="viewcode-block" id="DoubleBracketEmulator.apply_hamiltonian">
+<a class="viewcode-back" href="../../../../api/double_bracket_algorithms.html#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.apply_hamiltonian">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">apply_hamiltonian</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">qtn</span><span class="o">.</span><span class="n">MatrixProductState</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;``H|state&gt;`` without the constant, compressed to the bond cap.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">hamiltonian_mpo</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span>
+            <span class="n">state</span><span class="p">,</span> <span class="n">compress</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">max_bond</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">chi</span><span class="p">,</span> <span class="n">cutoff</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span>
+        <span class="p">)</span></div>
 
 
     <span class="nd">@property</span>
@@ -417,6 +431,18 @@
             <span class="n">mpo</span><span class="o">.</span><span class="n">compress</span><span class="p">(</span><span class="n">cutoff</span><span class="o">=</span><span class="mf">1e-14</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_hamiltonian_mpo</span> <span class="o">=</span> <span class="n">mpo</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hamiltonian_mpo</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">evolution</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">BlockTEBD</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The block TEBD of ``e^{i t H}``, built on first use: algorithms that</span>
+<span class="sd">        never evolve, such as exact DB-QSP steps, accept terms of any width.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_evolution</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_evolution</span> <span class="o">=</span> <span class="n">BlockTEBD</span><span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">_evolution_options</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_evolution</span>
 
     <span class="c1"># -- operations ----------------------------------------------------------</span>
 

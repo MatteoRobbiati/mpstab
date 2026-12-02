@@ -461,6 +461,12 @@ to run them on a GPU.</p></li>
 </dd>
 </dl>
 <dl class="py method">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.apply_hamiltonian">
+<span class="sig-name descname"><span class="pre">apply_hamiltonian</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">MatrixProductState</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/base.html#DoubleBracketEmulator.apply_hamiltonian"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.apply_hamiltonian" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">H|state&gt;</span></code> without the constant, compressed to the bond cap.</p>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.combine">
 <span class="sig-name descname"><span class="pre">combine</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">first</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">second</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficient</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">complex</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">MatrixProductState</span></span></span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/base.html#DoubleBracketEmulator.combine"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.combine" title="Link to this definition">¶</a></dt>
 <dd><p><code class="docutils literal notranslate"><span class="pre">first</span> <span class="pre">+</span> <span class="pre">coefficient</span> <span class="pre">*</span> <span class="pre">second</span></code>, compressed and normalized.</p>
@@ -476,6 +482,18 @@ to run them on a GPU.</p></li>
 <dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy_variance">
 <span class="sig-name descname"><span class="pre">energy_variance</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">state</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductState</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/double_bracket_algorithms/base.html#DoubleBracketEmulator.energy_variance"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy_variance" title="Link to this definition">¶</a></dt>
 <dd><p><code class="docutils literal notranslate"><span class="pre">(&lt;H&gt;,</span> <span class="pre">&lt;H^2&gt;</span> <span class="pre">-</span> <span class="pre">&lt;H&gt;^2)</span></code> on <code class="docutils literal notranslate"><span class="pre">state</span></code> (the current state by default).</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.evolution">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">evolution</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.evolution.BlockTEBD" title="mpstab.models.double_bracket_algorithms.evolution.BlockTEBD"><span class="pre">BlockTEBD</span></a></span><a class="headerlink" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.evolution" title="Link to this definition">¶</a></dt>
+<dd><p>algorithms that
+never evolve, such as exact DB-QSP steps, accept terms of any width.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>The block TEBD of <code class="docutils literal notranslate"><span class="pre">e^{i</span> <span class="pre">t</span> <span class="pre">H}</span></code>, built on first use</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -680,6 +698,11 @@ of a single Taylor polynomial of high degree are ill-conditioned, those of
 a small one are not. The overall factor is irrelevant for the normalized
 state, and <code class="docutils literal notranslate"><span class="pre">shift</span></code>, best near the middle of the spectrum the state
 covers, keeps the polynomial accurate where it matters.</p>
+<p>The bound must hold over the whole spectrum, not only where the state
+starts: a truncated Taylor polynomial grows with <code class="docutils literal notranslate"><span class="pre">|x</span> <span class="pre">-</span> <span class="pre">shift|</span></code> where
+<code class="docutils literal notranslate"><span class="pre">e^{-tau</span> <span class="pre">(x</span> <span class="pre">-</span> <span class="pre">shift)}</span></code> decays, so with <code class="docutils literal notranslate"><span class="pre">tau</span> <span class="pre">|x</span> <span class="pre">-</span> <span class="pre">shift|</span> <span class="pre">/</span> <span class="pre">slices</span></code>
+beyond about 2 it amplifies the highest energies instead of damping them.
+Take <code class="docutils literal notranslate"><span class="pre">slices</span></code> of at least <code class="docutils literal notranslate"><span class="pre">tau</span></code> times the spectral range over 2.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -981,9 +1004,11 @@ bonds.</p>
 <li><a class="reference internal" href="#tutorials">Tutorials</a></li>
 <li><a class="reference internal" href="#module-mpstab.models.double_bracket_algorithms.base">API reference</a><ul>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator</span></code></a><ul>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.apply_hamiltonian"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.apply_hamiltonian()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.combine"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.combine()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.energy()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.energy_variance"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.energy_variance()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.evolution"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.evolution</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.evolve"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.evolve()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.hamiltonian_mpo"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.hamiltonian_mpo</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator.phase"><code class="docutils literal notranslate"><span class="pre">DoubleBracketEmulator.phase()</span></code></a></li>

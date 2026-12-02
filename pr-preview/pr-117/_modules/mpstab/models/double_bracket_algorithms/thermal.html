@@ -386,6 +386,12 @@
 <span class="sd">    a small one are not. The overall factor is irrelevant for the normalized</span>
 <span class="sd">    state, and ``shift``, best near the middle of the spectrum the state</span>
 <span class="sd">    covers, keeps the polynomial accurate where it matters.</span>
+
+<span class="sd">    The bound must hold over the whole spectrum, not only where the state</span>
+<span class="sd">    starts: a truncated Taylor polynomial grows with ``|x - shift|`` where</span>
+<span class="sd">    ``e^{-tau (x - shift)}`` decays, so with ``tau |x - shift| / slices``</span>
+<span class="sd">    beyond about 2 it amplifies the highest energies instead of damping them.</span>
+<span class="sd">    Take ``slices`` of at least ``tau`` times the spectral range over 2.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">step</span> <span class="o">=</span> <span class="n">tau</span> <span class="o">/</span> <span class="n">slices</span>
     <span class="n">coefficients</span> <span class="o">=</span> <span class="p">[(</span><span class="o">-</span><span class="n">step</span><span class="p">)</span> <span class="o">**</span> <span class="n">i</span> <span class="o">/</span> <span class="n">factorial</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">degree</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)]</span>
