@@ -245,9 +245,12 @@
 <li class="toctree-l2"><a class="reference internal" href="echo.html">Echo benchmark: mpstab vs Pauli propagation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="free_fermions.html">Free fermions: an exact check at 100 qubits</a></li>
 <li class="toctree-l2"><a class="reference internal" href="frameworks.html">mpstab, qibojit and PauliPropagation.jl: who wins where</a></li>
-<li class="toctree-l2"><a class="reference internal" href="dbqite_at_scale.html">Double-bracket QITE at scale</a></li>
-<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">DB-QITE on a noisy device: cutting Qrisp’s circuit</a></li>
-<li class="toctree-l2"><a class="reference internal" href="thermal_states.html">Thermal states with double-bracket algorithms</a></li>
+<li class="toctree-l2 current has-children"><a class="reference internal" href="double_bracket.html">Double-Bracket Algorithms</a><input aria-label="Toggle navigation of Double-Bracket Algorithms" checked="" class="toctree-checkbox" id="toctree-checkbox-3" name="toctree-checkbox-3" role="switch" type="checkbox"/><label for="toctree-checkbox-3"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l3"><a class="reference internal" href="dbqite_at_scale.html">Double-bracket QITE at scale</a></li>
+<li class="toctree-l3 current current-page"><a class="current reference internal" href="#">DB-QITE on a noisy device: cutting Qrisp’s circuit</a></li>
+<li class="toctree-l3"><a class="reference internal" href="thermal_states.html">Thermal states with double-bracket algorithms</a></li>
+</ul>
+</li>
 </ul>
 </li>
 </ul>
@@ -409,6 +412,14 @@ step 4:  2404 CZ, energy -4.0025
 </section>
 <section id="2.-Cutting-the-circuit">
 <h2>2. Cutting the circuit<a class="headerlink" href="#2.-Cutting-the-circuit" title="Link to this heading">¶</a></h2>
+<p><strong>The idea.</strong> Write the circuit as a head followed by a tail, <span class="math">\(U = T\,H_{\rm d}\)</span>. The energy we want is</p>
+<div class="math-wrapper docutils container">
+<div class="math">
+\[\langle O\rangle = \langle 0|\,U^\dagger O\, U\,|0\rangle = \langle 0|\,H_{\rm d}^\dagger\;\big(T^\dagger O\, T\big)\;H_{\rm d}\,|0\rangle .
+
+\]</div>
+</div>
+<p>Instead of running the tail and then measuring <span class="math">\(O\)</span>, the device runs only the head and measures <span class="math">\(O_{\rm tail} = T^\dagger O\, T\)</span>: the observable the tail would have turned <span class="math">\(O\)</span> into. mpstab computes <span class="math">\(O_{\rm tail}\)</span> classically, as a matrix product operator. Nothing is approximated; the work is only moved from the device to the classical computer.</p>
 <p><code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code> writes the circuit as a Clifford frame and a sequence of <a class="reference internal" href="../methods/hqsmpo/index.html#the-head-tail-split"><span class="std std-ref">dressed Pauli rotations</span></a>, one per non-Clifford gate. A cut is a position in that sequence. With <code class="docutils literal notranslate"><span class="pre">head=&quot;original&quot;</span></code> the head is the <a class="reference internal" href="../methods/hqsmpo/original_head.html"><span class="doc">original circuit</span></a> up to the gate of the cut rotation, so the device runs exactly Qrisp’s first gates, with no resynthesis: what changes with the cut is only where the circuit stops.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[3]:
@@ -447,7 +458,8 @@ step 4:  2404 CZ, energy -4.0025
 <img alt="../_images/tutorials_dbqite_on_hardware_7_1.png" src="../_images/tutorials_dbqite_on_hardware_7_1.png" />
 </div>
 </div>
-<p>The head shrinks linearly with the cut. The tail does not disappear, though: folded into <span class="math">\(H\)</span> it becomes a sum of many Pauli strings, grouped into qubit-wise commuting <strong>settings</strong>, one measurement basis each, that share the shot budget.</p>
+<p>The head shrinks linearly with the cut. The tail does not disappear, though: <span class="math">\(O_{\rm tail}\)</span> is a sum of many Pauli strings, where <span class="math">\(H\)</span> had 17. A device measures a Pauli string by measuring every qubit in the basis of its letter, <span class="math">\(X\)</span>, <span class="math">\(Y\)</span> or <span class="math">\(Z\)</span>, and multiplying the outcomes. Strings that agree letter by letter wherever both act (<em>qubit-wise commuting</em>) can share the same measured bitstrings, so they are grouped into <strong>settings</strong>, one measurement basis and one circuit
+each. The shot budget is split among the settings: the more settings, the fewer shots each, and the larger the statistical error.</p>
 <p>On 8 qubits the folded observable can be expanded into all its Pauli strings, exactly: <code class="docutils literal notranslate"><span class="pre">`PauliSampling(n_string_samples=None)</span></code> &lt;../api/qpu.rst&gt;`__ does so, and the estimate then carries no truncation bias. On larger registers the strings are sampled instead.</p>
 <p><code class="docutils literal notranslate"><span class="pre">HQSMPO.plan</span></code> builds the circuits and the shot allocation, the first of the <a class="reference internal" href="../methods/hqsmpo/index.html#three-stages"><span class="std std-ref">three stages</span></a> of a hardware run. We build one plan per cut, reused at every noise level below; a cut at 100% is Qrisp’s circuit as it is, with <span class="math">\(H\)</span> measured directly.</p>
 <div class="nbinput docutils container">
@@ -481,7 +493,9 @@ HQSMPO, cut at 50%  : 119 CZ, 6561 settings (19.4 s)
 </section>
 <section id="3.-On-a-noisy-device">
 <h2>3. On a noisy device<a class="headerlink" href="#3.-On-a-noisy-device" title="Link to this heading">¶</a></h2>
-<p>The device is a <code class="docutils literal notranslate"><span class="pre">`DensityMatrixNoiseSimulator</span></code> &lt;../api/qibo_tools.rst&gt;`__: it samples shots from the exact density matrix of each circuit under a <code class="docutils literal notranslate"><span class="pre">`NoiseModel</span></code> &lt;../api/noise.rst&gt;`__ (see the <a class="reference internal" href="noise.html"><span class="doc">noise tutorial</span></a>). Ours adds depolarizing noise of strength <span class="math">\(p\)</span> after every CZ, a simple model of today’s two-qubit gate errors (<span class="math">\(p \sim 10^{-3}\)</span>). Every plan runs with the same 100 000 shots.</p>
+<p>The device is a <code class="docutils literal notranslate"><span class="pre">`DensityMatrixNoiseSimulator</span></code> &lt;../api/qibo_tools.rst&gt;`__: it samples shots from the exact density matrix of each circuit under a <code class="docutils literal notranslate"><span class="pre">`NoiseModel</span></code> &lt;../api/noise.rst&gt;`__ (see the <a class="reference internal" href="noise.html"><span class="doc">noise tutorial</span></a>). Ours adds depolarizing noise of strength <span class="math">\(p\)</span> after every CZ, a simple model of today’s two-qubit gate errors (<span class="math">\(p \sim 10^{-3}\)</span>): with probability <span class="math">\(p\)</span> the state of the two qubits is replaced by the fully mixed one,
+<span class="math">\(\rho \to (1-p)\rho + p\,\mathbb{1}/4\)</span>.</p>
+<p>What does that do to an energy? Each noisy gate multiplies every Pauli string acting on its qubits by <span class="math">\((1-p)\)</span>, so the expectation value of a string shrinks with every noisy gate in its past light cone. Every measured string fades towards zero, and the measured energy with it: <span class="math">\(H\)</span> is traceless, so zero is its value on the fully mixed state. The fewer CZ gates the device runs, the less it fades. Every plan runs with the same 100 000 shots.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[5]:
 </pre></div>
@@ -539,6 +553,7 @@ HQSMPO, cut at 50%  : 0.006±0.114  0.138±0.115  0.192±0.115  0.423±0.115  1.
 <img alt="../_images/tutorials_dbqite_on_hardware_13_0.png" src="../_images/tutorials_dbqite_on_hardware_13_0.png" />
 </div>
 </div>
+<p><strong>Reading the plot.</strong> Each point is the distance from the exact energy; the error bars are the shot noise. Without noise (<span class="math">\(p = 0\)</span>) all three agree with the exact energy within their error bars, Qrisp’s with the smallest ones, since it measures only two settings. As <span class="math">\(p\)</span> grows, the error of the full circuit grows fastest: it runs the most CZ gates.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[7]:
 </pre></div>
@@ -560,9 +575,10 @@ HQSMPO, cut at 50%  : 0.006±0.114  0.138±0.115  0.192±0.115  0.423±0.115  1.
 <div class="prompt empty docutils container">
 </div>
 <div class="output_area docutils container">
-<img alt="../_images/tutorials_dbqite_on_hardware_14_0.png" src="../_images/tutorials_dbqite_on_hardware_14_0.png" />
+<img alt="../_images/tutorials_dbqite_on_hardware_15_0.png" src="../_images/tutorials_dbqite_on_hardware_15_0.png" />
 </div>
 </div>
+<p><strong>Reading the plot.</strong> The ratio of each cut’s error to Qrisp’s, at the same noise level: below 1 the cut circuit is closer to the exact energy.</p>
 </section>
 <section id="4.-What-the-cut-buys,-and-what-it-costs">
 <h2>4. What the cut buys, and what it costs<a class="headerlink" href="#4.-What-the-cut-buys,-and-what-it-costs" title="Link to this heading">¶</a></h2>

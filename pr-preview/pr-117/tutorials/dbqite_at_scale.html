@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="DB-QITE on a noisy device: cutting Qrisp’s circuit" href="dbqite_on_hardware.html"><link rel="prev" title="mpstab, qibojit and PauliPropagation.jl: who wins where" href="frameworks.html">
+<link rel="index" title="Index" href="../genindex.html"><link rel="search" title="Search" href="../search.html"><link rel="next" title="DB-QITE on a noisy device: cutting Qrisp’s circuit" href="dbqite_on_hardware.html"><link rel="prev" title="Double-Bracket Algorithms" href="double_bracket.html">
         <link rel="prefetch" href="../_static/logo/mpstab_logo_light.svg" as="image">
         <link rel="prefetch" href="../_static/logo/mpstab_logo_dark.svg" as="image">
 
@@ -245,9 +245,12 @@
 <li class="toctree-l2"><a class="reference internal" href="echo.html">Echo benchmark: mpstab vs Pauli propagation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="free_fermions.html">Free fermions: an exact check at 100 qubits</a></li>
 <li class="toctree-l2"><a class="reference internal" href="frameworks.html">mpstab, qibojit and PauliPropagation.jl: who wins where</a></li>
-<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">Double-bracket QITE at scale</a></li>
-<li class="toctree-l2"><a class="reference internal" href="dbqite_on_hardware.html">DB-QITE on a noisy device: cutting Qrisp’s circuit</a></li>
-<li class="toctree-l2"><a class="reference internal" href="thermal_states.html">Thermal states with double-bracket algorithms</a></li>
+<li class="toctree-l2 current has-children"><a class="reference internal" href="double_bracket.html">Double-Bracket Algorithms</a><input aria-label="Toggle navigation of Double-Bracket Algorithms" checked="" class="toctree-checkbox" id="toctree-checkbox-3" name="toctree-checkbox-3" role="switch" type="checkbox"/><label for="toctree-checkbox-3"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l3 current current-page"><a class="current reference internal" href="#">Double-bracket QITE at scale</a></li>
+<li class="toctree-l3"><a class="reference internal" href="dbqite_on_hardware.html">DB-QITE on a noisy device: cutting Qrisp’s circuit</a></li>
+<li class="toctree-l3"><a class="reference internal" href="thermal_states.html">Thermal states with double-bracket algorithms</a></li>
+</ul>
+</li>
 </ul>
 </li>
 </ul>
@@ -311,28 +314,30 @@
         <article role="main" id="furo-main-content">
           <section id="Double-bracket-QITE-at-scale">
 <h1>Double-bracket QITE at scale<a class="headerlink" href="#Double-bracket-QITE-at-scale" title="Link to this heading">¶</a></h1>
-<p>Double-bracket quantum imaginary-time evolution (DB-QITE, <a class="reference external" href="https://arxiv.org/abs/2412.04554">arXiv:2412.04554</a>) prepares ground states with a recursion of Hamiltonian evolutions and reflections about the current state:</p>
+<p>Double-bracket quantum imaginary-time evolution (DB-QITE, <a class="reference external" href="https://arxiv.org/abs/2412.04554">arXiv:2412.04554</a>) prepares ground states on a quantum computer with a short recursion: evolve under <span class="math">\(H\)</span>, apply a phase about the current state, evolve back,</p>
 <div class="math-wrapper docutils container">
 <div class="math">
 \[|\psi_{k+1}\rangle = e^{i\sqrt{s_k}\,H}\, e^{i\sqrt{s_k}\,\psi_k}\, e^{-i\sqrt{s_k}\,H}\, |\psi_k\rangle, \qquad \psi_k = |\psi_k\rangle\langle\psi_k| .
 
 \]</div>
 </div>
-<p>On a quantum computer the reflection <span class="math">\(e^{i\sqrt{s}\,\psi_k}\)</span> is compiled from the circuit that prepared <span class="math">\(|\psi_k\rangle\)</span>, so the circuit depth grows as <span class="math">\(3^k\)</span>. A circuit simulator inherits that growth.</p>
-<p>mpstab emulates the algorithm instead of the circuit. Since <span class="math">\(e^{it\psi} = 1 + (e^{it}-1)|\psi\rangle\langle\psi|\)</span>, one step is exactly</p>
+<p>Each step is a unitary that mimics a slice <span class="math">\(s_k\)</span> of imaginary time, so the energy goes down step by step; the <a class="reference internal" href="double_bracket.html"><span class="doc">double-bracket guide</span></a> derives it. On a device the phase <span class="math">\(e^{i\sqrt{s}\,\psi_k}\)</span> needs the circuit that prepared <span class="math">\(|\psi_k\rangle\)</span>, three times per step, so the circuit grows as <span class="math">\(3^k\)</span>.</p>
+<p>mpstab simulates the algorithm instead of the circuit. The phase is a rank-one update, <span class="math">\(e^{it\psi} = 1 + (e^{it}-1)|\psi\rangle\langle\psi|\)</span>, so a step is exactly</p>
 <div class="math-wrapper docutils container">
 <div class="math">
-\[|\psi_{k+1}\rangle = |\psi_k\rangle + (e^{it}-1)\,\langle\psi_k|e^{-itH}|\psi_k\rangle\; e^{itH}|\psi_k\rangle, \qquad t = \sqrt{s_k},
+\[|\psi_{k+1}\rangle = |\psi_k\rangle + (e^{it}-1)\,\langle\psi_k|e^{-itH}|\psi_k\rangle\; e^{itH}|\psi_k\rangle, \qquad t = \sqrt{s_k}.
 
 \]</div>
 </div>
-<p>one Hamiltonian evolution, one overlap and one compressed sum of two matrix product states. The cost per step does not grow with <span class="math">\(k\)</span>, and the identity holds for any unitary in place of <span class="math">\(e^{-itH}\)</span>, Trotter circuits included. The companion tutorial <a class="reference internal" href="dbqite_on_hardware.html"><span class="doc">DB-QITE on a noisy device</span></a> runs the circuits themselves on a simulated device.</p>
+<p>Read it from right to left: evolve the state, <span class="math">\(e^{itH}|\psi_k\rangle\)</span>; compute how much of the old state it still contains, the overlap <span class="math">\(\langle\psi_k|e^{-itH}|\psi_k\rangle\)</span>; add the evolved state, with that weight, to the old one. With the state stored as a matrix product state (MPS), that is one evolution, one overlap and one compressed sum, whatever the step number. The identity holds for any unitary in place of <span class="math">\(e^{-itH}\)</span>, so the Trotter circuit a device runs can be
+emulated exactly too.</p>
 <p>In this tutorial you will:</p>
 <ol class="arabic simple">
 <li><p>reproduce the published DB-QITE numbers;</p></li>
 <li><p>run DB-QITE on 50 qubits for an easy Hamiltonian (Heisenberg) and a hard one (frustrated <span class="math">\(J_1\)</span>-<span class="math">\(J_2\)</span>);</p></li>
 <li><p>see how the cost compares with statevector simulation and with Qrisp, the framework used in the paper.</p></li>
 </ol>
+<p>The companion tutorial <a class="reference internal" href="dbqite_on_hardware.html"><span class="doc">DB-QITE on a noisy device</span></a> runs the circuits themselves on a simulated device.</p>
 <section id="Setup">
 <h2>Setup<a class="headerlink" href="#Setup" title="Link to this heading">¶</a></h2>
 <div class="nbinput nblast docutils container">
@@ -367,7 +372,13 @@
 
 \]</div>
 </div>
-<p>As in the paper, the recursion runs with <span class="math">\(H/10\)</span> and the initial state is a product of singlets. A DMRG ground state gives the reference energy and fidelity.</p>
+<p>The helpers below build three things:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">singlets(L)</span></code>, the initial state: a singlet <span class="math">\((|01\rangle - |10\rangle)/\sqrt 2\)</span> on each pair of neighbours (0,1), (2,3), …. It is the warm start of the paper, with energy <span class="math">\(-3\)</span> per pair, already close to the antiferromagnetic ground state, and an MPS of bond dimension 2.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ground_state(terms,</span> <span class="pre">L)</span></code>, the reference: the ground state and its energy <span class="math">\(E_0\)</span> from DMRG, against which we measure the energy and the fidelity <span class="math">\(F = |\langle\psi_k|{\rm gs}\rangle|^2\)</span>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">time_axis</span></code>, which adds the cumulative wall time on top of the step axis of a plot.</p></li>
+</ul>
+<p>As in the paper the recursion runs with <span class="math">\(H/10\)</span> (<code class="docutils literal notranslate"><span class="pre">ALPHA</span></code>), which sets the scale of the step durations <span class="math">\(s_k\)</span>; energies are reported for <span class="math">\(H\)</span>.</p>
 <div class="nbinput nblast docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[2]:
 </pre></div>
@@ -434,7 +445,12 @@
 </section>
 <section id="1.-Reproducing-the-paper">
 <h2>1. Reproducing the paper<a class="headerlink" href="#1.-Reproducing-the-paper" title="Link to this heading">¶</a></h2>
-<p>The paper’s circuit approximates every <span class="math">\(e^{\pm itH}\)</span> by two second-order Trotter steps (odd bonds first) and picks <span class="math">\(s_k\)</span> among 20 values in <span class="math">\([0.01, 1.5]\)</span>. <code class="docutils literal notranslate"><span class="pre">`DBQITE</span></code> &lt;../api/double_bracket_algorithms.rst&gt;`__ emulates exactly that circuit with <code class="docutils literal notranslate"><span class="pre">order=2,</span> <span class="pre">trotter_steps=2,</span> <span class="pre">reverse_layers=True</span></code>, and <code class="docutils literal notranslate"><span class="pre">grid_step</span></code> picks the step the same way. The published energies for <span class="math">\(L=12\)</span> come from the authors’ code.</p>
+<p>First a check against the published numbers, on 12 qubits. At each step the paper’s circuit tries 20 durations <span class="math">\(s\)</span> in <span class="math">\([0.01, 1.5]\)</span> and keeps the one with the lowest energy, and every <span class="math">\(e^{\pm itH}\)</span> in it is two second-order Trotter steps, odd bonds first. <code class="docutils literal notranslate"><span class="pre">`DBQITE</span></code> &lt;../api/double_bracket_algorithms.rst&gt;`__ emulates exactly that circuit:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">order=2,</span> <span class="pre">trotter_steps=2,</span> <span class="pre">reverse_layers=True</span></code> give each evolution the same Trotter circuit;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">grid_step(grid)</span></code> builds the 20 candidates and keeps the best, as the paper does.</p></li>
+</ul>
+<p>The published energies come from the authors’ code.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[3]:
 </pre></div>
@@ -469,11 +485,24 @@
  5  0.7158  -20.502427  -20.502422
 </pre></div></div>
 </div>
-<p>The emulator reproduces the published energies and step choices. Each step, with its 20 trial steps, takes a fraction of a second.</p>
+<p>The emulator reproduces the published energies, to about <span class="math">\(10^{-5}\)</span>, and the same choices of <span class="math">\(s_k\)</span>. Each step, with its 20 trial states, takes a fraction of a second.</p>
 </section>
 <section id="2.-An-easy-Hamiltonian-at-scale:-Heisenberg-on-50-qubits">
 <h2>2. An easy Hamiltonian at scale: Heisenberg on 50 qubits<a class="headerlink" href="#2.-An-easy-Hamiltonian-at-scale:-Heisenberg-on-50-qubits" title="Link to this heading">¶</a></h2>
-<p>For the ideal algorithm we let mpstab evolve with fourth-order Trotter steps of <span class="math">\(dt = 0.05\)</span> (practically exact) and choose each <span class="math">\(s_k\)</span> optimally: <code class="docutils literal notranslate"><span class="pre">greedy_step</span></code> reads the energy after the step off a single evolution, for every <span class="math">\(s\)</span> at once.</p>
+<p>Now the ideal algorithm, on 50 qubits. Three choices differ from the paper’s circuit:</p>
+<ul>
+<li><p><strong>Exact evolutions.</strong> Fourth-order Trotter steps of <span class="math">\(dt = 0.05\)</span> make <span class="math">\(e^{itH}\)</span> practically exact.</p></li>
+<li><p><strong>Optimal steps.</strong> <code class="docutils literal notranslate"><span class="pre">greedy_step</span></code> picks the <span class="math">\(s_k\)</span> that lowers the energy most. Since <span class="math">\(e^{itH}\)</span> commutes with <span class="math">\(H\)</span>, the energy after a step of duration <span class="math">\(s = t^2\)</span> follows from two numbers, <span class="math">\(g = \langle\psi|e^{itH}|\psi\rangle\)</span> and <span class="math">\(h = \langle\psi|H\,e^{itH}|\psi\rangle\)</span>:</p>
+<div class="math-wrapper docutils container">
+<div class="math">
+\[E(t) = \frac{E + 2\,{\rm Re}(c\,h) + |c|^2 E}{1 + 2\,{\rm Re}(c\,g) + |c|^2}, \qquad c = (e^{it}-1)\,\bar g .
+
+\]</div>
+</div>
+<p>A single evolution in <span class="math">\(t\)</span> gives <span class="math">\(g\)</span> and <span class="math">\(h\)</span>, hence the energy, for every <span class="math">\(s\)</span> at once, instead of building 20 candidates.</p>
+</li>
+<li><p><strong>A bond dimension cap.</strong> <code class="docutils literal notranslate"><span class="pre">max_bond_dimension=64</span></code> bounds the MPS; the discarded weight is tracked in <code class="docutils literal notranslate"><span class="pre">sim.lost</span></code>.</p></li>
+</ul>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[4]:
 </pre></div>
@@ -529,14 +558,15 @@ after 20 steps: E = -87.611894, F = 0.7943, time = 366 s
 <img alt="../_images/tutorials_dbqite_at_scale_9_0.png" src="../_images/tutorials_dbqite_at_scale_9_0.png" />
 </div>
 </div>
+<p><strong>Reading the plot.</strong> The energy drops fast in the first steps and slowly afterwards. This is how imaginary time behaves: a step of duration <span class="math">\(s\)</span> lowers the energy by about <span class="math">\(2sV\)</span>, with <span class="math">\(V\)</span> the energy variance of the current state, and the variance shrinks as the state approaches the ground state. After 20 steps the fidelity with the DMRG ground state is about 0.8 on 50 qubits, a size no statevector simulator can hold, in a few minutes on a laptop (top axis).</p>
 </section>
 <section id="3.-A-hard-Hamiltonian:-frustrated-J_1-J_2">
 <h2>3. A hard Hamiltonian: frustrated <span class="math">\(J_1\)</span>-<span class="math">\(J_2\)</span><a class="headerlink" href="#3.-A-hard-Hamiltonian:-frustrated-J_1-J_2" title="Link to this heading">¶</a></h2>
-<p>With <span class="math">\(J_2 &gt; 0\)</span> the next-nearest-neighbour coupling frustrates the antiferromagnetic order. (At <span class="math">\(J_2 = 0.5\)</span>, the Majumdar-Ghosh point, the singlet product <em>is</em> the ground state, so we take <span class="math">\(J_2 = 0.3\)</span>.)</p>
-<section id="Which-picture-for-the-evolutions?">
-<h3>Which picture for the evolutions?<a class="headerlink" href="#Which-picture-for-the-evolutions?" title="Link to this heading">¶</a></h3>
-<p>On hardware, the evolution <span class="math">\(e^{-itH}\)</span> is compiled into CNOT ladders and single-qubit rotations. Simulating that compiled circuit with <code class="docutils literal notranslate"><span class="pre">`HSMPO</span></code> &lt;../api/evolutors.rst&gt;`__ raises the choice of <a class="reference internal" href="../methods/fidelity_and_approximation.html#choosing-the-clifford-frame"><span class="std std-ref">Clifford frame</span></a>: <code class="docutils literal notranslate"><span class="pre">&quot;full&quot;</span></code> absorbs every Clifford gate into the stabilizer tableau, <code class="docutils literal notranslate"><span class="pre">&quot;local&quot;</span></code> keeps the two-qubit Cliffords on the MPS, and <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code> tries both on the observable’s light cone and keeps the better one. Here
-is one compiled <span class="math">\(J_1\)</span>-<span class="math">\(J_2\)</span> evolution on 16 qubits, from the Néel state:</p>
+<p>With <span class="math">\(J_2 &gt; 0\)</span> the next-nearest-neighbour coupling competes with the nearest-neighbour one: no arrangement of the spins satisfies both, the model is <em>frustrated</em>. Its ground state is more entangled, so the MPS needs a larger bond dimension, and DB-QITE more steps. (At <span class="math">\(J_2 = 0.5\)</span>, the Majumdar-Ghosh point, the singlet product <em>is</em> the ground state, so we take <span class="math">\(J_2 = 0.3\)</span>.)</p>
+<section id="An-aside:-simulating-the-compiled-circuit">
+<h3>An aside: simulating the compiled circuit<a class="headerlink" href="#An-aside:-simulating-the-compiled-circuit" title="Link to this heading">¶</a></h3>
+<p>This subsection is for readers who simulate the <em>compiled</em> evolution with <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> rather than with <code class="docutils literal notranslate"><span class="pre">DBQITE</span></code>. On hardware, <span class="math">\(e^{-itH}\)</span> is compiled into CNOT ladders and single-qubit rotations. Simulating that circuit with <code class="docutils literal notranslate"><span class="pre">`HSMPO</span></code> &lt;../api/evolutors.rst&gt;`__ raises the choice of <a class="reference internal" href="../methods/fidelity_and_approximation.html#choosing-the-clifford-frame"><span class="std std-ref">Clifford frame</span></a>: <code class="docutils literal notranslate"><span class="pre">&quot;full&quot;</span></code> absorbs every Clifford gate into the stabilizer tableau, <code class="docutils literal notranslate"><span class="pre">&quot;local&quot;</span></code> keeps the two-qubit Cliffords on the
+MPS, and <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code> tries both on the observable’s light cone and keeps the better one. Here is one compiled <span class="math">\(J_1\)</span>-<span class="math">\(J_2\)</span> evolution on 16 qubits, from the Néel state:</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[6]:
 </pre></div>
@@ -592,11 +622,11 @@ local frame, chi = 32: error 8.1e-04, 0.5 s
  auto frame, chi = 32: error 1.4e-04, 0.5 s
 </pre></div></div>
 </div>
-<p>On this circuit the full frame is the more accurate one, and <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code> is the safe default when in doubt. <code class="docutils literal notranslate"><span class="pre">DBQITE</span></code> sidesteps the question altogether: it never compiles the evolution into Clifford gates, but applies <span class="math">\(e^{itH}\)</span> directly to the MPS as blocks of the Hamiltonian, three-site blocks here because of the <span class="math">\(J_2\)</span> terms.</p>
+<p>On this circuit the full frame is the more accurate one, and <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code> is the safe default when in doubt. <code class="docutils literal notranslate"><span class="pre">DBQITE</span></code> sidesteps the question: it never compiles the evolution into gates, but applies <span class="math">\(e^{itH}\)</span> directly to the MPS as blocks of the Hamiltonian, three-site blocks here because of the <span class="math">\(J_2\)</span> terms.</p>
 </section>
 <section id="DB-QITE-for-J_1-J_2-on-50-qubits">
 <h3>DB-QITE for <span class="math">\(J_1\)</span>-<span class="math">\(J_2\)</span> on 50 qubits<a class="headerlink" href="#DB-QITE-for-J_1-J_2-on-50-qubits" title="Link to this heading">¶</a></h3>
-<p>Frustration makes the states more entangled, so we check convergence in the bond dimension:</p>
+<p>Is the simulation itself accurate? A simulation with a capped bond dimension is converged when raising the cap no longer changes the result, so we run the same 12 steps at <span class="math">\(\chi = 32\)</span> and <span class="math">\(\chi = 64\)</span>:</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[7]:
 </pre></div>
@@ -656,16 +686,17 @@ chi = 64: E = -78.104873 (E_0 = -78.342731), F = 0.7583, time = 989 s
 <div class="prompt empty docutils container">
 </div>
 <div class="output_area docutils container">
-<img alt="../_images/tutorials_dbqite_at_scale_14_0.png" src="../_images/tutorials_dbqite_at_scale_14_0.png" />
+<img alt="../_images/tutorials_dbqite_at_scale_15_0.png" src="../_images/tutorials_dbqite_at_scale_15_0.png" />
 </div>
 </div>
+<p><strong>Reading the plot.</strong> The two bond dimensions give energies within <span class="math">\(10^{-4}\)</span> of each other, relative: the simulation is converged, and what separates the state from the ground state is the algorithm, 12 steps of it, not the simulation. Frustration shows in a lower fidelity than for Heisenberg after the same number of steps.</p>
 </section>
 </section>
 <section id="4.-How-the-cost-scales">
 <h2>4. How the cost scales<a class="headerlink" href="#4.-How-the-cost-scales" title="Link to this heading">¶</a></h2>
 <section id="Against-statevector-simulation">
 <h3>Against statevector simulation<a class="headerlink" href="#Against-statevector-simulation" title="Link to this heading">¶</a></h3>
-<p>The same linear recursion on a statevector costs <span class="math">\(\sim 2^L\)</span> per step. We time one step, at a fixed <span class="math">\(s\)</span>, after a few warm-up steps:</p>
+<p>The rank-one identity is not specific to MPS: on a statevector, a step is one sparse evolution, one overlap and one sum too. That is the fairest baseline, since it already avoids the <span class="math">\(3^k\)</span> circuit; its cost per step is <span class="math">\(\sim 2^L\)</span>. We time one step, at a fixed <span class="math">\(s\)</span>, after a few warm-up steps:</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[9]:
 </pre></div>
@@ -741,7 +772,7 @@ chi = 64: E = -78.104873 (E_0 = -78.342731), F = 0.7583, time = 989 s
 <div class="prompt empty docutils container">
 </div>
 <div class="output_area docutils container">
-<img alt="../_images/tutorials_dbqite_at_scale_16_0.png" src="../_images/tutorials_dbqite_at_scale_16_0.png" />
+<img alt="../_images/tutorials_dbqite_at_scale_18_0.png" src="../_images/tutorials_dbqite_at_scale_18_0.png" />
 </div>
 </div>
 <div class="nboutput nblast docutils container">
@@ -798,7 +829,7 @@ statevector L = 20: 0.362 s, state of 17 MB
 <div class="prompt empty docutils container">
 </div>
 <div class="output_area docutils container">
-<img alt="../_images/tutorials_dbqite_at_scale_19_0.png" src="../_images/tutorials_dbqite_at_scale_19_0.png" />
+<img alt="../_images/tutorials_dbqite_at_scale_21_0.png" src="../_images/tutorials_dbqite_at_scale_21_0.png" />
 </div>
 </div>
 <div class="nboutput nblast docutils container">
@@ -813,6 +844,7 @@ Qrisp L = 18, step 4: 827 s for a circuit of 14193 CZ gates
 </pre></div></div>
 </div>
 <p>The emulation cost per step stays flat, while the circuit grows threefold per step: the deeper the algorithm, the larger the gap. This is what makes long DB-QITE runs and large systems accessible.</p>
+<p><strong>Where next.</strong> <a class="reference internal" href="dbqite_on_hardware.html"><span class="doc">DB-QITE on a noisy device</span></a> runs these circuits, as Qrisp compiles them, on a simulated noisy device; <a class="reference internal" href="thermal_states.html"><span class="doc">Thermal states</span></a> uses the same machinery for polynomials of <span class="math">\(H\)</span> and Gibbs states.</p>
 </section>
 </section>
 </section>
@@ -831,14 +863,14 @@ Qrisp L = 18, step 4: 827 s for a circuit of 14193 CZ gates
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
-          <a class="prev-page" href="frameworks.html">
+          <a class="prev-page" href="double_bracket.html">
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
               <div class="page-info">
                 <div class="context">
                   <span>Previous</span>
                 </div>
                 
-                <div class="title">mpstab, qibojit and PauliPropagation.jl: who wins where</div>
+                <div class="title">Double-Bracket Algorithms</div>
                 
               </div>
             </a>
@@ -884,7 +916,7 @@ Qrisp L = 18, step 4: 827 s for a circuit of 14193 CZ gates
 <li><a class="reference internal" href="#1.-Reproducing-the-paper">1. Reproducing the paper</a></li>
 <li><a class="reference internal" href="#2.-An-easy-Hamiltonian-at-scale:-Heisenberg-on-50-qubits">2. An easy Hamiltonian at scale: Heisenberg on 50 qubits</a></li>
 <li><a class="reference internal" href="#3.-A-hard-Hamiltonian:-frustrated-J_1-J_2">3. A hard Hamiltonian: frustrated <span class="math">\(J_1\)</span>-<span class="math">\(J_2\)</span></a><ul>
-<li><a class="reference internal" href="#Which-picture-for-the-evolutions?">Which picture for the evolutions?</a></li>
+<li><a class="reference internal" href="#An-aside:-simulating-the-compiled-circuit">An aside: simulating the compiled circuit</a></li>
 <li><a class="reference internal" href="#DB-QITE-for-J_1-J_2-on-50-qubits">DB-QITE for <span class="math">\(J_1\)</span>-<span class="math">\(J_2\)</span> on 50 qubits</a></li>
 </ul>
 </li>

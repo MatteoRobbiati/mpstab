@@ -245,9 +245,12 @@
 <li class="toctree-l2"><a class="reference internal" href="echo.html">Echo benchmark: mpstab vs Pauli propagation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="free_fermions.html">Free fermions: an exact check at 100 qubits</a></li>
 <li class="toctree-l2"><a class="reference internal" href="frameworks.html">mpstab, qibojit and PauliPropagation.jl: who wins where</a></li>
-<li class="toctree-l2"><a class="reference internal" href="dbqite_at_scale.html">Double-bracket QITE at scale</a></li>
-<li class="toctree-l2"><a class="reference internal" href="dbqite_on_hardware.html">DB-QITE on a noisy device: cutting Qrisp’s circuit</a></li>
-<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">Thermal states with double-bracket algorithms</a></li>
+<li class="toctree-l2 current has-children"><a class="reference internal" href="double_bracket.html">Double-Bracket Algorithms</a><input aria-label="Toggle navigation of Double-Bracket Algorithms" checked="" class="toctree-checkbox" id="toctree-checkbox-3" name="toctree-checkbox-3" role="switch" type="checkbox"/><label for="toctree-checkbox-3"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
+<li class="toctree-l3"><a class="reference internal" href="dbqite_at_scale.html">Double-bracket QITE at scale</a></li>
+<li class="toctree-l3"><a class="reference internal" href="dbqite_on_hardware.html">DB-QITE on a noisy device: cutting Qrisp’s circuit</a></li>
+<li class="toctree-l3 current current-page"><a class="current reference internal" href="#">Thermal states with double-bracket algorithms</a></li>
+</ul>
+</li>
 </ul>
 </li>
 </ul>
@@ -390,6 +393,14 @@
 </section>
 <section id="1.-The-thermofield-double">
 <h2>1. The thermofield double<a class="headerlink" href="#1.-The-thermofield-double" title="Link to this heading">¶</a></h2>
+<p><strong>Why it works.</strong> Write <span class="math">\(|{\rm TFD}(0)\rangle\)</span> in the eigenbasis of <span class="math">\(H\)</span>: a maximally entangled state is the same in every basis, <span class="math">\(\sum_i |i\rangle|\tilde i\rangle/\sqrt D\)</span>, with <span class="math">\(D = 2^n\)</span>. Imaginary time on the system multiplies each pair by <span class="math">\(e^{-\tau E_i}\)</span>, so with <span class="math">\(\tau = \beta/2\)</span></p>
+<div class="math-wrapper docutils container">
+<div class="math">
+\[|{\rm TFD}(\beta)\rangle \propto \sum_i e^{-\beta E_i/2}\,|i\rangle|\tilde i\rangle .
+
+\]</div>
+</div>
+<p>Tracing out the ancillas squares the amplitudes: the system is left in <span class="math">\(\sum_i e^{-\beta E_i}|i\rangle\langle i|/Z\)</span>, the Gibbs state. Any expectation value of a system observable on the TFD is a thermal average; here we measure <span class="math">\(H \otimes 1\)</span>, the thermal energy.</p>
 <p><code class="docutils literal notranslate"><span class="pre">thermofield_double</span></code> returns <span class="math">\(H \otimes 1\)</span> on <span class="math">\(2n\)</span> qubits, system qubit <span class="math">\(j\)</span> at site <span class="math">\(2j\)</span> and its ancilla at <span class="math">\(2j+1\)</span>, and <span class="math">\(|{\rm TFD}(0)\rangle\)</span> as a matrix product state. Neighbouring system qubits are two sites apart, so the Ising couplings act on three consecutive sites. At <span class="math">\(\beta = 0\)</span> the system is maximally mixed and its energy vanishes.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[3]:
@@ -414,8 +425,10 @@ energy at beta = 0: 0.0
 </section>
 <section id="2.-Two-algorithms,-eight-qubits">
 <h2>2. Two algorithms, eight qubits<a class="headerlink" href="#2.-Two-algorithms,-eight-qubits" title="Link to this heading">¶</a></h2>
-<p><strong>DB-TFD</strong> takes <span class="math">\(k\)</span> DB-QITE steps of duration <span class="math">\(s = \beta/(2k)\)</span>. Each step is a group commutator that approximates <span class="math">\(e^{s[\psi_k, H]}\)</span>, the double-bracket flow towards the TFD, and the error vanishes as <span class="math">\(k\)</span> grows.</p>
-<p><strong>Poly DB-TFD</strong> uses the roots of a polynomial of <span class="math">\(e^{-\tau x}\)</span>. <code class="docutils literal notranslate"><span class="pre">imaginary_time_roots(tau,</span> <span class="pre">d,</span> <span class="pre">slices=m)</span></code> cuts <span class="math">\(\tau\)</span> into <span class="math">\(m\)</span> slices and takes the degree-<span class="math">\(d\)</span> Taylor polynomial of each, <span class="math">\(d\,m\)</span> roots in all: the roots of one Taylor polynomial of high degree are ill-conditioned, those of a small one are not. Each root is one DB-QSP step.</p>
+<p><strong>DB-TFD</strong> takes <span class="math">\(k\)</span> DB-QITE steps of duration <span class="math">\(s = \beta/(2k)\)</span>: <span class="math">\(k\)</span> slices of the double-bracket flow towards the TFD, each approximated by a group commutator. The error vanishes as <span class="math">\(k\)</span> grows.</p>
+<p><strong>Poly DB-TFD</strong> works differently. Any polynomial is a product of linear factors, <span class="math">\(p(x) = c\prod_k (x - z_k)\)</span>, and DB-QSP applies them one per step. Step <span class="math">\(k\)</span> is a unitary, <span class="math">\(e^{i\theta_k\psi_k}\,e^{s_k[\psi_k, H]}\)</span>, which on the current state does exactly what the factor <span class="math">\(H - z_k\)</span> would do, up to normalization: <span class="math">\(s_k\)</span> and <span class="math">\(\theta_k\)</span> follow from the energy <span class="math">\(E_k\)</span> and variance <span class="math">\(V_k\)</span> of <span class="math">\(|\psi_k\rangle\)</span> (see
+<code class="docutils literal notranslate"><span class="pre">`DBQSP</span></code> &lt;../api/double_bracket_algorithms.rst&gt;`__). A non-unitary factor is applied by a unitary chosen from the state itself. After all the roots the state is <span class="math">\(p(H)|\psi_0\rangle\)</span>, normalized, with no post-selection.</p>
+<p>Which polynomial? One close to <span class="math">\(e^{-\tau x}\)</span> on the energies that matter. <code class="docutils literal notranslate"><span class="pre">imaginary_time_roots(tau,</span> <span class="pre">d,</span> <span class="pre">slices=m)</span></code> uses <span class="math">\(e^{-\tau x} = (e^{-\tau x/m})^m\)</span>: each slice is a short imaginary time, which a Taylor polynomial of low degree <span class="math">\(d\)</span> approximates well, and the roots of a low-degree polynomial are well conditioned, unlike those of a single Taylor polynomial of high degree. That makes <span class="math">\(d\,m\)</span> roots, one DB-QSP step each.</p>
 <p>Both are measured against the exact energy, as a function of the number of double-bracket steps:</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[4]:
@@ -453,7 +466,7 @@ energy at beta = 0: 0.0
 <img alt="../_images/tutorials_thermal_states_8_0.png" src="../_images/tutorials_thermal_states_8_0.png" />
 </div>
 </div>
-<p>DB-TFD converges as <span class="math">\(1/k\)</span>: each group commutator makes an error of order <span class="math">\(s^{3/2}\)</span>, and <span class="math">\(k\)</span> of them add up to <span class="math">\(\sim \beta^{3/2}/\sqrt{k}\)</span> in the state. The polynomial converges far faster: its error is that of the Taylor series, which drops factorially with the degree of each slice.</p>
+<p><strong>Reading the plot.</strong> DB-TFD converges slowly, about as <span class="math">\(1/k\)</span>: each group commutator makes an error of order <span class="math">\(s^{3/2}\)</span>, and <span class="math">\(k\)</span> of them add up. The polynomial converges far faster: its error is that of the Taylor series of each slice, which drops factorially with the degree. With 96 steps it is <span class="math">\(10^{-6}\)</span>, where DB-TFD with 80 steps is still at a few percent.</p>
 </section>
 <section id="3.-Why-the-size-matters">
 <h2>3. Why the size matters<a class="headerlink" href="#3.-Why-the-size-matters" title="Link to this heading">¶</a></h2>

@@ -45,6 +45,4 @@ repository.
    :maxdepth: 1
    :caption: Double-bracket algorithms
 
-   dbqite_at_scale
-   dbqite_on_hardware
-   thermal_states
+   double_bracket
