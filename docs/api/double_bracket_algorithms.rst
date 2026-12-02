@@ -99,6 +99,9 @@ there:
 Tutorials
 ---------
 
+:doc:`../tutorials/double_bracket` explains how the algorithms work and how
+mpstab simulates them, and introduces the tutorials:
+
 - :doc:`../tutorials/dbqite_at_scale`: runs on 50 qubits, and a comparison
   with statevector simulation and Qrisp.
 - :doc:`../tutorials/dbqite_on_hardware`: the DB-QITE circuits themselves on a

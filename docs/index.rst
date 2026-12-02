@@ -137,9 +137,7 @@ Explore the documentation
 * :doc:`tutorials/echo`
 * :doc:`tutorials/free_fermions`
 * :doc:`tutorials/frameworks`
-* :doc:`tutorials/dbqite_at_scale`
-* :doc:`tutorials/dbqite_on_hardware`
-* :doc:`tutorials/thermal_states`
+* :doc:`tutorials/double_bracket`
 
 .. raw:: html
 
