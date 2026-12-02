@@ -12,11 +12,7 @@ from typing import List, Sequence, Tuple
 
 import numpy as np
 
-LETTERS = "IXYZ"
-_CODE = np.zeros(256, dtype=np.int64)
-for _index, _letter in enumerate(LETTERS):
-    _CODE[ord(_letter)] = _index
-_LETTER_BYTES = np.frombuffer(LETTERS.encode("ascii"), dtype=np.uint8)
+from mpstab.pauli import pauli_codes, pauli_labels
 
 #: How one gate acts on its qubit: ``g^dag P g = signs[P] * letters[P]``,
 #: letters and signs indexed by ``I, X, Y, Z``.
@@ -49,11 +45,11 @@ class LocalFrames:
         letters[qubit] = letters[qubit][gate_letters]
 
     def _dress(self, letters, signs, pauli: str) -> Tuple[str, int]:
-        codes = _CODE[np.frombuffer(pauli.encode("ascii"), dtype=np.uint8)]
+        codes = pauli_codes(pauli)
         sites = np.arange(len(codes))
         images = letters[sites, codes]
         sign = int(np.prod(signs[sites, codes]))
-        return _LETTER_BYTES[images].tobytes().decode("ascii"), sign
+        return pauli_labels(images[None])[0], sign
 
     def backpropagate_many(self, observables: Sequence[str]) -> list:
         """``U^dag P U`` for every observable, ``U`` the whole circuit."""

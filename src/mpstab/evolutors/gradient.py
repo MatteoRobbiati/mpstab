@@ -40,18 +40,16 @@ from typing import Sequence
 import numpy as np
 
 from mpstab.evolutors.optimization import adjoint_kernel
-from mpstab.evolutors.utils import gate_angle
+from mpstab.gates import gate_angle
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.pauli import (
+    POWERS_OF_I,
     anticommutation,
     multiply_codes,
     pauli_codes,
     pauli_labels,
     pauli_light_cone,
 )
-
-#: ``i**k`` for ``k = 0, 1, 2, 3``.
-_POWERS_OF_I = np.array([1, 1j, -1, -1j])
 
 
 @dataclass
@@ -429,7 +427,7 @@ def _flips(chain, sites, observables, weights, derivatives):
                 observable_codes, pauli_codes(generators[sites[k]])
             )
             paulis += pauli_labels(codes)
-            phases += list(_POWERS_OF_I[phase])
+            phases += list(POWERS_OF_I[phase])
         if state is base:
             # psi~ = psi: only the anticommuting terms, whose product is
             # anti-Hermitian, have an imaginary part.

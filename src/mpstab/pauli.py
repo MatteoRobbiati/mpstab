@@ -27,6 +27,10 @@ PAULI_MATRICES = {
 #: The same matrices stacked in :data:`PAULI_LABELS` order, shape ``(4, 2, 2)``.
 PAULI_ARRAY = np.stack([PAULI_MATRICES[label] for label in PAULI_LABELS])
 
+#: ``i**k`` for ``k = 0, 1, 2, 3``: a phase given as a power of ``i``, as
+#: :func:`multiply_codes` returns it, indexes this array.
+POWERS_OF_I = np.array([1, 1j, -1, -1j])
+
 
 def pauli_matrix(pauli: str) -> np.ndarray:
     """
@@ -94,8 +98,8 @@ def _product_tables():
 #: Pauli codes and phases (powers of ``i``) of every single-site product.
 _PRODUCT_LABELS, _PRODUCT_PHASES = _product_tables()
 
-#: :data:`PAULI_LABELS` as an array, indexed by code.
-_LABEL_CHARS = np.array(list(PAULI_LABELS))
+#: :data:`PAULI_LABELS` as ASCII bytes, indexed by code.
+_LABEL_BYTES = np.frombuffer(PAULI_LABELS.encode("ascii"), dtype=np.uint8)
 
 
 #: Byte value -> Pauli code, for :func:`pauli_codes`; ``-1`` marks a byte
@@ -135,7 +139,7 @@ def pauli_labels(codes: np.ndarray) -> list[str]:
     codes = np.asarray(codes)
     if codes.ndim != 2:
         raise ValueError(f"Expected a (strings, sites) array, got {codes.shape}.")
-    return ["".join(row) for row in _LABEL_CHARS[codes]]
+    return [row.tobytes().decode("ascii") for row in _LABEL_BYTES[codes]]
 
 
 def multiply_codes(left: np.ndarray, right: np.ndarray):

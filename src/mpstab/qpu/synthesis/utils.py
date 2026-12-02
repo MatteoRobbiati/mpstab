@@ -12,8 +12,8 @@ import inspect
 
 import numpy as np
 from qibo import Circuit, gates
-from qibo.backends import NumpyBackend
 
+from mpstab.gates import gate_matrix
 from mpstab.pauli import PAULI_LABELS, pauli_matrix
 
 #: Clifford gate names appearing in a synthesised gate list, and their qibo gates.
@@ -35,10 +35,6 @@ CLIFFORD_GATES = {
 ROTATION_GATES = {"RX": gates.RX, "RY": gates.RY, "RZ": gates.RZ}
 
 
-#: Gate matrices are read on qibo's numpy backend, whatever the global one.
-_QIBO_NUMPY = NumpyBackend()
-
-
 def _conjugation_table(gate_class) -> dict:
     """
     ``U P U^dag`` for every Pauli ``P`` on the gate's qubits, as
@@ -50,7 +46,7 @@ def _conjugation_table(gate_class) -> dict:
         and parameter.kind is parameter.POSITIONAL_OR_KEYWORD
         for parameter in inspect.signature(gate_class).parameters.values()
     )
-    unitary = np.asarray(gate_class(*range(width)).matrix(_QIBO_NUMPY))
+    unitary = gate_matrix(gate_class(*range(width)))
     if unitary.shape != (2**width, 2**width):
         raise ValueError(
             f"{gate_class.__name__} takes {width} qubits but its matrix is "

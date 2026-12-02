@@ -9,14 +9,23 @@ from mpstab.engines.tensor_networks._core import kernels
 from mpstab.engines.tensor_networks._core.linalg import NUMPY
 from mpstab.hamiltonians import Observable, pauli_terms
 
+#: DMRG's default bond-dimension schedule, one cap per sweep.
+DMRG_BOND_DIMS = (10, 20, 50, 100, 200)
+#: DMRG's default SVD truncation cutoff.
+DMRG_CUTOFF = 1e-9
+#: DMRG's default energy convergence tolerance.
+DMRG_TOLERANCE = 1e-6
+#: DMRG's default maximum number of sweeps.
+DMRG_MAX_SWEEPS = 10
+
 
 def minimize_expectation_dmrg(
     hsmpo,
     observables: Observable,
     bond_dims: Union[int, list] = None,
-    cutoff: float = 1e-9,
-    tol: float = 1e-6,
-    max_sweeps: int = 10,
+    cutoff: float = DMRG_CUTOFF,
+    tol: float = DMRG_TOLERANCE,
+    max_sweeps: int = DMRG_MAX_SWEEPS,
     verbosity: int = 1,
 ):
     """
@@ -34,7 +43,7 @@ def minimize_expectation_dmrg(
         observables: the Hamiltonian, in any format
             :func:`~mpstab.hamiltonians.pauli_terms` accepts.
         bond_dims: max bond dimension per sweep, or one value for all. Defaults to
-            a gradual ``[10, 20, 50, 100, 200]`` growth.
+            the gradual growth of :data:`DMRG_BOND_DIMS`.
         cutoff: SVD truncation cutoff.
         tol: energy convergence tolerance.
         max_sweeps: maximum number of sweeps.
@@ -52,7 +61,7 @@ def minimize_expectation_dmrg(
     constant += terms.pop("I" * hsmpo.nqubits, 0.0)
 
     if bond_dims is None:
-        bond_dims = [10, 20, 50, 100, 200]
+        bond_dims = list(DMRG_BOND_DIMS)
     elif isinstance(bond_dims, int):
         bond_dims = [bond_dims]
 

@@ -35,6 +35,7 @@ from qibo.config import log
 from scipy.optimize import fsolve, minimize
 
 from mpstab import HSMPO
+from mpstab.pauli import PAULI_MATRICES
 
 # examples/, home of the plot style
 sys.path.append(str(pathlib.Path(__file__).parents[2]))
@@ -80,10 +81,7 @@ def bethe_energy(nqubits: int) -> float:
 def exact_energy(nqubits: int) -> float:
     """Ground energy of :func:`heisenberg` by sparse diagonalization."""
     paulis = {
-        "I": sparse.identity(2, format="csr"),
-        "X": sparse.csr_matrix([[0, 1], [1, 0]]),
-        "Y": sparse.csr_matrix([[0, -1j], [1j, 0]]),
-        "Z": sparse.csr_matrix([[1, 0], [0, -1]]),
+        label: sparse.csr_matrix(matrix) for label, matrix in PAULI_MATRICES.items()
     }
     operator = sum(
         c * reduce(sparse.kron, [paulis[label] for label in pauli])

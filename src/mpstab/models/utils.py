@@ -14,10 +14,11 @@ from qibo.transpiler.placer import Random
 from qibo.transpiler.router import ShortestPaths
 from qibo.transpiler.unroller import NativeGates, Unroller
 
+from mpstab.gates import PAULI_ROTATIONS
+
 DEFAULT_NATIVE_GATES = (gates.GPI2, gates.RZ, gates.Z, gates.CZ)
 
 # Clifford angles a non-Clifford gate may be snapped to, per gate family.
-_PAULI_ROTATIONS = ("rx", "ry", "rz", "rxx", "ryy", "rzz")
 _ROTATION_CLIFFORD_ANGLES = np.arange(-2, 3) * np.pi / 2.0
 _GPI2_CLIFFORD_ANGLES = np.arange(4) * np.pi / 2.0
 
@@ -114,7 +115,7 @@ def replace_non_clifford_gate(gate, replacement_method, candidates=None, rng=Non
             ``random.Random``. Defaults to the global ``random`` module.
     """
     if candidates is None:
-        if gate.name in _PAULI_ROTATIONS:
+        if gate.name in PAULI_ROTATIONS:
             candidates = _ROTATION_CLIFFORD_ANGLES
         elif isinstance(gate, gates.GPI2):
             candidates = _GPI2_CLIFFORD_ANGLES

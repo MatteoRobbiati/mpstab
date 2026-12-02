@@ -40,7 +40,7 @@ from qibo.hamiltonians import SymbolicHamiltonian
 
 from mpstab import HSMPO
 from mpstab.engines import QuimbEngine
-from mpstab.evolutors.utils import gate_angle, gate_generator
+from mpstab.gates import gate_angle, gate_generator
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
 from mpstab.models.noise.compile import compile_noise
 from mpstab.models.noise.events import CoherentRotation, PauliChannel

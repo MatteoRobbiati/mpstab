@@ -15,6 +15,7 @@ import stim
 from qibo import Circuit
 
 from mpstab.engines.stabilizers.abstract import StabilizersEngine
+from mpstab.gates import IGNORED_GATES, PAULI_ROTATIONS
 
 
 def from_stim(pauli: stim.PauliString) -> tuple[str, int]:
@@ -67,9 +68,6 @@ _DIRECT_GATES = {
     "sxdg": "SQRT_X_DAG",
 }
 
-#: Gates that leave the Pauli frame untouched and are simply dropped.
-_IGNORED_GATES = ("measure", "id", "barrier")
-
 
 def _is_multiple_of(angle, reference_angle, absolute_tolerance: float = 1e-5) -> bool:
     """
@@ -112,11 +110,11 @@ def gate_instruction(gate):
     name = gate.name.lower()
     if name in _DIRECT_GATES:
         instruction = _DIRECT_GATES[name]
-    elif name in _IGNORED_GATES:
+    elif name in IGNORED_GATES:
         return None
     elif name == "gpi2":
         instruction = _gpi2_instruction(gate)
-    elif name in _ROTATION_GATES:
+    elif name in PAULI_ROTATIONS:
         # The last letter of "rx", "rzz", ... is the rotation axis.
         instruction = _rotation_instruction(gate, axis=name[-1].upper())
         if instruction is None:  # a zero-angle rotation is a no-op
@@ -125,13 +123,9 @@ def gate_instruction(gate):
         raise ValueError(
             f"Gate {name!r} has no stim equivalent. The Clifford part of "
             "the circuit must use gates this engine supports: "
-            f"{sorted(_DIRECT_GATES)}, gpi2, {', '.join(_ROTATION_GATES)}."
+            f"{sorted(_DIRECT_GATES)}, gpi2, {', '.join(PAULI_ROTATIONS)}."
         )
     return " ".join([instruction, *map(str, gate.qubits)])
-
-
-#: Pauli rotations ``exp(-i theta/2 P...P)``, Clifford at multiples of pi/2.
-_ROTATION_GATES = ("rx", "ry", "rz", "rxx", "ryy", "rzz")
 
 
 def _rotation_instruction(gate, axis: str):

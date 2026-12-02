@@ -12,8 +12,8 @@ state itself.
 from __future__ import annotations
 
 import numpy as np
-from qibo.backends import NumpyBackend
 
+from mpstab.gates import gate_matrix
 from mpstab.pauli import PAULI_MATRICES
 
 
@@ -120,15 +120,6 @@ def pauli_mpo_sites(pauli: str) -> list[np.ndarray]:
     ]
 
 
-#: Gate matrices are read on qibo's numpy backend, whatever the global one.
-_QIBO_NUMPY = NumpyBackend()
-
-
-def _gate_matrix(gate) -> np.ndarray:
-    """Return a qibo gate's matrix as a complex numpy array."""
-    return np.asarray(gate.matrix(_QIBO_NUMPY), dtype=complex)
-
-
 def product_state_sites(n_qubits: int, circuit) -> list[np.ndarray]:
     """Build the MPS site arrays of the product state a one-qubit circuit prepares.
 
@@ -156,5 +147,5 @@ def product_state_sites(n_qubits: int, circuit) -> list[np.ndarray]:
                 f"{gate.name} on qubits {gate.qubits}."
             )
         (qubit,) = gate.qubits
-        unitaries[qubit] = _gate_matrix(gate) @ unitaries[qubit]
+        unitaries[qubit] = gate_matrix(gate) @ unitaries[qubit]
     return [unitary[:, 0].reshape(1, 2, 1) for unitary in unitaries]

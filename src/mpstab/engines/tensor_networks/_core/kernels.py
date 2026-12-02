@@ -357,14 +357,6 @@ def _windowed_rotation(
     return window_end
 
 
-#: The one-qubit Pauli matrices, for building dense rotation gates.
-_PAULI_MATRICES_2X2 = {
-    "X": np.array([[0, 1], [1, 0]], dtype=complex),
-    "Y": np.array([[0, -1j], [1j, 0]], dtype=complex),
-    "Z": np.array([[1, 0], [0, -1]], dtype=complex),
-}
-
-
 def _rotation_matrix(letters: str, angle: float) -> np.ndarray:
     """Build the dense matrix of ``exp(-i angle/2 P)`` on the sites of ``letters``.
 
@@ -382,9 +374,7 @@ def _rotation_matrix(letters: str, angle: float) -> np.ndarray:
     """
     pauli_product = np.ones((1, 1), dtype=complex)
     for letter in letters:
-        pauli_product = np.kron(
-            pauli_product, _PAULI_MATRICES_2X2[letter] if letter != "I" else np.eye(2)
-        )
+        pauli_product = np.kron(pauli_product, PAULI_MATRICES[letter])
     identity = np.eye(len(pauli_product), dtype=complex)
     return np.cos(angle / 2) * identity - 1j * np.sin(angle / 2) * pauli_product
 
