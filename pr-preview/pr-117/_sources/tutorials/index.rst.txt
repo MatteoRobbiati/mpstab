@@ -46,3 +46,4 @@ repository.
    :caption: Double-bracket algorithms
 
    dbqite_at_scale
+   dbqite_on_hardware

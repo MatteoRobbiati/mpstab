@@ -243,6 +243,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../tutorials/free_fermions.html">Free fermions: an exact check at 100 qubits</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../tutorials/frameworks.html">mpstab, qibojit and PauliPropagation.jl: who wins where</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../tutorials/dbqite_at_scale.html">Double-bracket QITE at scale</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../tutorials/dbqite_on_hardware.html">DB-QITE on a noisy device: cutting Qrisp’s circuit</a></li>
 </ul>
 </li>
 </ul>
@@ -315,6 +316,7 @@
     <span class="n">weighted_mean_and_variance</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.measurement.pauli_expansion</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">enumerate_pauli_strings</span><span class="p">,</span>
     <span class="n">fold_pool_through_residual</span><span class="p">,</span>
     <span class="n">fold_truncation_l2</span><span class="p">,</span>
     <span class="n">pool_pauli_terms</span><span class="p">,</span>
@@ -509,10 +511,15 @@
 <span class="sd">    into qubit-wise-commuting settings.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        n_string_samples: Pauli strings sampled per Hamiltonian term.</span>
+<span class="sd">        n_string_samples: Pauli strings sampled per Hamiltonian term, or</span>
+<span class="sd">            ``None`` to take every string with its exact coefficient</span>
+<span class="sd">            (:func:`~mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings`):</span>
+<span class="sd">            no truncation bias, for registers of at most</span>
+<span class="sd">            :data:`~mpstab.qpu.measurement.pauli_expansion.MAX_ENUMERATED_QUBITS`</span>
+<span class="sd">            qubits.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="n">n_string_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">200</span>
+    <span class="n">n_string_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mi">200</span>
 
     <span class="n">name</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;pauli&quot;</span>
 
@@ -556,11 +563,14 @@
             <span class="n">bond_truncation_l2</span> <span class="o">+=</span> <span class="n">fold_truncation_l2</span><span class="p">(</span>
                 <span class="n">coefficient</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span>
             <span class="p">)</span>
-            <span class="n">ensemble</span> <span class="o">=</span> <span class="n">sample_pauli_strings</span><span class="p">(</span>
-                <span class="n">operator</span><span class="p">,</span>
-                <span class="n">n_samples</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">n_string_samples</span><span class="p">,</span>
-                <span class="n">seed</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="o">**</span><span class="mi">32</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)),</span>
-            <span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_string_samples</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">ensemble</span> <span class="o">=</span> <span class="n">enumerate_pauli_strings</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">ensemble</span> <span class="o">=</span> <span class="n">sample_pauli_strings</span><span class="p">(</span>
+                    <span class="n">operator</span><span class="p">,</span>
+                    <span class="n">n_samples</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">n_string_samples</span><span class="p">,</span>
+                    <span class="n">seed</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="o">**</span><span class="mi">32</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)),</span>
+                <span class="p">)</span>
             <span class="n">ensembles</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">coefficient</span> <span class="o">*</span> <span class="n">sign</span><span class="p">,</span> <span class="n">ensemble</span><span class="p">))</span>
             <span class="n">l1</span><span class="p">,</span> <span class="n">l2</span> <span class="o">=</span> <span class="n">truncation_error_estimate</span><span class="p">(</span><span class="n">ensemble</span><span class="p">)</span>
             <span class="n">diagnostics</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">abs</span><span class="p">(</span><span class="n">coefficient</span><span class="p">),</span> <span class="n">l1</span><span class="p">,</span> <span class="n">l2</span><span class="p">,</span> <span class="n">ensemble</span><span class="o">.</span><span class="n">retained_weight</span><span class="p">))</span>

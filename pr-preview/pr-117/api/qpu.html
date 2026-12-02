@@ -244,6 +244,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/free_fermions.html">Free fermions: an exact check at 100 qubits</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/frameworks.html">mpstab, qibojit and PauliPropagation.jl: who wins where</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/dbqite_at_scale.html">Double-bracket QITE at scale</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tutorials/dbqite_on_hardware.html">DB-QITE on a noisy device: cutting Qrisp’s circuit</a></li>
 </ul>
 </li>
 </ul>
@@ -963,14 +964,19 @@ grouping saves.</p>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="mpstab.qpu.measurement.pauli.PauliSampling">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.qpu.measurement.pauli.</span></span><span class="sig-name descname"><span class="pre">PauliSampling</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">n_string_samples</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">200</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/measurement/pauli.html#PauliSampling"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.measurement.pauli.PauliSampling" title="Link to this definition">¶</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.qpu.measurement.pauli.</span></span><span class="sig-name descname"><span class="pre">PauliSampling</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">n_string_samples</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">200</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/measurement/pauli.html#PauliSampling"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.measurement.pauli.PauliSampling" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#mpstab.qpu.measurement.abstract.MeasurementMethod" title="mpstab.qpu.measurement.abstract.MeasurementMethod"><code class="xref py py-class docutils literal notranslate"><span class="pre">MeasurementMethod</span></code></a></p>
 <p>The <code class="docutils literal notranslate"><span class="pre">&quot;pauli&quot;</span></code> method: sample Pauli strings from each term’s tail MPO,
 pool them, fold the Clifford residual into them, and measure them grouped
 into qubit-wise-commuting settings.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>n_string_samples</strong> – Pauli strings sampled per Hamiltonian term.</p>
+<dd class="field-odd"><p><strong>n_string_samples</strong> – Pauli strings sampled per Hamiltonian term, or
+<code class="docutils literal notranslate"><span class="pre">None</span></code> to take every string with its exact coefficient
+(<a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings" title="mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings"><code class="xref py py-func docutils literal notranslate"><span class="pre">enumerate_pauli_strings()</span></code></a>):
+no truncation bias, for registers of at most
+<a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.MAX_ENUMERATED_QUBITS" title="mpstab.qpu.measurement.pauli_expansion.MAX_ENUMERATED_QUBITS"><code class="xref py py-data docutils literal notranslate"><span class="pre">MAX_ENUMERATED_QUBITS</span></code></a>
+qubits.</p>
 </dd>
 </dl>
 <dl class="py method">
@@ -1257,6 +1263,17 @@ numpy array per site ordered <code class="docutils literal notranslate"><span cl
 (output) and <code class="docutils literal notranslate"><span class="pre">b</span></code> the lower (input) index, and boundary bonds as singleton
 axes. The recurring contraction is <code class="docutils literal notranslate"><span class="pre">Tr[sigma</span> <span class="pre">O]</span> <span class="pre">=</span> <span class="pre">sum_{k,b}</span> <span class="pre">O[k,b]</span>
 <span class="pre">sigma[b,k]</span></code>, hence the <code class="docutils literal notranslate"><span class="pre">&quot;kb,bk&quot;</span></code> index patterns below.</p>
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.qpu.measurement.pauli_expansion.MAX_ENUMERATED_QUBITS">
+<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.measurement.pauli_expansion.</span></span><span class="sig-name descname"><span class="pre">MAX_ENUMERATED_QUBITS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">12</span></span><a class="headerlink" href="#mpstab.qpu.measurement.pauli_expansion.MAX_ENUMERATED_QUBITS" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">4**n</span></code> coefficients.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Largest register <a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings" title="mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings"><code class="xref py py-func docutils literal notranslate"><span class="pre">enumerate_pauli_strings()</span></code></a> expands</p>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="py class">
 <dt class="sig sig-object py" id="mpstab.qpu.measurement.pauli_expansion.PauliEnsemble">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.qpu.measurement.pauli_expansion.</span></span><span class="sig-name descname"><span class="pre">PauliEnsemble</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">strings</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">tuple</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficients</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">ndarray</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">retained_weight</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">total_weight</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/measurement/pauli_expansion.html#PauliEnsemble"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.measurement.pauli_expansion.PauliEnsemble" title="Link to this definition">¶</a></dt>
@@ -1271,6 +1288,21 @@ axes. The recurring contraction is <code class="docutils literal notranslate"><s
 retained strings capture, <code class="docutils literal notranslate"><span class="pre">sum</span> <span class="pre">|c_P|**2</span> <span class="pre">/</span> <span class="pre">total_weight</span></code>.</p></li>
 <li><p><strong>total_weight</strong> (<em>float</em>) – <code class="docutils literal notranslate"><span class="pre">sum_P</span> <span class="pre">|c_P|**2</span></code> over the whole expansion.</p></li>
 </ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings">
+<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.measurement.pauli_expansion.</span></span><span class="sig-name descname"><span class="pre">enumerate_pauli_strings</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">mpo</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.PauliEnsemble" title="mpstab.qpu.measurement.pauli_expansion.PauliEnsemble"><span class="pre">PauliEnsemble</span></a></span></span><a class="reference internal" href="../_modules/mpstab/qpu/measurement/pauli_expansion.html#enumerate_pauli_strings"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings" title="Link to this definition">¶</a></dt>
+<dd><p>Every Pauli string of <code class="docutils literal notranslate"><span class="pre">mpo</span></code> with a nonzero coefficient, exactly.</p>
+<p>The Pauli-basis train is contracted into all <code class="docutils literal notranslate"><span class="pre">4**n</span></code> coefficients, so
+nothing is left out and the ensemble carries no truncation bias. Its cost
+and memory are <code class="docutils literal notranslate"><span class="pre">O(4**n</span> <span class="pre">chi)</span></code>: a tool for small registers, where it
+replaces <a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.sample_pauli_strings" title="mpstab.qpu.measurement.pauli_expansion.sample_pauli_strings"><code class="xref py py-func docutils literal notranslate"><span class="pre">sample_pauli_strings()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – on more than <a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.MAX_ENUMERATED_QUBITS" title="mpstab.qpu.measurement.pauli_expansion.MAX_ENUMERATED_QUBITS"><code class="xref py py-data docutils literal notranslate"><span class="pre">MAX_ENUMERATED_QUBITS</span></code></a> qubits.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1696,7 +1728,9 @@ counts in.</p>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.shadows.outcome_index"><code class="docutils literal notranslate"><span class="pre">outcome_index()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.shadows.real_pauli_mps"><code class="docutils literal notranslate"><span class="pre">real_pauli_mps()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.shadows.shots_to_outcomes"><code class="docutils literal notranslate"><span class="pre">shots_to_outcomes()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.MAX_ENUMERATED_QUBITS"><code class="docutils literal notranslate"><span class="pre">MAX_ENUMERATED_QUBITS</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.PauliEnsemble"><code class="docutils literal notranslate"><span class="pre">PauliEnsemble</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings"><code class="docutils literal notranslate"><span class="pre">enumerate_pauli_strings()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.fold_fidelity"><code class="docutils literal notranslate"><span class="pre">fold_fidelity()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_residual"><code class="docutils literal notranslate"><span class="pre">fold_pool_through_residual()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.fold_truncation_l2"><code class="docutils literal notranslate"><span class="pre">fold_truncation_l2()</span></code></a></li>

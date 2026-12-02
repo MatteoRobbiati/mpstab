@@ -243,6 +243,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../tutorials/free_fermions.html">Free fermions: an exact check at 100 qubits</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../tutorials/frameworks.html">mpstab, qibojit and PauliPropagation.jl: who wins where</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../tutorials/dbqite_at_scale.html">Double-bracket QITE at scale</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../tutorials/dbqite_on_hardware.html">DB-QITE on a noisy device: cutting Qrisp’s circuit</a></li>
 </ul>
 </li>
 </ul>
@@ -566,6 +567,55 @@
 
     <span class="k">return</span> <span class="n">_ensemble</span><span class="p">(</span><span class="n">tensors</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">drawn</span><span class="p">)),</span> <span class="n">total_weight</span><span class="p">)</span></div>
 
+
+
+<span class="c1">#: Largest register :func:`enumerate_pauli_strings` expands: ``4**n`` coefficients.</span>
+<span class="n">MAX_ENUMERATED_QUBITS</span> <span class="o">=</span> <span class="mi">12</span>
+
+
+<div class="viewcode-block" id="enumerate_pauli_strings">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">enumerate_pauli_strings</span><span class="p">(</span><span class="n">mpo</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">PauliEnsemble</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Every Pauli string of ``mpo`` with a nonzero coefficient, exactly.</span>
+
+<span class="sd">    The Pauli-basis train is contracted into all ``4**n`` coefficients, so</span>
+<span class="sd">    nothing is left out and the ensemble carries no truncation bias. Its cost</span>
+<span class="sd">    and memory are ``O(4**n chi)``: a tool for small registers, where it</span>
+<span class="sd">    replaces :func:`sample_pauli_strings`.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: on more than :data:`MAX_ENUMERATED_QUBITS` qubits.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">tensors</span> <span class="o">=</span> <span class="n">mpo_to_pauli_mps</span><span class="p">(</span><span class="n">mpo</span><span class="p">)</span>
+    <span class="n">n</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">tensors</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">n</span> <span class="o">&gt;</span> <span class="n">MAX_ENUMERATED_QUBITS</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Enumerating the Pauli strings of </span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2"> qubits takes 4**</span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2"> &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;coefficients; the limit is </span><span class="si">{</span><span class="n">MAX_ENUMERATED_QUBITS</span><span class="si">}</span><span class="s2"> qubits. &quot;</span>
+            <span class="s2">&quot;Sample them instead.&quot;</span>
+        <span class="p">)</span>
+    <span class="n">coefficients</span> <span class="o">=</span> <span class="n">tensors</span><span class="p">[</span><span class="mi">0</span><span class="p">][:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:]</span>
+    <span class="k">for</span> <span class="n">tensor</span> <span class="ow">in</span> <span class="n">tensors</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
+        <span class="n">coefficients</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">&quot;al,ilr-&gt;air&quot;</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">,</span> <span class="n">tensor</span><span class="p">)</span>
+        <span class="n">coefficients</span> <span class="o">=</span> <span class="n">coefficients</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">tensor</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span>
+    <span class="n">coefficients</span> <span class="o">=</span> <span class="n">coefficients</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span>
+    <span class="n">total_weight</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">coefficients</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span><span class="p">))</span>
+    <span class="n">scale</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">coefficients</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">initial</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+    <span class="n">kept</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">coefficients</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">_ENUMERATION_ROUNDOFF</span> <span class="o">*</span> <span class="n">scale</span><span class="p">)</span>
+    <span class="n">digits</span> <span class="o">=</span> <span class="p">(</span><span class="n">kept</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">&gt;&gt;</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">n</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)))</span> <span class="o">&amp;</span> <span class="mi">3</span>
+    <span class="n">strings</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">PAULI_LABELS</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">row</span><span class="p">)</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">digits</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">PauliEnsemble</span><span class="p">(</span>
+        <span class="n">strings</span><span class="o">=</span><span class="n">strings</span><span class="p">,</span>
+        <span class="n">coefficients</span><span class="o">=</span><span class="n">coefficients</span><span class="p">[</span><span class="n">kept</span><span class="p">],</span>
+        <span class="n">retained_weight</span><span class="o">=</span><span class="n">_retained_fraction</span><span class="p">(</span><span class="n">coefficients</span><span class="p">[</span><span class="n">kept</span><span class="p">],</span> <span class="n">total_weight</span><span class="p">),</span>
+        <span class="n">total_weight</span><span class="o">=</span><span class="n">total_weight</span><span class="p">,</span>
+    <span class="p">)</span></div>
+
+
+
+<span class="c1"># Relative size below which an enumerated coefficient is rounding, not signal.</span>
+<span class="n">_ENUMERATION_ROUNDOFF</span> <span class="o">=</span> <span class="mf">1e-13</span>
 
 
 <div class="viewcode-block" id="truncation_error_estimate">
