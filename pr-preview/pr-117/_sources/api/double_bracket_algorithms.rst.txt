@@ -105,6 +105,9 @@ Tutorials
   noisy device. :class:`~mpstab.evolutors.hqsmpo.HQSMPO` cuts them, runs the
   head on the device and folds the tail into the observable; see
   :doc:`../methods/hqsmpo/index` and :doc:`../methods/hqsmpo/original_head`.
+- :doc:`../tutorials/thermal_states`: Gibbs states of chains of up to 64
+  qubits through the thermofield double, with DB-QITE and DB-QSP, energies
+  and free energies against the exact answer.
 
 API reference
 -------------

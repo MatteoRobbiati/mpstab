@@ -47,3 +47,4 @@ repository.
 
    dbqite_at_scale
    dbqite_on_hardware
+   thermal_states
