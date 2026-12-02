@@ -4,16 +4,12 @@ import time
 from typing import Sequence
 
 import numpy as np
-import quimb.tensor as qtn
 
-from mpstab.engines import QuimbEngine
-from mpstab.engines.tensor_networks._core.linalg import Linalg
-from mpstab.hamiltonians import Observable, pauli_terms
-from mpstab.models.double_bracket_algorithms.evolution import BlockTEBD
-from mpstab.models.double_bracket_algorithms.mps import EXACT_SVD, ArrayMPS, overlap
+from mpstab.models.double_bracket_algorithms.base import DoubleBracketEmulator
+from mpstab.models.double_bracket_algorithms.mps import ArrayMPS, overlap
 
 
-class DBQITE:
+class DBQITE(DoubleBracketEmulator):
     """
     Emulator of double-bracket quantum imaginary-time evolution.
 
@@ -41,24 +37,7 @@ class DBQITE:
     truncation; all discarded weight is accumulated in :attr:`lost`.
 
     Args:
-        hamiltonian: any format :func:`~mpstab.hamiltonians.pauli_terms`
-            accepts, with local terms (at most four consecutive sites).
-        nqubits: number of qubits.
-        initial_state: computational-basis bits, or a quimb MPS.
-        max_bond_dimension: bond cap of every operation, ``None`` for none.
-        dt: Trotter step of the evolutions.
-        order: Trotter order, 2 or 4.
-        cutoff: truncation cutoff, relative discarded squared weight
-            (mpstab's ``"rsum2"`` rule).
-        trotter_steps: a fixed number of Trotter steps per evolution, whatever
-            its duration, as a compiled circuit does; ``None`` uses steps of
-            at most ``dt``.
-        reverse_layers: layer order of the Trotter steps, see
-            :class:`~mpstab.models.double_bracket_algorithms.evolution.BlockTEBD`.
-        linalg: factorization backend of the evolutions; true SVD on the CPU
-            by default, a GPU backend such as
-            :class:`~mpstab.engines.tensor_networks._core.linalg.CupyLinalg`
-            to run them on a GPU.
+        As :class:`~mpstab.models.double_bracket_algorithms.base.DoubleBracketEmulator`.
 
     Example::
 
@@ -73,61 +52,9 @@ class DBQITE:
         # True
     """
 
-    def __init__(
-        self,
-        hamiltonian: Observable,
-        nqubits: int,
-        initial_state: Sequence[int] | qtn.MatrixProductState,
-        max_bond_dimension: int | None = 64,
-        dt: float = 0.05,
-        order: int = 4,
-        cutoff: float = 1e-16,
-        trotter_steps: int | None = None,
-        reverse_layers: bool = False,
-        linalg: Linalg = EXACT_SVD,
-    ):
-        self.trotter_steps, self.linalg = trotter_steps, linalg
-        self.nqubits = nqubits
-        self.constant, self.terms = pauli_terms(hamiltonian, nqubits)
-        self.chi, self.dt, self.cutoff = max_bond_dimension, dt, cutoff
-        self.engine = QuimbEngine(svd_cutoff=cutoff)
-        self.evolution = BlockTEBD(
-            self.terms, nqubits, order=order, reverse_layers=reverse_layers
-        )
-        if isinstance(initial_state, qtn.MatrixProductState):
-            self.state = initial_state.copy()
-        else:
-            self.state = ArrayMPS.product(initial_state).to_quimb()
-        self.lost = 0.0
-        self._hamiltonian_mpo = None
-        self.history = [
-            dict(
-                step=0,
-                energy=self.energy(),
-                s=0.0,
-                lost=0.0,
-                max_bond=self.state.max_bond(),
-                time=0.0,
-            )
-        ]
-
-    # -- observables ---------------------------------------------------------
-
-    def energy(self, state: qtn.MatrixProductState | None = None) -> float:
-        """``<H>`` on ``state`` (the current state by default), normalized."""
-        state = self.state if state is None else state
-        paulis = list(self.terms)
-        values = self.engine.pauli_expvals(state, paulis)
-        return self.constant + float(np.dot([self.terms[p] for p in paulis], values))
-
-    @property
-    def hamiltonian_mpo(self):
-        """The MPO of ``H`` without its constant, compressed exactly."""
-        if self._hamiltonian_mpo is None:
-            mpo = self.engine.pauli_sum_mpo(self.terms)
-            mpo.compress(cutoff=1e-14)
-            self._hamiltonian_mpo = mpo
-        return self._hamiltonian_mpo
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.history[0]["s"] = 0.0
 
     # -- steps ---------------------------------------------------------------
 
@@ -253,26 +180,9 @@ class DBQITE:
 
     def _combine(self, evolved: ArrayMPS, t: float, start: float, predicted=None):
         """``|psi> + (e^{it} - 1) <psi|e^{-itH}|psi> e^{itH}|psi>``, compressed."""
-        lost = evolved.discarded
+        self.lost += evolved.discarded
         phi = evolved.to_quimb()
         phi.normalize()
         coefficient = (np.exp(1j * t) - 1.0) * np.conj(complex(self.state.H @ phi))
-        phi.multiply_(coefficient, spread_over=1)
-        new = self.state.add_MPS(phi)
-        before = float(np.real(new.H @ new))
-        new.compress(max_bond=self.chi, cutoff=self.cutoff)
-        lost += 1.0 - float(np.real(new.H @ new)) / before
-        new.normalize()
-        self.state = new
-        self.lost += lost
-        self.history.append(
-            dict(
-                step=len(self.history),
-                energy=self.energy(),
-                s=t * t,
-                lost=self.lost,
-                max_bond=new.max_bond(),
-                time=time.perf_counter() - start,
-                predicted=predicted,
-            )
-        )
+        self.state = self.combine(self.state, phi, coefficient)
+        self._append(start, s=t * t, predicted=predicted)

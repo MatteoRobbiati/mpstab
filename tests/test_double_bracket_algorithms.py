@@ -1,12 +1,20 @@
 """Tests of the double-bracket emulators in :mod:`mpstab.models.double_bracket_algorithms`."""
 
 from functools import reduce
+from math import factorial
 
 import numpy as np
 import pytest
 from scipy.linalg import expm
 
-from mpstab.models.double_bracket_algorithms import DBQITE, ArrayMPS, BlockTEBD
+from mpstab.models.double_bracket_algorithms import (
+    DBQITE,
+    DBQSP,
+    ArrayMPS,
+    BlockTEBD,
+    imaginary_time_roots,
+    thermofield_double,
+)
 
 PAULI = {
     "I": np.eye(2),
@@ -178,3 +186,114 @@ def test_block_tebd_two_qubits_and_fixed_steps():
 def test_block_tebd_rejects_unknown_order():
     with pytest.raises(ValueError, match="order must be 2 or 4"):
         BlockTEBD(heisenberg(4), 4, order=3)
+
+
+ROOTS = [2.0, -1.0 + 1.5j, 0.5 - 0.7j]
+
+
+def polynomial_state(terms, n, roots):
+    """``p(H)|0...0>`` normalized, and ``log ||p(H)|0...0>||``."""
+    H = dense(terms)
+    v = basis([0] * n)
+    for z in roots:
+        v = (H - z * np.eye(2**n)) @ v
+    return v / np.linalg.norm(v), np.log(np.linalg.norm(v))
+
+
+def test_dbqsp_prepares_the_polynomial_state():
+    terms = tfim(6)
+    target, log_norm = polynomial_state(terms, 6, ROOTS)
+    sim = DBQSP(terms, 6, [0] * 6, max_bond_dimension=None, cutoff=0.0)
+    sim.run(ROOTS)
+    assert abs(np.vdot(target, statevector(sim.state))) ** 2 == pytest.approx(
+        1, abs=1e-12
+    )
+    assert sim.log_norm == pytest.approx(log_norm, abs=1e-10)
+    assert [r["root"] for r in sim.history[1:]] == pytest.approx(ROOTS)
+
+
+@pytest.mark.parametrize("repetitions", [1, 4])
+def test_dbqsp_emulates_the_group_commutator_circuit(repetitions):
+    """The rank-one phases reproduce the circuit, whose error shrinks with N."""
+    terms = tfim(5)
+    H = dense(terms)
+    v = basis([0] * 5)
+    for z in ROOTS:
+        projector = np.outer(v, v.conj())
+        E = np.vdot(v, H @ v).real
+        V = np.linalg.norm(H @ v) ** 2 - E**2
+        distance = abs(E - z)
+        s = -np.arccos(distance / np.sqrt(V + distance**2)) / np.sqrt(V)
+        a = np.sqrt(abs(s) / repetitions)
+        commutator = (
+            expm(1j * a * projector)
+            @ expm(1j * a * H)
+            @ expm(-1j * a * projector)
+            @ expm(-1j * a * H)
+        )
+        w = v
+        for _ in range(repetitions):
+            w = commutator @ w
+        v = expm(1j * np.angle(E - z) * projector) @ w
+    sim = DBQSP(
+        terms,
+        5,
+        [0] * 5,
+        max_bond_dimension=None,
+        cutoff=0.0,
+        dt=0.01,
+        repetitions=repetitions,
+    )
+    sim.run(ROOTS)
+    assert abs(np.vdot(v, statevector(sim.state))) ** 2 == pytest.approx(1, abs=1e-9)
+
+
+def test_dbqsp_on_an_eigenstate_keeps_it():
+    terms = {"I" * j + "Z" + "I" * (3 - j): 1.0 for j in range(4)}
+    sim = DBQSP(terms, 4, [1] * 4, max_bond_dimension=None, repetitions=2)
+    sim.step(0.5)
+    assert sim.energy() == pytest.approx(-4.0)
+    assert sim.log_norm == pytest.approx(np.log(4.5))
+
+
+def tfd_target(system_terms, m, beta):
+    terms, tfd0 = thermofield_double(system_terms, m)
+    H = dense(terms)
+    v = expm(-beta / 2 * H) @ statevector(tfd0)
+    return terms, tfd0, H, v / np.linalg.norm(v)
+
+
+def test_thermofield_double_purifies_the_identity_and_gibbs_state():
+    system = tfim(3)
+    terms, tfd0, H, target = tfd_target(system, 3, 1.0)
+    pairs = statevector(tfd0).reshape([2] * 6).transpose(0, 2, 4, 1, 3, 5).reshape(8, 8)
+    assert np.allclose(pairs @ pairs.conj().T, np.eye(8) / 8)
+    energies = np.linalg.eigvalsh(dense(system))
+    gibbs = np.sum(energies * np.exp(-energies)) / np.sum(np.exp(-energies))
+    assert np.vdot(target, H @ target).real == pytest.approx(gibbs, abs=1e-12)
+    shifted, _ = thermofield_double(dict(system, III=0.5), 3)
+    assert shifted["I" * 6] == 0.5
+
+
+def test_db_tfd_converges_to_the_thermofield_double():
+    terms, tfd0, H, target = tfd_target(tfim(3), 3, 1.0)
+    errors = []
+    for k in (5, 20):
+        sim = DBQITE(terms, 6, tfd0, max_bond_dimension=None, cutoff=0.0, dt=0.02)
+        sim.run(k, s=1.0 / (2 * k))
+        errors.append(1 - abs(np.vdot(target, statevector(sim.state))) ** 2)
+    assert errors[1] < errors[0] / 4
+
+    poly = DBQSP(terms, 6, tfd0, max_bond_dimension=None, cutoff=0.0)
+    poly.run(imaginary_time_roots(0.5, 10))
+    assert abs(np.vdot(target, statevector(poly.state))) ** 2 == pytest.approx(
+        1, abs=1e-10
+    )
+
+
+def test_imaginary_time_roots_rebuild_the_taylor_polynomial():
+    roots = imaginary_time_roots(0.7, 6, shift=1.5)
+    x = np.linspace(-1, 4, 7)
+    product = np.prod([x - z for z in roots], axis=0)
+    taylor = sum((-0.7 * (x - 1.5)) ** i / factorial(i) for i in range(7))
+    assert np.allclose(product * (-0.7) ** 6 / factorial(6), taylor)
