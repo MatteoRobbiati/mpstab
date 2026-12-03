@@ -28,7 +28,9 @@ finally a number, however global or entangled `O'` turned out to be.**
 ```
 synthesis/      head's rotations   ->  a runnable circuit
                                         (+ a small Clifford leftover)
-                rustiq.py, extraction.py, cnot_ladder.py; utils.py holds the
+                extraction.py (default), best.py, rustiq.py, cnot_ladder.py;
+                hybrid.py adds heads that run a prefix of the original
+                circuit; optimize.py cleans every head up; utils.py holds the
                 gate-list format
 
 measurement/    O' (as an MPO)     ->  which circuits to run, how many shots

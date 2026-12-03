@@ -57,8 +57,13 @@ def test_plan_layout(model):
     assert kinds.count("target") == 2 * n_settings
     # Each training circuit measures its settings of nonzero noiseless value.
     informative = (np.abs(plan.training_group_exact) > 1e-12).sum(axis=1)
-    assert n_settings <= 2
-    assert kinds.count("training") == 2 * sum(k or n_settings for k in informative)
+    # the folded observable's settings depend on the residual the synthesis
+    # leaves; above training_settings, each training circuit draws that many
+    if n_settings <= 2:
+        per_circuit = [k or n_settings for k in informative]
+    else:
+        per_circuit = [min(2, k) or 2 for k in informative]
+    assert kinds.count("training") == 2 * sum(per_circuit)
     assert kinds.count("calibration") == 6
     assert len(plan.circuits) == len(plan.shots) == len(plan.measurements)
     assert plan.circuits[:n_settings] == plan.target.circuits
