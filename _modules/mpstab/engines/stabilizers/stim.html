@@ -252,7 +252,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -310,6 +310,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.stabilizers.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">StabilizersEngine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">IGNORED_GATES</span><span class="p">,</span> <span class="n">PAULI_ROTATIONS</span>
 
 
 <div class="viewcode-block" id="from_stim">
@@ -368,9 +369,6 @@
     <span class="s2">&quot;sxdg&quot;</span><span class="p">:</span> <span class="s2">&quot;SQRT_X_DAG&quot;</span><span class="p">,</span>
 <span class="p">}</span>
 
-<span class="c1">#: Gates that leave the Pauli frame untouched and are simply dropped.</span>
-<span class="n">_IGNORED_GATES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;measure&quot;</span><span class="p">,</span> <span class="s2">&quot;id&quot;</span><span class="p">,</span> <span class="s2">&quot;barrier&quot;</span><span class="p">)</span>
-
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_is_multiple_of</span><span class="p">(</span><span class="n">angle</span><span class="p">,</span> <span class="n">reference_angle</span><span class="p">,</span> <span class="n">absolute_tolerance</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-5</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
@@ -415,11 +413,11 @@
     <span class="n">name</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
     <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_DIRECT_GATES</span><span class="p">:</span>
         <span class="n">instruction</span> <span class="o">=</span> <span class="n">_DIRECT_GATES</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
-    <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_IGNORED_GATES</span><span class="p">:</span>
+    <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">IGNORED_GATES</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">None</span>
     <span class="k">elif</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;gpi2&quot;</span><span class="p">:</span>
         <span class="n">instruction</span> <span class="o">=</span> <span class="n">_gpi2_instruction</span><span class="p">(</span><span class="n">gate</span><span class="p">)</span>
-    <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_ROTATION_GATES</span><span class="p">:</span>
+    <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">PAULI_ROTATIONS</span><span class="p">:</span>
         <span class="c1"># The last letter of &quot;rx&quot;, &quot;rzz&quot;, ... is the rotation axis.</span>
         <span class="n">instruction</span> <span class="o">=</span> <span class="n">_rotation_instruction</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="n">name</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">upper</span><span class="p">())</span>
         <span class="k">if</span> <span class="n">instruction</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># a zero-angle rotation is a no-op</span>
@@ -428,14 +426,10 @@
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">&quot;Gate </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> has no stim equivalent. The Clifford part of &quot;</span>
             <span class="s2">&quot;the circuit must use gates this engine supports: &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">_DIRECT_GATES</span><span class="p">)</span><span class="si">}</span><span class="s2">, gpi2, </span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">_ROTATION_GATES</span><span class="p">)</span><span class="si">}</span><span class="s2">.&quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">_DIRECT_GATES</span><span class="p">)</span><span class="si">}</span><span class="s2">, gpi2, </span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">PAULI_ROTATIONS</span><span class="p">)</span><span class="si">}</span><span class="s2">.&quot;</span>
         <span class="p">)</span>
     <span class="k">return</span> <span class="s2">&quot; &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">([</span><span class="n">instruction</span><span class="p">,</span> <span class="o">*</span><span class="nb">map</span><span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)])</span></div>
 
-
-
-<span class="c1">#: Pauli rotations ``exp(-i theta/2 P...P)``, Clifford at multiples of pi/2.</span>
-<span class="n">_ROTATION_GATES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;rx&quot;</span><span class="p">,</span> <span class="s2">&quot;ry&quot;</span><span class="p">,</span> <span class="s2">&quot;rz&quot;</span><span class="p">,</span> <span class="s2">&quot;rxx&quot;</span><span class="p">,</span> <span class="s2">&quot;ryy&quot;</span><span class="p">,</span> <span class="s2">&quot;rzz&quot;</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_rotation_instruction</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">axis</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>

@@ -252,7 +252,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -335,10 +335,7 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.compile</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledNoise</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">multiply_codes</span><span class="p">,</span> <span class="n">pauli_codes</span><span class="p">,</span> <span class="n">pauli_labels</span>
-
-<span class="c1">#: ``i**k`` for ``k = 0, 1, 2, 3``.</span>
-<span class="n">_POWERS_OF_I</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="n">j</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="n">j</span><span class="p">])</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">POWERS_OF_I</span><span class="p">,</span> <span class="n">multiply_codes</span><span class="p">,</span> <span class="n">pauli_codes</span><span class="p">,</span> <span class="n">pauli_labels</span>
 
 
 <div class="viewcode-block" id="NoisyExpectation">
@@ -870,7 +867,7 @@
         <span class="n">outer</span><span class="p">,</span> <span class="n">outer_phase</span> <span class="o">=</span> <span class="n">multiply_codes</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">inner</span><span class="p">)</span>
         <span class="n">phases</span> <span class="o">=</span> <span class="p">(</span>
             <span class="n">observable_signs</span>
-            <span class="o">*</span> <span class="n">_POWERS_OF_I</span><span class="p">[(</span><span class="n">a_phase</span> <span class="o">-</span> <span class="n">b_phase</span> <span class="o">+</span> <span class="n">inner_phase</span> <span class="o">+</span> <span class="n">outer_phase</span><span class="p">)</span> <span class="o">%</span> <span class="mi">4</span><span class="p">]</span>
+            <span class="o">*</span> <span class="n">POWERS_OF_I</span><span class="p">[(</span><span class="n">a_phase</span> <span class="o">-</span> <span class="n">b_phase</span> <span class="o">+</span> <span class="n">inner_phase</span> <span class="o">+</span> <span class="n">outer_phase</span><span class="p">)</span> <span class="o">%</span> <span class="mi">4</span><span class="p">]</span>
         <span class="p">)</span>
         <span class="n">labels</span> <span class="o">=</span> <span class="n">pauli_labels</span><span class="p">(</span><span class="n">outer</span><span class="p">)</span>
         <span class="n">amplitudes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span>

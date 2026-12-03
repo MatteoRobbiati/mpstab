@@ -252,7 +252,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -335,18 +335,16 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.optimization</span><span class="w"> </span><span class="kn">import</span> <span class="n">adjoint_kernel</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">gate_angle</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">gate_angle</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">POWERS_OF_I</span><span class="p">,</span>
     <span class="n">anticommutation</span><span class="p">,</span>
     <span class="n">multiply_codes</span><span class="p">,</span>
     <span class="n">pauli_codes</span><span class="p">,</span>
     <span class="n">pauli_labels</span><span class="p">,</span>
     <span class="n">pauli_light_cone</span><span class="p">,</span>
 <span class="p">)</span>
-
-<span class="c1">#: ``i**k`` for ``k = 0, 1, 2, 3``.</span>
-<span class="n">_POWERS_OF_I</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="n">j</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="n">j</span><span class="p">])</span>
 
 
 <div class="viewcode-block" id="AnalyticGradient">
@@ -730,7 +728,7 @@
                 <span class="n">observable_codes</span><span class="p">,</span> <span class="n">pauli_codes</span><span class="p">(</span><span class="n">generators</span><span class="p">[</span><span class="n">sites</span><span class="p">[</span><span class="n">k</span><span class="p">]])</span>
             <span class="p">)</span>
             <span class="n">paulis</span> <span class="o">+=</span> <span class="n">pauli_labels</span><span class="p">(</span><span class="n">codes</span><span class="p">)</span>
-            <span class="n">phases</span> <span class="o">+=</span> <span class="nb">list</span><span class="p">(</span><span class="n">_POWERS_OF_I</span><span class="p">[</span><span class="n">phase</span><span class="p">])</span>
+            <span class="n">phases</span> <span class="o">+=</span> <span class="nb">list</span><span class="p">(</span><span class="n">POWERS_OF_I</span><span class="p">[</span><span class="n">phase</span><span class="p">])</span>
         <span class="k">if</span> <span class="n">state</span> <span class="ow">is</span> <span class="n">base</span><span class="p">:</span>
             <span class="c1"># psi~ = psi: only the anticommuting terms, whose product is</span>
             <span class="c1"># anti-Hermitian, have an imaginary part.</span>

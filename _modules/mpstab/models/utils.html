@@ -252,7 +252,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -309,10 +309,11 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo.transpiler.router</span><span class="w"> </span><span class="kn">import</span> <span class="n">ShortestPaths</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo.transpiler.unroller</span><span class="w"> </span><span class="kn">import</span> <span class="n">NativeGates</span><span class="p">,</span> <span class="n">Unroller</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">PAULI_ROTATIONS</span>
+
 <span class="n">DEFAULT_NATIVE_GATES</span> <span class="o">=</span> <span class="p">(</span><span class="n">gates</span><span class="o">.</span><span class="n">GPI2</span><span class="p">,</span> <span class="n">gates</span><span class="o">.</span><span class="n">RZ</span><span class="p">,</span> <span class="n">gates</span><span class="o">.</span><span class="n">Z</span><span class="p">,</span> <span class="n">gates</span><span class="o">.</span><span class="n">CZ</span><span class="p">)</span>
 
 <span class="c1"># Clifford angles a non-Clifford gate may be snapped to, per gate family.</span>
-<span class="n">_PAULI_ROTATIONS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;rx&quot;</span><span class="p">,</span> <span class="s2">&quot;ry&quot;</span><span class="p">,</span> <span class="s2">&quot;rz&quot;</span><span class="p">,</span> <span class="s2">&quot;rxx&quot;</span><span class="p">,</span> <span class="s2">&quot;ryy&quot;</span><span class="p">,</span> <span class="s2">&quot;rzz&quot;</span><span class="p">)</span>
 <span class="n">_ROTATION_CLIFFORD_ANGLES</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mf">2.0</span>
 <span class="n">_GPI2_CLIFFORD_ANGLES</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mf">2.0</span>
 
@@ -420,7 +421,7 @@
 <span class="sd">            ``random.Random``. Defaults to the global ``random`` module.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">candidates</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="n">_PAULI_ROTATIONS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="n">PAULI_ROTATIONS</span><span class="p">:</span>
             <span class="n">candidates</span> <span class="o">=</span> <span class="n">_ROTATION_CLIFFORD_ANGLES</span>
         <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">gates</span><span class="o">.</span><span class="n">GPI2</span><span class="p">):</span>
             <span class="n">candidates</span> <span class="o">=</span> <span class="n">_GPI2_CLIFFORD_ANGLES</span>

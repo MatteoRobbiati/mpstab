@@ -253,7 +253,7 @@
 <li class="toctree-l1"><a class="reference internal" href="qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="models.html">Models &amp; Methods</a></li>
 </ul>
@@ -1411,6 +1411,30 @@ or, with <code class="docutils literal notranslate"><span class="pre">&quot;adjo
 <span id="optimization"></span><h2>Optimization<a class="headerlink" href="#module-mpstab.evolutors.optimization" title="Link to this heading">¶</a></h2>
 <p>Optimization of an HSMPO’s MPS with DMRG, and the fused adjoint kernel of
 its analytic gradient.</p>
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.evolutors.optimization.DMRG_BOND_DIMS">
+<span class="sig-prename descclassname"><span class="pre">mpstab.evolutors.optimization.</span></span><span class="sig-name descname"><span class="pre">DMRG_BOND_DIMS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">(10,</span> <span class="pre">20,</span> <span class="pre">50,</span> <span class="pre">100,</span> <span class="pre">200)</span></span><a class="headerlink" href="#mpstab.evolutors.optimization.DMRG_BOND_DIMS" title="Link to this definition">¶</a></dt>
+<dd><p>DMRG’s default bond-dimension schedule, one cap per sweep.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.evolutors.optimization.DMRG_CUTOFF">
+<span class="sig-prename descclassname"><span class="pre">mpstab.evolutors.optimization.</span></span><span class="sig-name descname"><span class="pre">DMRG_CUTOFF</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1e-09</span></span><a class="headerlink" href="#mpstab.evolutors.optimization.DMRG_CUTOFF" title="Link to this definition">¶</a></dt>
+<dd><p>DMRG’s default SVD truncation cutoff.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.evolutors.optimization.DMRG_MAX_SWEEPS">
+<span class="sig-prename descclassname"><span class="pre">mpstab.evolutors.optimization.</span></span><span class="sig-name descname"><span class="pre">DMRG_MAX_SWEEPS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">10</span></span><a class="headerlink" href="#mpstab.evolutors.optimization.DMRG_MAX_SWEEPS" title="Link to this definition">¶</a></dt>
+<dd><p>DMRG’s default maximum number of sweeps.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.evolutors.optimization.DMRG_TOLERANCE">
+<span class="sig-prename descclassname"><span class="pre">mpstab.evolutors.optimization.</span></span><span class="sig-name descname"><span class="pre">DMRG_TOLERANCE</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1e-06</span></span><a class="headerlink" href="#mpstab.evolutors.optimization.DMRG_TOLERANCE" title="Link to this definition">¶</a></dt>
+<dd><p>DMRG’s default energy convergence tolerance.</p>
+</dd></dl>
+
 <dl class="py function">
 <dt class="sig sig-object py" id="mpstab.evolutors.optimization.adjoint_kernel">
 <span class="sig-prename descclassname"><span class="pre">mpstab.evolutors.optimization.</span></span><span class="sig-name descname"><span class="pre">adjoint_kernel</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">engine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_state</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">generators</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">angles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sites</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">observables</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">weights</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_bond</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">costate_bond</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/evolutors/optimization.html#adjoint_kernel"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.evolutors.optimization.adjoint_kernel" title="Link to this definition">¶</a></dt>
@@ -1471,7 +1495,7 @@ state on return. The sweeps themselves run on the tensor-network engine
 <li><p><strong>observables</strong> – the Hamiltonian, in any format
 <a class="reference internal" href="pauli.html#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a> accepts.</p></li>
 <li><p><strong>bond_dims</strong> – max bond dimension per sweep, or one value for all. Defaults to
-a gradual <code class="docutils literal notranslate"><span class="pre">[10,</span> <span class="pre">20,</span> <span class="pre">50,</span> <span class="pre">100,</span> <span class="pre">200]</span></code> growth.</p></li>
+the gradual growth of <a class="reference internal" href="#mpstab.evolutors.optimization.DMRG_BOND_DIMS" title="mpstab.evolutors.optimization.DMRG_BOND_DIMS"><code class="xref py py-data docutils literal notranslate"><span class="pre">DMRG_BOND_DIMS</span></code></a>.</p></li>
 <li><p><strong>cutoff</strong> – SVD truncation cutoff.</p></li>
 <li><p><strong>tol</strong> – energy convergence tolerance.</p></li>
 <li><p><strong>max_sweeps</strong> – maximum number of sweeps.</p></li>
@@ -1485,40 +1509,6 @@ offset and identity terms.</p>
 </dd>
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>ValueError</strong> – if the Hamiltonian has no non-identity terms.</p>
-</dd>
-</dl>
-</dd></dl>
-
-</section>
-<section id="module-mpstab.evolutors.utils">
-<span id="utilities"></span><h2>Utilities<a class="headerlink" href="#module-mpstab.evolutors.utils" title="Link to this heading">¶</a></h2>
-<p>Helpers shared by the evolutors.</p>
-<dl class="py data">
-<dt class="sig sig-object py" id="mpstab.evolutors.utils.FIXED_ANGLES">
-<span class="sig-prename descclassname"><span class="pre">mpstab.evolutors.utils.</span></span><span class="sig-name descname"><span class="pre">FIXED_ANGLES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'t':</span> <span class="pre">0.7853981633974483}</span></span><a class="headerlink" href="#mpstab.evolutors.utils.FIXED_ANGLES" title="Link to this definition">¶</a></dt>
-<dd><p>Rotation angles of magic gates that carry no parameter.</p>
-</dd></dl>
-
-<dl class="py data">
-<dt class="sig sig-object py" id="mpstab.evolutors.utils.GATE_GENERATORS">
-<span class="sig-prename descclassname"><span class="pre">mpstab.evolutors.utils.</span></span><span class="sig-name descname"><span class="pre">GATE_GENERATORS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'rx':</span> <span class="pre">'X',</span> <span class="pre">'rxx':</span> <span class="pre">'X',</span> <span class="pre">'ry':</span> <span class="pre">'Y',</span> <span class="pre">'ryy':</span> <span class="pre">'Y',</span> <span class="pre">'rz':</span> <span class="pre">'Z',</span> <span class="pre">'rzz':</span> <span class="pre">'Z',</span> <span class="pre">'t':</span> <span class="pre">'Z'}</span></span><a class="headerlink" href="#mpstab.evolutors.utils.GATE_GENERATORS" title="Link to this definition">¶</a></dt>
-<dd><p>The Pauli each supported magic gate rotates about, on every qubit it targets:
-<code class="docutils literal notranslate"><span class="pre">RZZ(theta)</span> <span class="pre">=</span> <span class="pre">exp(-i</span> <span class="pre">theta/2</span> <span class="pre">Z</span> <span class="pre">Z)</span></code> has generator <code class="docutils literal notranslate"><span class="pre">&quot;ZZ&quot;</span></code> on its two qubits.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="mpstab.evolutors.utils.gate_angle">
-<span class="sig-prename descclassname"><span class="pre">mpstab.evolutors.utils.</span></span><span class="sig-name descname"><span class="pre">gate_angle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gate</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">float</span></span></span><a class="reference internal" href="../_modules/mpstab/evolutors/utils.html#gate_angle"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.evolutors.utils.gate_angle" title="Link to this definition">¶</a></dt>
-<dd><p>The rotation angle of a magic gate, including fixed-angle ones like <code class="docutils literal notranslate"><span class="pre">T</span></code>.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="mpstab.evolutors.utils.gate_generator">
-<span class="sig-prename descclassname"><span class="pre">mpstab.evolutors.utils.</span></span><span class="sig-name descname"><span class="pre">gate_generator</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gate</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="reference internal" href="../_modules/mpstab/evolutors/utils.html#gate_generator"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.evolutors.utils.gate_generator" title="Link to this definition">¶</a></dt>
-<dd><p>The full-width Pauli string generating <code class="docutils literal notranslate"><span class="pre">gate</span></code>’s rotation.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Raises<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ValueError</strong> – if <code class="docutils literal notranslate"><span class="pre">gate</span></code> is not one of the supported rotations.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1675,15 +1665,12 @@ offset and identity terms.</p>
 </ul>
 </li>
 <li><a class="reference internal" href="#module-mpstab.evolutors.optimization">Optimization</a><ul>
+<li><a class="reference internal" href="#mpstab.evolutors.optimization.DMRG_BOND_DIMS"><code class="docutils literal notranslate"><span class="pre">DMRG_BOND_DIMS</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.evolutors.optimization.DMRG_CUTOFF"><code class="docutils literal notranslate"><span class="pre">DMRG_CUTOFF</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.evolutors.optimization.DMRG_MAX_SWEEPS"><code class="docutils literal notranslate"><span class="pre">DMRG_MAX_SWEEPS</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.evolutors.optimization.DMRG_TOLERANCE"><code class="docutils literal notranslate"><span class="pre">DMRG_TOLERANCE</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.evolutors.optimization.adjoint_kernel"><code class="docutils literal notranslate"><span class="pre">adjoint_kernel()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.evolutors.optimization.minimize_expectation_dmrg"><code class="docutils literal notranslate"><span class="pre">minimize_expectation_dmrg()</span></code></a></li>
-</ul>
-</li>
-<li><a class="reference internal" href="#module-mpstab.evolutors.utils">Utilities</a><ul>
-<li><a class="reference internal" href="#mpstab.evolutors.utils.FIXED_ANGLES"><code class="docutils literal notranslate"><span class="pre">FIXED_ANGLES</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.evolutors.utils.GATE_GENERATORS"><code class="docutils literal notranslate"><span class="pre">GATE_GENERATORS</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.evolutors.utils.gate_angle"><code class="docutils literal notranslate"><span class="pre">gate_angle()</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.evolutors.utils.gate_generator"><code class="docutils literal notranslate"><span class="pre">gate_generator()</span></code></a></li>
 </ul>
 </li>
 </ul>

@@ -252,7 +252,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -315,6 +315,8 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.stabilizers.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">StabilizersEngine</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.stabilizers.native</span><span class="w"> </span><span class="kn">import</span> <span class="n">tableaus</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.stabilizers.native.pauli_string</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pauli</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">IGNORED_GATES</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">PAULI_LABELS</span>
 
 <span class="c1">#: qibo gate names mapped to the tableau class in</span>
 <span class="c1">#: :mod:`~mpstab.engines.stabilizers.native.tableaus` that implements them.</span>
@@ -336,9 +338,6 @@
 
 <span class="c1">#: Square roots of X, as the quarter turns of ``RX`` they equal up to a phase.</span>
 <span class="n">_SQRT_X_ANGLES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;sx&quot;</span><span class="p">:</span> <span class="n">math</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">&quot;sxdg&quot;</span><span class="p">:</span> <span class="o">-</span><span class="n">math</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">2</span><span class="p">}</span>
-
-<span class="c1">#: Gates that leave the Pauli frame untouched and are simply dropped.</span>
-<span class="n">_IGNORED_GATES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;measure&quot;</span><span class="p">,</span> <span class="s2">&quot;id&quot;</span><span class="p">,</span> <span class="s2">&quot;barrier&quot;</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_two_qubit_rotation</span><span class="p">(</span><span class="n">gate</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
@@ -440,7 +439,7 @@
         <span class="n">propagator</span> <span class="o">=</span> <span class="n">Pauli</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
 
         <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">_expanded</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">)):</span>
-            <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">in</span> <span class="n">_IGNORED_GATES</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="ow">in</span> <span class="n">IGNORED_GATES</span><span class="p">:</span>
                 <span class="k">continue</span>
             <span class="c1"># Conjugating by the tableau of G^dag gives G^dag P G.</span>
             <span class="n">inverse_gate</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">dagger</span><span class="p">()</span>
@@ -469,7 +468,7 @@
             <span class="n">propagator</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">tableau</span><span class="p">)</span>
 
         <span class="n">signed_label</span> <span class="o">=</span> <span class="n">propagator</span><span class="o">.</span><span class="n">to_string</span><span class="p">()</span>
-        <span class="k">if</span> <span class="n">signed_label</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="s2">&quot;IXYZ&quot;</span><span class="p">:</span>  <span class="c1"># a leading sign or phase character</span>
+        <span class="k">if</span> <span class="n">signed_label</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">PAULI_LABELS</span><span class="p">:</span>  <span class="c1"># a leading sign or phase character</span>
             <span class="k">return</span> <span class="n">signed_label</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="o">-</span><span class="mi">1</span> <span class="k">if</span> <span class="n">signed_label</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;-&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="mi">1</span>
         <span class="k">return</span> <span class="n">signed_label</span><span class="p">,</span> <span class="mf">1.0</span></div>
 </div>
