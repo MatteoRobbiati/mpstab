@@ -120,6 +120,44 @@ prepares, and keeps whichever head is shortest
 (:func:`~mpstab.qpu.synthesis.hybrid.original_then_extraction`). The head is
 then never longer than the original circuit cut at the same place.
 
+Spending more time
+------------------
+
+The greedy rule takes a fraction of a second. When the head is run on a device
+many times, minutes of classical search are cheap, and
+``"search"`` (:class:`~mpstab.qpu.synthesis.search.SearchSynthesis`) spends
+them:
+
+- **beam search**: instead of the single best gate, each step keeps the
+  ``beam_width`` most promising partial heads, each trying its few best gates,
+  ranked by CNOTs spent plus the weight still to remove;
+- **suffix resynthesis**: any head, cut after any gate, leaves a suffix whose
+  Clifford gates can be pushed into the residual, turning it into Pauli
+  rotations in the frame of the cut. Those are synthesised again from the
+  stabilizers of the state the prefix prepares, and the new head is kept if
+  shorter (:func:`~mpstab.qpu.synthesis.search.resynthesize_suffix`). Repeated
+  on random cuts and settings until the budget runs out, this is a
+  large-neighbourhood search that never makes a head worse; the original
+  circuit is one of its starting points;
+- **two-qubit blocks**: every run of gates acting on one pair of qubits is a
+  two-qubit unitary, which never needs more than three CNOTs. Its invariants
+  say how many it does need, and a block that has more is written again with
+  that many (:func:`~mpstab.qpu.synthesis.blocks.consolidate_blocks`).
+
+Every head is also cleaned up of its single-qubit Cliffords: they move forward
+through the rotations, changing only their axes, merge, and are written as the
+shortest word before the two-qubit gates that stop them, or join the residual.
+
+The search depends on the strings, not on the angles: ``HQSMPO`` caches the
+head by structure and evaluates it at the current angles, so the budget is
+spent once per circuit, not once per set of parameters.
+
+.. code-block:: python
+
+    from mpstab.qpu import SearchSynthesis
+
+    hs = HQSMPO(ansatz, head_synthesis=SearchSynthesis(time_budget=120))
+
 Usage
 -----
 

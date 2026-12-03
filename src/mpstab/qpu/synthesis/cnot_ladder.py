@@ -43,7 +43,7 @@ class CnotLadderSynthesis(HeadSynthesis):
 
             ladder = list(zip(support[:-1], support[1:]))
             head.extend(("CNOT", [q0, q1]) for q0, q1 in ladder)
-            head.append(("RZ", [support[-1]], float(angle)))
+            head.append(("RZ", [support[-1]], angle))
             head.extend(("CNOT", [q0, q1]) for q0, q1 in reversed(ladder))
 
             for qubit in support:

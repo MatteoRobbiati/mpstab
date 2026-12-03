@@ -13,12 +13,14 @@ circuit, never with dense matrices.
 
 A synthesiser is a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`
 holding its own options. The head runs on ``|0...0>`` and only the state it
-prepares matters, which the synthesisers use. Four are available:
+prepares matters, which the synthesisers use. Five are available:
 
 - :class:`~mpstab.qpu.synthesis.extraction.ExtractionSynthesis`: Clifford
   extraction aware of the input state, dependency-free and connectivity-aware.
 - :class:`~mpstab.qpu.synthesis.best.BestSynthesis`: runs several and keeps
   the shortest head.
+- :class:`~mpstab.qpu.synthesis.search.SearchSynthesis`: spends a time budget
+  on a beam search and on resynthesising suffixes of the best head.
 - :class:`~mpstab.qpu.synthesis.rustiq.RustiqSynthesis`: rustiq's Pauli-network
   synthesis (optional dependency, needed only when synthesising).
 - :class:`~mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis`: the textbook
@@ -38,6 +40,7 @@ from mpstab.qpu.synthesis.best import BestSynthesis
 from mpstab.qpu.synthesis.cnot_ladder import CnotLadderSynthesis
 from mpstab.qpu.synthesis.extraction import ExtractionSynthesis
 from mpstab.qpu.synthesis.rustiq import RustiqSynthesis
+from mpstab.qpu.synthesis.search import SearchSynthesis
 from mpstab.qpu.synthesis.utils import (
     count_two_qubit_gates,
     head_to_qibo_circuit,
@@ -52,6 +55,7 @@ SYNTHESES = {
         ExtractionSynthesis,
         CnotLadderSynthesis,
         BestSynthesis,
+        SearchSynthesis,
     )
 }
 
@@ -80,6 +84,7 @@ __all__ = [
     "ExtractionSynthesis",
     "HeadSynthesis",
     "RustiqSynthesis",
+    "SearchSynthesis",
     "count_two_qubit_gates",
     "head_to_qibo_circuit",
     "resolve_synthesis",

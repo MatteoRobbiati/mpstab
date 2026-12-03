@@ -20,7 +20,7 @@ from mpstab.qpu.measurement.pauli import (
     allocate_shots_by_variance,
     build_measurement_plan,
 )
-from mpstab.qpu.synthesis import CnotLadderSynthesis
+from mpstab.qpu.synthesis import CnotLadderSynthesis, head_to_qibo_circuit
 
 
 @pytest.mark.parametrize("observable", ["ZZZZ", "XIII", "IZIX", "YYYY"])
@@ -253,18 +253,32 @@ def test_resynthesize_head_is_cached():
     assert _resynthesize.cache_info().misses == 2
 
 
-def test_resynthesize_head_cache_follows_parameters():
-    # New parameters give new dressed angles, hence a new key: no stale head.
+@pytest.mark.parametrize("synthesis", ["cnot_ladder", "extraction", "rustiq"])
+def test_resynthesize_head_cache_follows_parameters(synthesis):
+    # New parameters keep the structure: the head is reused, at the new angles,
+    # and is exact there.
+    if synthesis == "rustiq":
+        pytest.importorskip("rustiq")
     _resynthesize.cache_clear()
     hs = HQSMPO(
         CircuitAnsatz(qibo_circuit=small_entangled_circuit(4)),
-        head_synthesis="cnot_ladder",
+        head_synthesis=synthesis,
     )
-    first = hs.resynthesize_head(2)
+    cut = len(hs.magic_gates)
+    first = hs.resynthesize_head(cut)
     hs.set_parameters([(theta + 0.1,) for (theta,) in hs.get_parameters()])
-    second = hs.resynthesize_head(2)
-    assert _resynthesize.cache_info().misses == 2
+    second = hs.resynthesize_head(cut)
+    assert _resynthesize.cache_info().misses == 1
+    assert _resynthesize.cache_info().hits == 1
     assert second.circuit.get_parameters() != first.circuit.get_parameters()
+
+    dressed = hs._dressed_rotations()
+    exact, _ = CnotLadderSynthesis().synthesize(
+        [pauli for pauli, _ in dressed], [angle for _, angle in dressed], 4
+    )
+    state = (second.circuit + second.residual_circuit)().state()
+    reference = head_to_qibo_circuit(exact, 4)().state()
+    assert abs(np.vdot(reference, state)) == pytest.approx(1.0, abs=1e-9)
 
 
 def test_mutating_a_plan_circuit_leaves_the_cached_head_intact():

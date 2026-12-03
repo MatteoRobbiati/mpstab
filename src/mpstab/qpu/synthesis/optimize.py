@@ -2,17 +2,25 @@
 Exact clean-up passes on a synthesised head, run after every synthesiser.
 
 The head runs on ``|0...0>`` and is followed by its Clifford residual, which is
-folded into the observable. Three things are therefore free to change:
+folded into the observable. Four things are therefore free to change:
 
 - a Clifford gate with no rotation after it on its qubits moves into the
   residual (:func:`push_trailing_cliffords`);
 - a gate that leaves ``|0...0>`` as it is, before anything else touched its
   qubits, is dropped (:func:`drop_trivial_on_zero`);
 - two equal self-inverse gates that meet, past gates they commute with, cancel
-  (:func:`cancel_pairs`).
+  (:func:`cancel_pairs`);
+- single-qubit Clifford gates move forward through rotations, which only
+  changes their axes, merge, and are written back with as few gates as
+  possible before the two-qubit gates that stop them, or join the residual
+  (:func:`push_single_qubit_cliffords`).
 """
 
 from __future__ import annotations
+
+import numpy as np
+
+from mpstab.qpu.synthesis.utils import CLIFFORD_GATES, gate_matrix
 
 #: How a gate acts on each of its qubits, for a sufficient commutation test:
 #: ``"Z"`` if diagonal there, ``"X"`` if diagonal in the X basis there.
@@ -151,10 +159,106 @@ def drop_trivial_on_zero(head: list) -> list:
     return kept
 
 
+_PAULIS = {
+    "X": np.array([[0, 1], [1, 0]], dtype=complex),
+    "Y": np.array([[0, -1j], [1j, 0]], dtype=complex),
+    "Z": np.array([[1, 0], [0, -1]], dtype=complex),
+}
+_SINGLE = ("H", "S", "Sd", "SqrtX", "SqrtXd", "X", "Y", "Z")
+_MATRIX = {name: gate_matrix(CLIFFORD_GATES[name](0)) for name in _SINGLE}
+
+
+def _signed_pauli(matrix):
+    """``(label, sign)`` of a matrix that is a signed Pauli."""
+    for label, pauli in _PAULIS.items():
+        overlap = np.trace(pauli @ matrix).real / 2
+        if abs(overlap) > 0.5:
+            return label, 1 if overlap > 0 else -1
+    raise ValueError("not a signed Pauli")
+
+
+def _key(unitary) -> tuple:
+    """A single-qubit Clifford, up to phase, by how it conjugates X and Z."""
+    return tuple(
+        _signed_pauli(unitary @ _PAULIS[p] @ unitary.conj().T) for p in ("X", "Z")
+    )
+
+
+def _shortest_words() -> dict:
+    """The shortest gate word of each of the 24 single-qubit Cliffords."""
+    words = {_key(np.eye(2)): []}
+    frontier = [([], np.eye(2, dtype=complex))]
+    while frontier and len(words) < 24:
+        following = []
+        for word, unitary in frontier:
+            for name in _SINGLE:
+                product = _MATRIX[name] @ unitary
+                key = _key(product)
+                if key not in words:
+                    words[key] = word + [name]
+                    following.append((word + [name], product))
+        frontier = following
+    return words
+
+
+_WORDS = _shortest_words()
+_DIAGONAL = {_key(_MATRIX[name]) for name in ("S", "Sd", "Z")} | {_key(np.eye(2))}
+_X_DIAGONAL = {_key(_MATRIX[name]) for name in ("SqrtX", "SqrtXd", "X")} | {
+    _key(np.eye(2))
+}
+#: How each two-qubit gate lets a single-qubit Clifford through, per qubit.
+_PASSES = {"CNOT": (_DIAGONAL, _X_DIAGONAL), "CZ": (_DIAGONAL, _DIAGONAL)}
+
+
+def push_single_qubit_cliffords(head: list, residual: list) -> tuple:
+    """
+    Move every single-qubit Clifford gate forward: through rotations, whose
+    axis it changes (``R_A(t) C = C R_{C^dag A C}(t)``), and through the
+    two-qubit gates it commutes with. What reaches a two-qubit gate it does not
+    commute with is written before it as the shortest word; what reaches the
+    end joins the front of the residual.
+    """
+    pending: dict = {}  # qubit -> unitary applied so far and not yet written
+    kept: list = []
+
+    def flush(qubit):
+        unitary = pending.pop(qubit, None)
+        if unitary is not None:
+            kept.extend((name, [qubit]) for name in _WORDS[_key(unitary)])
+
+    for gate in head:
+        qubits = list(gate[1])
+        if len(gate) == 3:
+            q = qubits[0]
+            unitary = pending.get(q)
+            if unitary is None:
+                kept.append(gate)
+            else:
+                axis = _PAULIS[gate[0][1]]
+                label, sign = _signed_pauli(unitary.conj().T @ axis @ unitary)
+                kept.append(("R" + label, [q], gate[2] * sign))
+        elif len(qubits) == 1:
+            q = qubits[0]
+            pending[q] = _MATRIX[gate[0]] @ pending.get(q, np.eye(2, dtype=complex))
+        else:
+            passes = _PASSES.get(gate[0])
+            for k, q in enumerate(qubits):
+                if q in pending and (
+                    passes is None or _key(pending[q]) not in passes[k]
+                ):
+                    flush(q)
+            kept.append(gate)
+    tail = []
+    for q in sorted(pending):
+        tail.extend((name, [q]) for name in _WORDS[_key(pending[q])])
+    return kept, tail + list(residual)
+
+
 def optimize_head(head: list, residual: list) -> tuple:
     """All the passes, to a fixed point: ``(head, residual)``."""
     while True:
         size = len(head)
+        head, residual = push_single_qubit_cliffords(head, residual)
         head = drop_trivial_on_zero(cancel_pairs(head))
         head, residual = push_trailing_cliffords(head, residual)
         if len(head) == size:

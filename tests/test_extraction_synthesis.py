@@ -23,7 +23,12 @@ from mpstab.qpu.synthesis import (
 )
 from mpstab.qpu.synthesis import utils as utils_module
 from mpstab.qpu.synthesis.extraction import connectivity_distances, merge_rotations
-from mpstab.qpu.synthesis.utils import CLIFFORD_GATES, PauliImage
+from mpstab.qpu.synthesis.utils import (
+    CLIFFORD_GATES,
+    PauliImage,
+    SymbolicAngle,
+    evaluate_angle,
+)
 
 
 def _random_rotations(nqubits, n_rotations, seed):
@@ -85,15 +90,33 @@ def test_exact_with_clifford_angles_and_repeated_axes(seed, restarts):
 
 
 def test_merge_rotations():
-    codes, angles = merge_rotations(
+    codes, angles, turns = merge_rotations(
         ["XZ", "IZ", "XZ", "IX", "XZ"], [0.1, 0.2, 0.3, 0.4, 0.5], 2
     )
     # the second XZ meets the first past IZ, which commutes with it; the third
     # is blocked by IX, which does not
     assert codes.tolist() == [[1, 2], [0, 2], [0, 1], [1, 2]]
     assert np.allclose(angles, [0.4, 0.2, 0.4, 0.5])
-    codes, angles = merge_rotations(["XX", "XX"], [np.pi, np.pi], 2)
-    assert len(codes) == 0  # a 2 pi rotation is a global phase
+    assert turns == [None] * 4
+    # two quarter turns make a Pauli, four the identity: a global phase
+    codes, angles, turns = merge_rotations(["XX", "XX"], [np.pi / 2, np.pi / 2], 2)
+    assert turns == [2]
+    codes, angles, turns = merge_rotations(["XX", "XX"], [np.pi, np.pi], 2)
+    assert len(codes) == 0
+
+
+def test_symbolic_angles_evaluate_to_the_head_at_other_angles():
+    """A head built on symbolic angles is the head of any other generic angles."""
+    paulis, angles = _random_rotations(5, 14, seed=4)
+    symbolic = [SymbolicAngle(a, ((i, 1),)) for i, a in enumerate(angles)]
+    head, residual = ExtractionSynthesis(restarts=2).synthesize(paulis, symbolic)
+    other = [a + 0.37 * (i % 3 - 1) for i, a in enumerate(angles)]
+    evaluated = [
+        (g[0], g[1], evaluate_angle(g[2], other)) if len(g) == 3 else g for g in head
+    ]
+    assert _overlap_with_rotations(paulis, other, evaluated, residual) == pytest.approx(
+        1.0, abs=1e-9
+    )
 
 
 def test_rotations_on_zero_cost_nothing():

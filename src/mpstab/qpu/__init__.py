@@ -37,13 +37,16 @@ from mpstab.qpu.measurement import (
     estimate,
 )
 from mpstab.qpu.synthesis import (
+    BestSynthesis,
     CnotLadderSynthesis,
     ExtractionSynthesis,
     HeadSynthesis,
     RustiqSynthesis,
+    SearchSynthesis,
 )
 
 __all__ = [
+    "BestSynthesis",
     "ClassicalShadows",
     "CnotLadderSynthesis",
     "ExpectationResult",
@@ -53,6 +56,7 @@ __all__ = [
     "MeasurementPlan",
     "PauliSampling",
     "RustiqSynthesis",
+    "SearchSynthesis",
     "circuit_to_qasm",
     "estimate",
     "plan_to_qasm",

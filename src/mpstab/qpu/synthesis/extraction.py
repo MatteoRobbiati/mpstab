@@ -32,12 +32,10 @@ from mpstab.qpu.synthesis.paulis import (
     pauli_rotation_gates,
 )
 from mpstab.qpu.synthesis.stabilizers import StabilizerGroup
+from mpstab.qpu.synthesis.utils import quarter_turns
 
 #: A CNOT between qubits at distance ``d`` costs about ``d - 1`` SWAPs more.
 _SWAP_COST = 3.0
-
-#: Rotation angles closer than this to a multiple of ``pi / 2`` are Cliffords.
-_CLIFFORD_TOLERANCE = 1e-10
 
 #: The settings of the deterministic run; the restarts draw around them.
 _DEFAULT_SETTINGS = {
@@ -117,9 +115,14 @@ def merge_rotations(paulis, angles, nqubits):
     reach by commuting past the rotations in between, and drop the rotations
     whose angle is a multiple of ``2 pi``.
 
+    Whether a merged rotation is a Clifford, or the identity, is the one place
+    its angle matters (:func:`~mpstab.qpu.synthesis.utils.quarter_turns`, which
+    records the decision on symbolic angles).
+
     Returns:
-        ``(codes, angles)``: the merged rotations as an ``(m, nqubits)`` array
-        of Pauli codes and their angles, in order.
+        ``(codes, angles, turns)``: the merged rotations as an ``(m, nqubits)``
+        array of Pauli codes, their angles, and their quarter turns (``None``
+        unless a Clifford), in order.
     """
     xs, zs, labels, merged = [], [], [], []
     for pauli, angle in zip(paulis, angles):
@@ -138,24 +141,15 @@ def merge_rotations(paulis, angles, nqubits):
             xs.append(x)
             zs.append(z)
             labels.append(pauli.ljust(nqubits, "I"))
-            merged.append(float(angle))
+            merged.append(angle)
         else:
-            merged[target] += float(angle)
+            merged[target] = merged[target] + angle
+    turns = [quarter_turns(angle) for angle in merged]
+    keep = [i for i, turn in enumerate(turns) if turn != 0]
     codes = np.array(
-        [[CODE[c] for c in pauli] for pauli in labels], dtype=np.int64
-    ).reshape(len(labels), nqubits)
-    angles = np.array(merged, dtype=float)
-    keep = np.abs(np.remainder(angles + np.pi, 2 * np.pi) - np.pi) > _CLIFFORD_TOLERANCE
-    return codes[keep], angles[keep]
-
-
-def _quarter_turns(angle: float):
-    """``k`` if ``angle`` is ``k * pi / 2`` (mod ``2 pi``), else ``None``."""
-    k = angle / (np.pi / 2)
-    nearest = round(k)
-    if abs(k - nearest) * (np.pi / 2) < _CLIFFORD_TOLERANCE:
-        return int(nearest) % 4
-    return None
+        [[CODE[c] for c in labels[i]] for i in keep], dtype=np.int64
+    ).reshape(len(keep), nqubits)
+    return codes, [merged[i] for i in keep], [turns[i] for i in keep]
 
 
 def _anticommutation(codes):
@@ -189,7 +183,9 @@ class _Extraction:
     rotation of the front is brought down to one qubit.
     """
 
-    def __init__(self, codes, angles, distances, settings, rng, stabilizers=None):
+    def __init__(
+        self, codes, angles, turns, distances, settings, rng, stabilizers=None
+    ):
         self.codes = codes.copy()
         self.signs = np.ones(len(codes), dtype=np.int64)
         self.angles = angles
@@ -202,7 +198,7 @@ class _Extraction:
         self.blockers = anticommuting.sum(axis=1)
         self.blocks = [np.nonzero(anticommuting[:, i])[0] for i in range(len(codes))]
         self.alive = np.ones(len(codes), dtype=bool)
-        self.quarter_turns = [_quarter_turns(a) for a in angles]
+        self.quarter_turns = list(turns)
 
         # what is known of the state: a group of its stabilizers
         self.stabilizers = (
@@ -215,6 +211,38 @@ class _Extraction:
         self.residual_blocks: list = []  # the last appended is applied first
         self.depth = np.zeros(self.nqubits, dtype=np.int64)
         self.cost = 0.0
+        self.focus = None
+        self.stalled = 0
+        self.retired = 0
+
+    def copy(self):
+        """An independent copy of the run, for a search to branch from."""
+        other = object.__new__(_Extraction)
+        other.__dict__.update(self.__dict__)
+        for name in ("codes", "signs", "blockers", "alive", "depth"):
+            setattr(other, name, getattr(self, name).copy())
+        other.head = list(self.head)
+        other.residual_blocks = list(self.residual_blocks)
+        other.stabilizers = self.stabilizers.copy()
+        return other
+
+    @property
+    def done(self) -> bool:
+        return not self.alive.any()
+
+    def remaining_weight(self) -> float:
+        """Sum of the weights beyond one of the rotations still to place."""
+        weights = (self.codes[self.alive] != 0).sum(axis=1)
+        return float(np.maximum(weights - 1, 0).sum())
+
+    def key(self) -> tuple:
+        """How finished runs are ranked: CNOTs on the device, depth, gates."""
+        return (self.cost, int(self.depth.max(initial=0)), len(self.head))
+
+    def result(self):
+        """``(head, residual)`` of a finished run."""
+        residual = [gate for block in reversed(self.residual_blocks) for gate in block]
+        return self.head, residual
 
     # ----------------------------------------------------------------- frame
     def _conjugate(self, g, a, b):
@@ -228,6 +256,7 @@ class _Extraction:
     def _retire(self, i):
         self.alive[i] = False
         self.blockers[self.blocks[i]] -= 1
+        self.retired += 1
 
     def _absorb_clifford_rotation(self, i, quarter_turns):
         """
@@ -270,7 +299,7 @@ class _Extraction:
             return  # a global phase on the current state
         q = ((x | z) & -(x | z)).bit_length() - 1
         code = ((x >> q) & 1) | (((z >> q) & 1) << 1)
-        self.head.append(("R" + LABEL[code], [q], float(self.angles[i]) * sign))
+        self.head.append(("R" + LABEL[code], [q], self.angles[i] * int(sign)))
         self.stabilizers.apply_rotation(q, code)
 
     def _drain(self):
@@ -364,12 +393,12 @@ class _Extraction:
             local[None, :, None] == b_codes[None, None, :]
         )
 
-    def _pick(self, front_change, total_change, free, paid, rows=None, weights=None):
+    def _ranked(self, front_change, total_change, free, paid, count=1):
         """
-        The best gate: among the ``free`` candidates by the weight change, if
-        any, else among the ``paid`` ones by the weight change per CNOT. With a
-        connectivity the best few are ranked again with the spread of the
-        strings on the device (:meth:`_locality_change`).
+        The ``count`` best gates ``(g, a, b)``: among the ``free`` candidates by
+        the weight change, if any, else among the ``paid`` ones by the weight
+        change per CNOT. With a connectivity the best few are ranked again with
+        the spread of the strings on the device (:meth:`_locality_change`).
         """
         n = self.nqubits
         noise = self.settings.get("noise", 0.0)
@@ -388,21 +417,19 @@ class _Extraction:
             score = np.where(paid, score, np.inf)
         if noise:
             score = score + noise * self.rng.random(score.shape)
-        if self.distances is not None and rows is not None and len(rows):
-            flat = np.argsort(score, axis=None)[:_RERANK]
-            flat = flat[np.isfinite(score.ravel()[flat])]
-            best = None
-            for index in flat:
-                a, b, g = np.unravel_index(index, score.shape)
-                locality = self._locality_change(int(g), int(a), int(b), rows, weights)
-                value = (
-                    score[a, b, g] + self.settings["locality"] * locality / cost[a, b]
-                )
-                if best is None or value < best[0]:
-                    best = (value, int(g), int(a), int(b))
-            return best[1:]
-        a, b, g = np.unravel_index(np.argmin(score), score.shape)
-        return int(g), int(a), int(b)
+        flat = np.argsort(score, axis=None)[: max(count, _RERANK)]
+        flat = flat[np.isfinite(score.ravel()[flat])]
+        ranked = []
+        rows, weights = self._scored
+        for index in flat:
+            a, b, g = (int(v) for v in np.unravel_index(index, score.shape))
+            value = score[a, b, g]
+            if self.distances is not None and len(rows):
+                locality = self._locality_change(g, a, b, rows, weights)
+                value += self.settings["locality"] * locality / cost[a, b]
+            ranked.append((value, g, a, b))
+        ranked.sort()
+        return [gate[1:] for gate in ranked[:count]]
 
     def _spread(self, mask: int) -> float:
         """
@@ -456,51 +483,97 @@ class _Extraction:
                         allowed[a, b] |= _KEEP_FIRST[codes[a], codes[b]]
         return allowed
 
-    def run(self):
+    def candidates(self, count=1):
+        """
+        Place what is ready, then the ``count`` best next gates ``(g, a, b)``
+        (none once every rotation is placed).
+        """
+        self._drain()
+        if self.done:
+            return []
         window = self.settings["window"]
         off_diagonal = ~np.eye(self.nqubits, dtype=bool)[:, :, None]
-        focus = None
-        placed, stalled = len(self.head), 0
-        while True:
-            self._drain()
-            if not self.alive.any():
-                break
-            if focus is not None and not self.alive[focus]:
-                focus = None
-            front = np.nonzero(self.alive & (self.blockers == 0))[0]
-            later = np.nonzero(self.alive & (self.blockers > 0))[0][:window]
-            front_change, total_change = self._scores(front[:window], later)
-            # progress: rotations placed, else steps without one
-            n_rotations = sum(1 for gate in self.head if len(gate) == 3)
-            stalled = 0 if n_rotations != placed else stalled + 1
-            placed = n_rotations
-            if focus is None and stalled > 2 * self.nqubits:
-                weights = [self._effective_weight(i) for i in front[:window]]
-                focus = int(front[int(np.argmin(weights))])
-            if focus is not None:
-                allowed = self._focus_gates([focus])
-                free, paid = allowed & self._free_mask(), allowed
+        if self.focus is not None and not self.alive[self.focus]:
+            self.focus = None
+        front = np.nonzero(self.alive & (self.blockers == 0))[0]
+        later = np.nonzero(self.alive & (self.blockers > 0))[0][:window]
+        front_change, total_change = self._scores(front[:window], later)
+        # progress: rotations retired, else steps without one
+        self.stalled = (
+            0 if self.retired != getattr(self, "_seen", -1) else self.stalled + 1
+        )
+        self._seen = self.retired
+        if self.focus is None and self.stalled > 2 * self.nqubits:
+            weights = [self._effective_weight(i) for i in front[:window]]
+            self.focus = int(front[int(np.argmin(weights))])
+        if self.focus is not None:
+            allowed = self._focus_gates([self.focus])
+            free, paid = allowed & self._free_mask(), allowed
+        else:
+            lowering = (front_change < -1e-9) & off_diagonal
+            free = self._free_mask() & off_diagonal
+            if self.settings.get("free_progress", True):
+                # a free gate that lowers one of the lightest rotations
+                weights = (self.codes[front[:window]] != 0).sum(axis=1)
+                lightest = front[:window][weights == weights.min()]
+                free &= lowering | self._focus_gates(lightest)
             else:
-                lowering = (front_change < -1e-9) & off_diagonal
-                free = self._free_mask() & off_diagonal
-                if self.settings.get("free_progress", True):
-                    # a free gate that lowers one of the lightest rotations
-                    weights = (self.codes[front[:window]] != 0).sum(axis=1)
-                    lightest = front[:window][weights == weights.min()]
-                    free &= lowering | self._focus_gates(lightest)
-                else:
-                    free &= lowering
-                paid = lowering
-                if not free.any() and not paid.any():
-                    weights = [self._effective_weight(i) for i in front[:window]]
-                    focus = int(front[int(np.argmin(weights))])
-                    paid = self._focus_gates([focus])
-                    free = paid & self._free_mask()
-            self._apply(
-                *self._pick(front_change, total_change, free, paid, *self._scored)
-            )
-        residual = [gate for block in reversed(self.residual_blocks) for gate in block]
-        return self.head, residual
+                free &= lowering
+            paid = lowering
+            if not free.any() and not paid.any():
+                weights = [self._effective_weight(i) for i in front[:window]]
+                self.focus = int(front[int(np.argmin(weights))])
+                paid = self._focus_gates([self.focus])
+                free = paid & self._free_mask()
+        return self._ranked(front_change, total_change, free, paid, count)
+
+    def apply(self, gate):
+        """Take the gate ``(g, a, b)``."""
+        self._apply(*gate)
+
+    def run(self):
+        """Greedy to the end: ``(head, residual)``."""
+        while True:
+            gates = self.candidates()
+            if not gates:
+                return self.result()
+            self.apply(gates[0])
+
+
+def _beam(root, width, branch, heuristic):
+    """
+    Beam search over the runs branching from ``root``: at each step every run
+    in the beam tries its ``branch`` best gates, and the ``width`` children of
+    least ``cost + heuristic * remaining weight`` are kept. The best finished
+    run.
+    """
+    beam, best = [root], None
+    while beam:
+        children = []
+        for run in beam:
+            gates = run.candidates(branch)
+            if not gates:
+                if best is None or run.key() < best.key():
+                    best = run
+                continue
+            for gate in gates:
+                child = run.copy()
+                child.apply(gate)
+                children.append(child)
+        if best is not None:
+            children = [c for c in children if c.cost < best.cost]
+        scored = []
+        seen = set()
+        for child in children:
+            value = child.cost + heuristic * child.remaining_weight()
+            signature = (child.cost, child.retired, child.codes[child.alive].tobytes())
+            if signature in seen:
+                continue
+            seen.add(signature)
+            scored.append((value, id(child), child))
+        scored.sort(key=lambda item: item[:2])
+        beam = [child for _, _, child in scored[:width]]
+    return best
 
 
 def extract(
@@ -511,6 +584,8 @@ def extract(
     restarts=0,
     seed=0,
     stabilizers=None,
+    beam_width=0,
+    beam_branch=3,
 ):
     """
     The cheapest head of two deterministic runs and of ``restarts`` randomised
@@ -520,8 +595,11 @@ def extract(
     Args:
         stabilizers: a :class:`~mpstab.qpu.synthesis.stabilizers.StabilizerGroup`
             of the state the head starts from (default: that of ``|0...0>``).
+        beam_width: with a positive width, also run a beam search of that
+            width from each deterministic setting (:func:`_beam`), each run
+            trying its ``beam_branch`` best gates.
     """
-    codes, merged = merge_rotations(paulis, angles, nqubits)
+    codes, merged, turns = merge_rotations(paulis, angles, nqubits)
     distances = connectivity_distances(connectivity, nqubits)
     rng = np.random.default_rng(seed)
     runs = [
@@ -541,12 +619,20 @@ def extract(
         )
     best = None
     for settings in runs:
-        run = _Extraction(codes, merged, distances, settings, rng, stabilizers)
-        head, residual = run.run()
-        key = (run.cost, int(run.depth.max(initial=0)), len(head))
-        if best is None or key < best[0]:
-            best = (key, head, residual)
-    return best[1], best[2]
+        run = _Extraction(codes, merged, turns, distances, settings, rng, stabilizers)
+        run.run()
+        if best is None or run.key() < best.key():
+            best = run
+    if beam_width:
+        for settings in runs[:2]:
+            for heuristic in (0.5, 1.0):
+                root = _Extraction(
+                    codes, merged, turns, distances, settings, rng, stabilizers
+                )
+                found = _beam(root, beam_width, beam_branch, heuristic)
+                if found is not None and found.key() < best.key():
+                    best = found
+    return best.result()
 
 
 @dataclass(frozen=True)
@@ -576,14 +662,20 @@ class ExtractionSynthesis(HeadSynthesis):
             ``[(q0, q1), ...]`` of the device coupling graph, in the qubit
             numbering of the strings. A CNOT between distant qubits is charged
             the SWAPs that route it.
-        restarts: randomised runs on top of the deterministic one; the
+        restarts: randomised runs on top of the deterministic ones; the
             cheapest head is kept.
         seed: seed of the randomised runs.
+        beam_width: with a positive width, also a beam search of that width
+            over the choices of gate, each run trying its ``beam_branch`` best
+            gates at every step. Slower, and never worse.
+        beam_branch: gates each run of the beam tries.
     """
 
     connectivity: object = None
     restarts: int = 8
     seed: int = 0
+    beam_width: int = 0
+    beam_branch: int = 3
 
     name: ClassVar[str] = "extraction"
 
@@ -596,5 +688,12 @@ class ExtractionSynthesis(HeadSynthesis):
 
     def _synthesize(self, paulis, angles, nqubits):
         return extract(
-            paulis, angles, nqubits, self.connectivity, self.restarts, self.seed
+            paulis,
+            angles,
+            nqubits,
+            self.connectivity,
+            self.restarts,
+            self.seed,
+            beam_width=self.beam_width,
+            beam_branch=self.beam_branch,
         )

@@ -37,6 +37,13 @@ residual.
    :members:
    :show-inheritance:
 
+.. automodule:: mpstab.qpu.synthesis.search
+   :members:
+   :show-inheritance:
+
+.. automodule:: mpstab.qpu.synthesis.blocks
+   :members:
+
 .. automodule:: mpstab.qpu.synthesis.hybrid
    :members:
 
