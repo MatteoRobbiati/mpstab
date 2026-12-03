@@ -15,8 +15,13 @@ from mpstab.engines import (
     TensorNetworkEngine,
 )
 from mpstab.evolutors.gradient import analytic_gradient
-from mpstab.evolutors.optimization import minimize_expectation_dmrg
-from mpstab.evolutors.utils import gate_angle, gate_generator
+from mpstab.evolutors.optimization import (
+    DMRG_CUTOFF,
+    DMRG_MAX_SWEEPS,
+    DMRG_TOLERANCE,
+    minimize_expectation_dmrg,
+)
+from mpstab.gates import gate_angle, gate_generator
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
 from mpstab.models.noise.compile import compile_noise
@@ -734,9 +739,9 @@ class HSMPO:
         observables: Observable,
         method: str = "dmrg",
         bond_dims: Union[int, list] = None,
-        cutoff: float = 1e-9,
-        tol: float = 1e-6,
-        max_sweeps: int = 10,
+        cutoff: float = DMRG_CUTOFF,
+        tol: float = DMRG_TOLERANCE,
+        max_sweeps: int = DMRG_MAX_SWEEPS,
         verbosity: int = 1,
     ):
         """

@@ -6,7 +6,8 @@ from typing import Optional, Sequence
 import numpy as np
 from qibo import Circuit
 
-from mpstab.engines.stabilizers.local import LETTERS, GateTable, LocalFrames
+from mpstab.engines.stabilizers.local import GateTable, LocalFrames
+from mpstab.pauli import PAULI_LABELS
 
 
 class StabilizersEngine(ABC):
@@ -100,9 +101,9 @@ class StabilizersEngine(ABC):
             single = Circuit(1)
             single.add(gate.on_qubits({gate.qubits[0]: 0}))
             letters, signs = np.arange(4), np.ones(4, dtype=np.int64)
-            for index, label in enumerate(LETTERS[1:], start=1):
+            for index, label in enumerate(PAULI_LABELS[1:], start=1):
                 image, sign = self.backpropagate(label, single)
-                letters[index] = LETTERS.index(image)
+                letters[index] = PAULI_LABELS.index(image)
                 signs[index] = int(sign)
             tables[key] = (letters, signs)
         return tables[key]

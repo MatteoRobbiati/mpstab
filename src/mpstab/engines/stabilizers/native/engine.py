@@ -20,6 +20,8 @@ from qibo.models import Circuit
 from mpstab.engines.stabilizers.abstract import StabilizersEngine
 from mpstab.engines.stabilizers.native import tableaus
 from mpstab.engines.stabilizers.native.pauli_string import Pauli
+from mpstab.gates import IGNORED_GATES
+from mpstab.pauli import PAULI_LABELS
 
 #: qibo gate names mapped to the tableau class in
 #: :mod:`~mpstab.engines.stabilizers.native.tableaus` that implements them.
@@ -41,9 +43,6 @@ GATE_TABLEAUS = {
 
 #: Square roots of X, as the quarter turns of ``RX`` they equal up to a phase.
 _SQRT_X_ANGLES = {"sx": math.pi / 2, "sxdg": -math.pi / 2}
-
-#: Gates that leave the Pauli frame untouched and are simply dropped.
-_IGNORED_GATES = ("measure", "id", "barrier")
 
 
 def _two_qubit_rotation(gate) -> list:
@@ -141,7 +140,7 @@ class NativeStabilizersEngine(StabilizersEngine):
         propagator = Pauli(observable)
 
         for gate in reversed(_expanded(clifford_circuit.queue)):
-            if gate.name.lower() in _IGNORED_GATES:
+            if gate.name.lower() in IGNORED_GATES:
                 continue
             # Conjugating by the tableau of G^dag gives G^dag P G.
             inverse_gate = gate.dagger()
@@ -170,6 +169,6 @@ class NativeStabilizersEngine(StabilizersEngine):
             propagator.apply(tableau)
 
         signed_label = propagator.to_string()
-        if signed_label[0] not in "IXYZ":  # a leading sign or phase character
+        if signed_label[0] not in PAULI_LABELS:  # a leading sign or phase character
             return signed_label[1:], -1 if signed_label.startswith("-") else 1
         return signed_label, 1.0

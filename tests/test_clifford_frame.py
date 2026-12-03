@@ -1,7 +1,5 @@
 """The Clifford frame HSMPO evolves its MPS in: full, local, or chosen per observable."""
 
-from functools import reduce
-
 import numpy as np
 import pytest
 from qibo import Circuit, gates
@@ -9,18 +7,12 @@ from qibo import Circuit, gates
 from mpstab.engines import QuimbEngine
 from mpstab.evolutors.hsmpo import HSMPO, _localize_cliffords
 from mpstab.models.noise import NoiseModel
-
-PAULIS = {
-    "I": np.eye(2),
-    "X": np.array([[0, 1], [1, 0]]),
-    "Y": np.array([[0, -1j], [1j, 0]]),
-    "Z": np.diag([1, -1]),
-}
+from mpstab.pauli import pauli_matrix
 
 
 def exact_expectation(circuit, pauli):
     state = circuit().state()
-    operator = reduce(np.kron, [PAULIS[p] for p in pauli])
+    operator = pauli_matrix(pauli)
     return float(np.real(np.conj(state) @ operator @ state))
 
 

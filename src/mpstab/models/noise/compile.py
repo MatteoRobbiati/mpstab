@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Sequence
 import numpy as np
 from qibo import gates
 
-from mpstab.evolutors.utils import gate_angle, gate_generator
+from mpstab.gates import gate_angle, gate_generator
 from mpstab.models.noise.events import (
     CoherentRotation,
     KrausChannel,

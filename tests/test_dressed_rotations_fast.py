@@ -17,7 +17,7 @@ import pytest
 from qibo import Circuit, gates
 
 from mpstab.evolutors.hqsmpo import HQSMPO
-from mpstab.evolutors.utils import gate_angle, gate_generator
+from mpstab.gates import gate_angle, gate_generator
 from mpstab.models.ansatze import QAE, QFT, QPE
 
 

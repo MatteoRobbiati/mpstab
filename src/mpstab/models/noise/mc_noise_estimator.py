@@ -40,10 +40,7 @@ import numpy as np
 
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.noise.compile import CompiledNoise
-from mpstab.pauli import multiply_codes, pauli_codes, pauli_labels
-
-#: ``i**k`` for ``k = 0, 1, 2, 3``.
-_POWERS_OF_I = np.array([1, 1j, -1, -1j])
+from mpstab.pauli import POWERS_OF_I, multiply_codes, pauli_codes, pauli_labels
 
 
 @dataclass
@@ -569,7 +566,7 @@ def _transition_values(compiled, jobs, dressed, coefficients, constant):
         outer, outer_phase = multiply_codes(b, inner)
         phases = (
             observable_signs
-            * _POWERS_OF_I[(a_phase - b_phase + inner_phase + outer_phase) % 4]
+            * POWERS_OF_I[(a_phase - b_phase + inner_phase + outer_phase) % 4]
         )
         labels = pauli_labels(outer)
         amplitudes = np.asarray(

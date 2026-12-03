@@ -16,7 +16,7 @@ from mpstab.models.noise.events import (
     NoiseEvent,
     PauliChannel,
 )
-from mpstab.pauli import pauli_matrix, validate_pauli_string
+from mpstab.pauli import PAULI_LABELS, pauli_matrix, validate_pauli_string
 
 # -- Errors acting after gates ----------------------------------------------------
 
@@ -103,7 +103,7 @@ class DepolarizingError:
 
     def _event(self, index: int, support: tuple[int, ...], nqubits: int):
         k = len(support)
-        labels = ("".join(p) for p in product("IXYZ", repeat=k))
+        labels = ("".join(p) for p in product(PAULI_LABELS, repeat=k))
         probs = {label: self.lam / 4**k for label in labels if set(label) != {"I"}}
         return PauliChannel(index, support, probs)
 
