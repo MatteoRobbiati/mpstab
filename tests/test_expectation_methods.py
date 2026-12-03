@@ -83,9 +83,10 @@ def _resynthesis_with_trailing_residual(hs, cut_index, n_trailing=3):
     exercise the fold on its own in an environment without rustiq installed.
     """
     dressed = hs._dressed_rotations()[:cut_index]
-    head, _ = CnotLadderSynthesis().synthesize(
+    head, ladder_residual = CnotLadderSynthesis().synthesize(
         [pauli for pauli, _ in dressed], [angle for _, angle in dressed]
     )
+    head = head + ladder_residual
     split = len(head)
     taken = 0
     while split > 0 and taken < n_trailing and len(head[split - 1]) == 2:

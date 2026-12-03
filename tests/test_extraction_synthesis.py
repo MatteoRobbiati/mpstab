@@ -22,10 +22,7 @@ from mpstab.qpu.synthesis import (
     head_to_qibo_circuit,
 )
 from mpstab.qpu.synthesis import utils as utils_module
-from mpstab.qpu.synthesis.extraction import (
-    EXTRACTION_STRATEGIES,
-    connectivity_distances,
-)
+from mpstab.qpu.synthesis.extraction import connectivity_distances, merge_rotations
 from mpstab.qpu.synthesis.utils import CLIFFORD_GATES, PauliImage
 
 
@@ -46,8 +43,13 @@ def _state(gates, nqubits):
 def _overlap_with_rotations(paulis, angles, head, residual_gates):
     """|<exact product of the rotations | residual . head>| on |0...0>."""
     nqubits = len(paulis[0])
-    exact, _ = CnotLadderSynthesis().synthesize(paulis, angles)
-    return abs(np.vdot(_state(exact, nqubits), _state(head + residual_gates, nqubits)))
+    exact, exact_residual = CnotLadderSynthesis().synthesize(paulis, angles)
+    return abs(
+        np.vdot(
+            _state(exact + exact_residual, nqubits),
+            _state(head + residual_gates, nqubits),
+        )
+    )
 
 
 @pytest.mark.parametrize("seed", range(4))
@@ -64,14 +66,49 @@ def test_head_and_residual_are_the_rotations(seed, connectivity):
     )
 
 
-@pytest.mark.parametrize("strategy", EXTRACTION_STRATEGIES)
-def test_every_strategy_is_exact(strategy):
-    paulis, angles = _random_rotations(5, 12, seed=7)
-    head, residual = ExtractionSynthesis(
-        connectivity="line", strategies=(strategy,)
-    ).synthesize(paulis, angles)
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("restarts", [0, 3])
+def test_exact_with_clifford_angles_and_repeated_axes(seed, restarts):
+    """Clifford angles go to the residual, repeated axes merge: still exact."""
+    paulis, angles = _random_rotations(5, 16, seed)
+    rng = np.random.default_rng(seed)
+    for i in range(1, len(paulis), 3):
+        paulis[i] = paulis[i - 1]
+    for i in range(0, len(paulis), 4):
+        angles[i] = float(rng.integers(-4, 5)) * np.pi / 2
+    head, residual = ExtractionSynthesis(restarts=restarts, seed=seed).synthesize(
+        paulis, angles
+    )
     assert _overlap_with_rotations(paulis, angles, head, residual) == pytest.approx(
         1.0, abs=1e-9
+    )
+
+
+def test_merge_rotations():
+    codes, angles = merge_rotations(
+        ["XZ", "IZ", "XZ", "IX", "XZ"], [0.1, 0.2, 0.3, 0.4, 0.5], 2
+    )
+    # the second XZ meets the first past IZ, which commutes with it; the third
+    # is blocked by IX, which does not
+    assert codes.tolist() == [[1, 2], [0, 2], [0, 1], [1, 2]]
+    assert np.allclose(angles, [0.4, 0.2, 0.4, 0.5])
+    codes, angles = merge_rotations(["XX", "XX"], [np.pi, np.pi], 2)
+    assert len(codes) == 0  # a 2 pi rotation is a global phase
+
+
+def test_rotations_on_zero_cost_nothing():
+    """Z strings on |0...0> are phases; one X string needs no CNOT on |0...0>."""
+    head, _ = ExtractionSynthesis().synthesize(["ZZZ", "XXX"], [0.3, 0.7])
+    assert count_two_qubit_gates(head) == 0
+    assert [gate[0] for gate in head if len(gate) == 3] == ["RX"]
+
+
+def test_a_path_of_xx_rotations_on_zero_is_free():
+    paulis = ["XXII", "IXXI", "IIXX"]
+    head, residual = ExtractionSynthesis().synthesize(paulis, [0.3, 0.5, 0.7])
+    assert count_two_qubit_gates(head) == 0
+    assert _overlap_with_rotations(paulis, [0.3, 0.5, 0.7], head, residual) == (
+        pytest.approx(1.0, abs=1e-9)
     )
 
 
@@ -79,7 +116,7 @@ def test_one_rotation_per_pauli_and_fewer_cnots_than_the_ladder():
     paulis, angles = _random_rotations(6, 20, seed=3)
     head, _ = ExtractionSynthesis().synthesize(paulis, angles)
     ladder, _ = CnotLadderSynthesis().synthesize(paulis, angles)
-    assert sum(1 for gate in head if len(gate) == 3) == len(paulis)
+    assert sum(1 for gate in head if len(gate) == 3) <= len(paulis)
     # w - 1 CNOTs per weight-w rotation instead of 2 * (w - 1)
     assert count_two_qubit_gates(head) <= count_two_qubit_gates(ladder) // 2
 
@@ -97,8 +134,8 @@ def test_empty_head():
 
 def test_connectivity_distances():
     assert connectivity_distances(None, 3) is None
-    assert connectivity_distances("line", 4)[0] == [0, 1, 2, 3]
-    assert connectivity_distances([(0, 1), (1, 2), (2, 0)], 3)[0] == [0, 1, 1]
+    assert connectivity_distances("line", 4)[0].tolist() == [0, 1, 2, 3]
+    assert connectivity_distances([(0, 1), (1, 2), (2, 0)], 3)[0].tolist() == [0, 1, 1]
     with pytest.raises(ValueError, match="not connected"):
         connectivity_distances([(0, 1)], 3)
     with pytest.raises(ValueError, match="Unknown connectivity"):
@@ -129,7 +166,9 @@ def test_line_connectivity_never_costs_more_on_the_line():
 def test_resynthesize_head_method_selection():
     np.random.seed(0)
     hs = HQSMPO(
-        ansatz=HardwareEfficient(nqubits=4, nlayers=2), head_synthesis="extraction"
+        ansatz=HardwareEfficient(nqubits=4, nlayers=2),
+        head_synthesis="extraction",
+        original_prefix=False,
     )
     cut_index = len(hs.magic_gates)
     assert hs.resynthesize_head(cut_index).method == "extraction"

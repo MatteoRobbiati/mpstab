@@ -219,7 +219,7 @@ def test_tail_truncation_reports_error_when_truncated():
 def test_resynthesize_head_is_qibo_circuit():
     pytest.importorskip("rustiq")
     ansatz = CircuitAnsatz(qibo_circuit=small_entangled_circuit(4))
-    hs = HQSMPO(ansatz)
+    hs = HQSMPO(ansatz, head_synthesis="rustiq", original_prefix=False)
     n_dressed = len(hs.magic_gates)
 
     resynth = hs.resynthesize_head(n_dressed)

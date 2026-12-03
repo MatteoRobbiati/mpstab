@@ -51,26 +51,74 @@ end) and *absorption* (handle them classically).
 Which CNOTs
 -----------
 
-Bringing a string of weight ``w`` onto one qubit takes ``w - 1`` CNOTs, but
-there are many ways to choose them, and each choice changes the coming strings
-differently. A good choice makes them lighter, a bad one heavier. This choice
-is the whole difference between a short head and a long one.
+Bringing a string of weight ``w`` onto one qubit takes ``w - 1`` two-qubit
+gates, but there are many ways to choose them, and each choice changes the
+coming strings differently. A good choice makes them lighter, a bad one
+heavier. This choice is the whole difference between a short head and a long
+one.
 
-The rule used here is greedy. For the rotation in turn, among all the pairs
-(control, target) in its support, take the CNOT after which the next few
-strings touching those two qubits are
+The gates are *controlled Paulis* ``C(A, B) = (I + A_a)/2 + (I - A_a)/2 B_b``,
+nine per pair of qubits (the CNOT is ``C(Z, X)``, the CZ ``C(Z, Z)``): up to
+single-qubit gates every one is a CNOT, but each changes the coming strings
+differently. The rule is greedy and looks at all the rotations at once:
 
-- **lightest**: fewer sites, hence fewer CNOTs later;
-- **most local**: with a device connectivity, sites that are close on the
-  chip, so that later CNOTs need no routing. A CNOT between distant qubits is
-  itself charged the SWAPs that would route it.
+- the **front** is every rotation that commutes with all the earlier ones
+  still to place, so any of them could be placed now. A rotation of weight one
+  is placed as soon as it is in the front;
+- otherwise the gate taken is the one that lowers the total weight of the front
+  most, the rotations after the front weighing in, discounted. One gate often
+  lowers several strings at once: a layer of commuting rotations is brought
+  down together, as the original circuit would, rather than one string at a
+  time;
+- when no gate lowers the front, the lightest rotation of the front is brought
+  down to one qubit on its own;
+- with a device connectivity, a gate is charged the SWAPs that would route it,
+  and the best few are ranked again by how far the strings they leave spread
+  on the chip.
 
-Two more degrees of freedom are used:
+Rotations about the same axis that can meet by commuting past the ones in
+between are merged first; rotations by multiples of :math:`\pi/2` are
+Cliffords, and go to the residual at no cost. Since no setting of the rule is
+best on every circuit, randomised variants of it run too (``restarts``) and the
+cheapest head is kept.
 
-- rotations that commute may be reordered, the lightest first;
-- no single setting of the rule is best on every circuit, so a handful are
-  tried (:data:`~mpstab.qpu.synthesis.extraction.EXTRACTION_STRATEGIES`) and
-  the cheapest head is kept. A synthesis takes a fraction of a second.
+The input state is free too
+---------------------------
+
+The head always starts from :math:`|0\dots0\rangle`, and only the state it
+prepares matters, not the unitary. The synthesis keeps the stabilizer group of
+the state as it goes:
+
+- while a qubit is still in a single-qubit stabilizer state (at first, every
+  qubit is in :math:`|0\rangle`), a controlled Pauli conditioned on it acts on
+  the state as the identity, or as a Pauli. It is not run: it only goes to the
+  residual. A string ``X X`` on two fresh qubits, for instance, is brought onto
+  one qubit by a CNOT that costs nothing;
+- a rotation is multiplied by the stabilizers it commutes with, if that makes
+  it lighter: a ``Z`` on a fresh qubit simply drops out of the string, and a
+  string made of such ``Z`` only is a global phase.
+
+A path of ``X X`` rotations on fresh qubits thus needs no two-qubit gate at
+all, and the first layer of most circuits is almost free.
+
+Finally every head, whatever the synthesiser, is cleaned up exactly
+(:func:`~mpstab.qpu.synthesis.optimize.optimize_head`): gates that meet their
+inverse cancel, gates acting trivially on :math:`|0\rangle` are dropped, and
+Clifford gates with no rotation after them move to the residual.
+
+A prefix of the original circuit
+--------------------------------
+
+On a deep circuit whose Clifford part scrambles the strings, the dressed
+rotations are dense, and a greedy synthesis of all of them does worse than the
+original circuit. The original circuit up to its ``j``-th magic gate is itself
+a valid head for the first ``j`` rotations, and leaves the rest dressed only by
+the Clifford gates after that point, so light. ``HQSMPO`` (with
+``original_prefix=True``, the default) tries a few such prefixes followed by an
+extraction of the rest, starting from the stabilizers of the state the prefix
+prepares, and keeps whichever head is shortest
+(:func:`~mpstab.qpu.synthesis.hybrid.original_then_extraction`). The head is
+then never longer than the original circuit cut at the same place.
 
 Usage
 -----
@@ -120,31 +168,37 @@ whole chain (a sum of ``Z Z`` over every bond) removes nothing.
 What to expect
 --------------
 
-Two-qubit gates after compilation to a line of CZ-native qubits, 16 qubits,
-head = 80% of the rotations (in brackets, the whole original circuit). The
-last column also drops the rotations outside the light cone of a ``Z`` on the
-central qubit:
+Two-qubit gates of the head, all-to-all connectivity, for heads of 25%, 50%,
+75% and 100% of the rotations, against the two-qubit gates of the **whole**
+original circuit:
 
 .. code-block:: text
 
-                                        rustiq  original,  QuCLEAR  extraction  extraction
-                                                truncated                       + light cone
-    kicked Ising, 8 steps       (240)     303      180       149        81          50
-    parametric kicked Ising     (240)     630      180       173       164          92
-    Trotter Ising, 8 steps      (240)     413      203       206       188         129
-    random brickwork, 6 layers  (390)     954      282       306       399         291
+                                original   rustiq            HQSMPO (extraction + prefix)
+                                 (whole)   25%  50%  75% 100%   25%  50%  75% 100%
+    hardware efficient, 12q, 4L      48      0   17   38   65     0   12   24   36
+    brickwork HEA, 10q, 3L           30     11   53   70   93     5   13   20   30
+    parametric kicked Ising, 10q     72     14   46   85  124     9   27   45   63
+    kicked Ising, 10q, 4 steps       72      0   18   32   49     0    9   18   27
+    Hamming-weight preserving, 8q   128     16   54   93  134    12   24   48   61
+    Floquet, 8q, 3L                  84     19   53   74  102     7   18   20   30
+    Heisenberg Trotter, 10q          162     15   40   69  104     4   20   38   58
+    QAOA MaxCut, 10q, p=2            60     13   27   46   59     9   21   35   48
+    random Clifford+RZ, 16q          320    126  299  466  609    53  153  221  294
+    all eleven (two not shown)     1100    230  665 1087 1500   104  334  530  742
 
-- It pays where the circuit has a Clifford structure to extract (the kicked
-  Ising chain near its Clifford point): the head is far shorter than the
-  original circuit cut at the same place.
-- Where every gate is already a rotation (Trotter), there is nothing to
-  extract, and the head is about as long as the original, slightly shorter.
-- On a random brickwork the rule is still worse than the original circuit:
-  compare the candidates and keep the shortest.
-- The light cone helps most on shallow circuits: at 20 qubits and 4 steps of
-  the kicked Ising chain, the same head goes from 42 to 10 two-qubit gates.
+Over all of them the head costs 0.09, 0.30, 0.48 and 0.67 times the whole
+original circuit, against 0.21, 0.60, 0.99 and 1.36 for rustiq. On a line of
+qubits, counting the SWAPs that route each CNOT, the extraction head costs about
+40% less than a greedy extraction that ignores the input state and the front.
 
-"Original, truncated" is the original circuit up to the cut, which is itself a
-valid head. It is the reference a synthesis has to beat. The light cone could
-be applied to it as well: the comparison of the last column with the others
-is not like for like.
+- The gain is largest where a layer of rotations commutes (brickwork,
+  Floquet): one gate lowers many strings at once.
+- The input state makes the first layers nearly free, so short heads cost
+  little.
+- On a deep random circuit the prefix of the original circuit does the heavy
+  lifting, and the extraction of the rest still beats it.
+
+A shorter head can leave a heavier residual: folded into the observable, it
+can raise the number of measurement settings of the ``"pauli"`` route or the
+variance of the ``"shadows"`` route with ``tail_handling="fold"``.

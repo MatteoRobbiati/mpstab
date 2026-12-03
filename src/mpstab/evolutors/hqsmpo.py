@@ -84,6 +84,8 @@ from mpstab.qpu.synthesis import (
     head_to_qibo_circuit,
     resolve_synthesis,
 )
+from mpstab.qpu.synthesis.hybrid import circuit_gates, original_then_extraction
+from mpstab.qpu.synthesis.utils import head_cost
 
 __all__ = ["HQSMPO", "ExpectationResult", "ResynthesizedHead", "TailTruncation"]
 
@@ -160,15 +162,22 @@ class HQSMPO(HSMPO):
         head_synthesis: how the head is resynthesised, a
             :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis` such as
             ``ExtractionSynthesis(connectivity="line")``, or the name of one
-            with its default options: ``"rustiq"`` (default), ``"extraction"``
-            or ``"cnot_ladder"``.
+            with its default options: ``"extraction"`` (default), ``"best"``,
+            ``"rustiq"`` or ``"cnot_ladder"``.
         light_cone: drop the rotations the observable cannot see, from the
             head the device runs and from the tail that is folded, see
             :meth:`relevant_rotations`. Exact, and off by default.
+        original_prefix: also try heads that run a prefix of the original
+            circuit and synthesise the rest
+            (:func:`~mpstab.qpu.synthesis.hybrid.original_then_extraction`),
+            keeping whichever head has the fewest two-qubit gates. Skipped for
+            a light-cone head, for a synthesis bound to a connectivity and for
+            the CNOT ladder, which is kept as built.
     """
 
-    head_synthesis: Union[str, HeadSynthesis] = "rustiq"
+    head_synthesis: Union[str, HeadSynthesis] = "extraction"
     light_cone: bool = False
+    original_prefix: bool = True
 
     def relevant_rotations(self, observable: Observable) -> Tuple[int, ...]:
         """
@@ -482,7 +491,18 @@ class HQSMPO(HSMPO):
             relevant = self.relevant_rotations(observable)
             dressed = [dressed[index] for index in relevant if index < cut_index]
         rotations = tuple((generator, float(angle)) for generator, angle in dressed)
-        cached = _resynthesize(rotations, self.nqubits, cut_index, synthesis)
+        original = None
+        if (
+            self.original_prefix
+            and observable is None
+            and cut_index > 0
+            and synthesis.optimize
+            and getattr(synthesis, "connectivity", None) is None
+        ):
+            original = circuit_gates(
+                self.clifford_circuit.queue, self.magic_gates[:cut_index]
+            )
+        cached = _resynthesize(rotations, self.nqubits, cut_index, synthesis, original)
         return ResynthesizedHead(
             circuit=head_to_qibo_circuit(cached.head, self.nqubits),
             residual_circuit=head_to_qibo_circuit(cached.residual_gates, self.nqubits),
@@ -700,6 +720,7 @@ def _resynthesize(
     nqubits: int,
     cut_index: int,
     synthesis: HeadSynthesis,
+    original=None,
 ) -> _CachedHead:
     """
     The synthesis behind :meth:`HQSMPO.resynthesize_head`, cached on its
@@ -712,6 +733,10 @@ def _resynthesize(
     invalidation. The value is a :class:`_CachedHead`, which nobody outside
     :meth:`HQSMPO.resynthesize_head` sees: it builds the mutable objects it
     returns afresh from it.
+
+    ``original``, the circuit from
+    :func:`~mpstab.qpu.synthesis.hybrid.circuit_gates`, adds the heads that run
+    a prefix of it to the candidates.
     """
     paulis = [pauli for pauli, _ in rotations]
     angles = [angle for _, angle in rotations]
@@ -730,12 +755,24 @@ def _resynthesize(
         )
         synthesis = CnotLadderSynthesis()
         head, residual_gates = synthesis.synthesize(paulis, angles, nqubits)
+    method = synthesis.name
+
+    if original is not None:
+        splits = {max(1, round(f * cut_index / 8)) for f in range(1, 9)}
+        hybrid = original_then_extraction(
+            original, rotations, cut_index, nqubits, splits, restarts=2
+        )
+        if hybrid is not None and head_cost(hybrid[0], nqubits) < head_cost(
+            head, nqubits
+        ):
+            head, residual_gates, _ = hybrid
+            method = "original+extraction"
 
     return _CachedHead(
         head=_frozen_gates(head),
         residual_gates=_frozen_gates(residual_gates),
         n_two_qubit_gates=count_two_qubit_gates(head),
-        method=synthesis.name,
+        method=method,
     )
 
 

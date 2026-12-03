@@ -190,3 +190,96 @@ def head_to_qibo_circuit(head: list[tuple], nqubits: int) -> Circuit:
 def count_two_qubit_gates(head: list[tuple]) -> int:
     """Number of two-qubit gates in a synthesised gate list."""
     return sum(1 for entry in head if len(entry) == 2 and len(entry[1]) == 2)
+
+
+#: The inverse of every Clifford gate name of :data:`CLIFFORD_GATES`.
+CLIFFORD_INVERSE = {
+    "H": "H",
+    "S": "Sd",
+    "Sd": "S",
+    "SqrtX": "SqrtXd",
+    "SqrtXd": "SqrtX",
+    "X": "X",
+    "Y": "Y",
+    "Z": "Z",
+    "CNOT": "CNOT",
+    "CZ": "CZ",
+}
+
+_QIBO_CLIFFORDS = {
+    "h": [("H", 0)],
+    "s": [("S", 0)],
+    "sdg": [("Sd", 0)],
+    "sx": [("SqrtX", 0)],
+    "sxdg": [("SqrtXd", 0)],
+    "x": [("X", 0)],
+    "y": [("Y", 0)],
+    "z": [("Z", 0)],
+    "id": [],
+    "cx": [("CNOT", 0, 1)],
+    "cz": [("CZ", 0, 1)],
+    "cy": [("Sd", 1), ("CNOT", 0, 1), ("S", 1)],
+    "swap": [("CNOT", 0, 1), ("CNOT", 1, 0), ("CNOT", 0, 1)],
+}
+
+#: Rotations by ``k * pi / 2`` as Clifford gates, up to a global phase.
+_QUARTER_TURNS = {
+    "rz": {1: ["S"], 2: ["Z"], 3: ["Sd"]},
+    "rx": {1: ["SqrtX"], 2: ["X"], 3: ["SqrtXd"]},
+    "ry": {1: ["Z", "H"], 2: ["Y"], 3: ["H", "Z"]},
+}
+
+
+def qibo_gate_to_gates(gate, clifford_only: bool = False):
+    """
+    A qibo gate in the gate-list format, or ``None`` if it has no such form.
+
+    Args:
+        gate: a qibo gate.
+        clifford_only: only Clifford gates, rotations by a multiple of
+            ``pi / 2`` among them; any other rotation gives ``None``.
+    """
+    qubits = list(gate.qubits)
+    name = gate.name
+    if name in _QIBO_CLIFFORDS:
+        return [
+            (entry[0], [qubits[i] for i in entry[1:]])
+            for entry in _QIBO_CLIFFORDS[name]
+        ]
+    if name in ("rx", "ry", "rz", "rzz"):
+        angle = float(gate.parameters[0])
+        turns = angle / (np.pi / 2)
+        k = int(round(turns)) % 4
+        if abs(turns - round(turns)) < 1e-10:
+            if name == "rzz":
+                body = {1: ["S"], 2: ["Z"], 3: ["Sd"]}.get(k, [])
+                core = [(gate_name, [qubits[1]]) for gate_name in body]
+                if not core:
+                    return []
+                return [("CNOT", qubits)] + core + [("CNOT", qubits)]
+            return [
+                (gate_name, qubits) for gate_name in _QUARTER_TURNS[name].get(k, [])
+            ]
+        if clifford_only:
+            return None
+        if name == "rzz":
+            return [("CNOT", qubits), ("RZ", [qubits[1]], angle), ("CNOT", qubits)]
+        return [(name.upper(), qubits, angle)]
+    return None
+
+
+def two_qubit_depth(head: list[tuple], nqubits: int) -> int:
+    """Depth of a gate list counting its two-qubit gates only."""
+    level = [0] * nqubits
+    for entry in head:
+        qubits = entry[1]
+        if len(entry) == 2 and len(qubits) == 2:
+            depth = max(level[q] for q in qubits) + 1
+            for q in qubits:
+                level[q] = depth
+    return max(level, default=0)
+
+
+def head_cost(head: list[tuple], nqubits: int) -> tuple:
+    """How heads are ranked: two-qubit gates, their depth, then all gates."""
+    return (count_two_qubit_gates(head), two_qubit_depth(head, nqubits), len(head))

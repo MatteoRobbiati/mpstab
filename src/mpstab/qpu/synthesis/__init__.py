@@ -12,28 +12,47 @@ stabilizers engine, which backpropagates the observable through the residual
 circuit, never with dense matrices.
 
 A synthesiser is a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`
-holding its own options. Three are available, one module each:
+holding its own options. The head runs on ``|0...0>`` and only the state it
+prepares matters, which the synthesisers use. Four are available:
 
+- :class:`~mpstab.qpu.synthesis.extraction.ExtractionSynthesis`: Clifford
+  extraction aware of the input state, dependency-free and connectivity-aware.
+- :class:`~mpstab.qpu.synthesis.best.BestSynthesis`: runs several and keeps
+  the shortest head.
 - :class:`~mpstab.qpu.synthesis.rustiq.RustiqSynthesis`: rustiq's Pauli-network
   synthesis (optional dependency, needed only when synthesising).
-- :class:`~mpstab.qpu.synthesis.extraction.ExtractionSynthesis`: Clifford
-  extraction, dependency-free and connectivity-aware.
 - :class:`~mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis`: the textbook
   decomposition, with an identity residual.
+
+Every head but the CNOT ladder's is cleaned up by
+:func:`~mpstab.qpu.synthesis.optimize.optimize_head`.
+:mod:`~mpstab.qpu.synthesis.hybrid` builds the heads that run a prefix of the
+original circuit and synthesise the rest.
 
 ``synthesize(paulis, angles)`` returns ``(head, residual_gates)``, both in the
 gate-list format of :mod:`~mpstab.qpu.synthesis.utils`.
 """
 
 from mpstab.qpu.synthesis.abstract import HeadSynthesis
+from mpstab.qpu.synthesis.best import BestSynthesis
 from mpstab.qpu.synthesis.cnot_ladder import CnotLadderSynthesis
 from mpstab.qpu.synthesis.extraction import ExtractionSynthesis
 from mpstab.qpu.synthesis.rustiq import RustiqSynthesis
-from mpstab.qpu.synthesis.utils import count_two_qubit_gates, head_to_qibo_circuit
+from mpstab.qpu.synthesis.utils import (
+    count_two_qubit_gates,
+    head_to_qibo_circuit,
+    two_qubit_depth,
+)
 
 #: The synthesisers by name, for the string shorthand of :func:`resolve_synthesis`.
 SYNTHESES = {
-    cls.name: cls for cls in (RustiqSynthesis, ExtractionSynthesis, CnotLadderSynthesis)
+    cls.name: cls
+    for cls in (
+        RustiqSynthesis,
+        ExtractionSynthesis,
+        CnotLadderSynthesis,
+        BestSynthesis,
+    )
 }
 
 
@@ -56,6 +75,7 @@ def resolve_synthesis(synthesis) -> HeadSynthesis:
 
 
 __all__ = [
+    "BestSynthesis",
     "CnotLadderSynthesis",
     "ExtractionSynthesis",
     "HeadSynthesis",
@@ -63,4 +83,5 @@ __all__ = [
     "count_two_qubit_gates",
     "head_to_qibo_circuit",
     "resolve_synthesis",
+    "two_qubit_depth",
 ]
