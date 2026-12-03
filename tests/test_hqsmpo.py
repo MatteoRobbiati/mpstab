@@ -116,9 +116,12 @@ def test_simulation_exact_fold_reports_no_truncation():
 
 
 def test_pauli_skips_hermiticity_check_when_only_the_cutoff_truncates():
-    # An aggressive SVD cutoff with no bond cap leaves an anti-Hermitian part
-    # far above the check's tolerance: it is truncation, not a bug upstream,
-    # so the plan must project it out rather than raise.
+    # An aggressive SVD cutoff with no bond cap truncates the fold: the plan
+    # must not run the Hermiticity check there, which is meant for exact folds.
+    # Each conjugation is truncated once, on R^dag O R itself, so the
+    # anti-Hermitian part the truncation leaves stays at rounding level here
+    # (degenerate singular values can still leave one, which the plan projects
+    # out, see test_real_coefficients_projects_when_truncated).
     n = 4
     ansatz = TrotterIsing(nqubits=n, n_steps=3, dt=0.2)
     hs = HQSMPO(ansatz, max_bond_dimension=None)
@@ -127,7 +130,7 @@ def test_pauli_skips_hermiticity_check_when_only_the_cutoff_truncates():
         _ising_hamiltonian(n), 0, method="pauli", n_shots=100, seed=1
     )
     assert result.bond_truncation_l2 > 0.0
-    assert result.antihermitian_l2 > 1e-8
+    assert result.antihermitian_l2 < 1e-8
 
 
 def test_simulation_matches_hamiltonian_sum():
