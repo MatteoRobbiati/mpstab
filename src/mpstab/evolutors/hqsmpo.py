@@ -1270,8 +1270,10 @@ class HQSMPO(HSMPO):
             max_bond_dimension: the bond cap the bounds are compared against;
                 ``-1`` means ``self.max_bond_dimension``, ``None`` uncapped.
             light_cone: drop the rotations no term can see from the head too
-                (:meth:`relevant_rotations`), as a device head does with
-                ``light_cone``. ``None`` follows ``self.light_cone``.
+                (:meth:`relevant_rotations`), as the head of a device run and
+                of :meth:`split_scan` does with ``light_cone``: pass the
+                ``light_cone`` of the run the bounds are for. ``None`` follows
+                ``self.light_cone``.
             frame: ``"full"``, ``"local"`` or ``"auto"`` (both), as for
                 :meth:`split_scan`; ``None`` follows ``clifford_frame``.
 
