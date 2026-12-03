@@ -8,7 +8,7 @@
         <link rel="prefetch" href="../_static/logo/mpstab_logo_dark.svg" as="image">
 
     <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
-        <title>Paulis &amp; Observables - Documentation</title>
+        <title>Paulis, Gates &amp; Observables - Documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -225,6 +225,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -253,7 +254,7 @@
 <li class="toctree-l1"><a class="reference internal" href="qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Paulis &amp; Observables</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="models.html">Models &amp; Methods</a></li>
 </ul>
@@ -303,11 +304,12 @@
           </label>
         </div>
         <article role="main" id="furo-main-content">
-          <section id="paulis-observables">
-<h1>Paulis &amp; Observables<a class="headerlink" href="#paulis-observables" title="Link to this heading">¶</a></h1>
-<p>The conventions every other part of mpstab shares: what a Pauli string is, and
-the single normalization that turns any supported observable into Pauli strings
-with coefficients.</p>
+          <section id="paulis-gates-observables">
+<h1>Paulis, Gates &amp; Observables<a class="headerlink" href="#paulis-gates-observables" title="Link to this heading">¶</a></h1>
+<p>The conventions every other part of mpstab shares: what a Pauli string is, the
+gate vocabulary (magic rotations and their generators), and the single
+normalization that turns any supported observable into Pauli strings with
+coefficients.</p>
 <section id="module-mpstab.pauli">
 <span id="pauli-strings"></span><h2>Pauli Strings<a class="headerlink" href="#module-mpstab.pauli" title="Link to this heading">¶</a></h2>
 <p>Pauli-string conventions shared by every part of mpstab.</p>
@@ -330,6 +332,18 @@ as a separate <code class="docutils literal notranslate"><span class="pre">+1</s
 <dt class="sig sig-object py" id="mpstab.pauli.PAULI_MATRICES">
 <span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">PAULI_MATRICES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'I':</span> <span class="pre">array([[1.+0.j,</span> <span class="pre">0.+0.j],</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">[0.+0.j,</span> <span class="pre">1.+0.j]]),</span> <span class="pre">'X':</span> <span class="pre">array([[0.+0.j,</span> <span class="pre">1.+0.j],</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">[1.+0.j,</span> <span class="pre">0.+0.j]]),</span> <span class="pre">'Y':</span> <span class="pre">array([[</span> <span class="pre">0.+0.j,</span> <span class="pre">-0.-1.j],</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">[</span> <span class="pre">0.+1.j,</span>&#160; <span class="pre">0.+0.j]]),</span> <span class="pre">'Z':</span> <span class="pre">array([[</span> <span class="pre">1.+0.j,</span>&#160; <span class="pre">0.+0.j],</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">[</span> <span class="pre">0.+0.j,</span> <span class="pre">-1.+0.j]])}</span></span><a class="headerlink" href="#mpstab.pauli.PAULI_MATRICES" title="Link to this definition">¶</a></dt>
 <dd><p>Single-qubit Pauli matrices, keyed by label.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.pauli.POWERS_OF_I">
+<span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">POWERS_OF_I</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">array([</span> <span class="pre">1.+0.j,</span>&#160; <span class="pre">0.+1.j,</span> <span class="pre">-1.+0.j,</span> <span class="pre">-0.-1.j])</span></span><a class="headerlink" href="#mpstab.pauli.POWERS_OF_I" title="Link to this definition">¶</a></dt>
+<dd><p>a phase given as a power of <code class="docutils literal notranslate"><span class="pre">i</span></code>, as
+<a class="reference internal" href="#mpstab.pauli.multiply_codes" title="mpstab.pauli.multiply_codes"><code class="xref py py-func docutils literal notranslate"><span class="pre">multiply_codes()</span></code></a> returns it, indexes this array.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">i**k</span></code> for <code class="docutils literal notranslate"><span class="pre">k</span> <span class="pre">=</span> <span class="pre">0,</span> <span class="pre">1,</span> <span class="pre">2,</span> <span class="pre">3</span></code></p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py function">
@@ -360,29 +374,39 @@ anticommute.</p>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="mpstab.pauli.conjugate">
-<span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">conjugate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pauli</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tableau</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Tableau</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sign</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1.0</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">float</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/mpstab/pauli.html#conjugate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.pauli.conjugate" title="Link to this definition">¶</a></dt>
-<dd><p>Conjugate a Pauli string by a Clifford tableau: <code class="docutils literal notranslate"><span class="pre">U</span> <span class="pre">P</span> <span class="pre">U^dag</span></code>.</p>
+<dt class="sig sig-object py" id="mpstab.pauli.multiply_codes">
+<span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">multiply_codes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">left</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">ndarray</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">right</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">ndarray</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/pauli.html#multiply_codes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.pauli.multiply_codes" title="Link to this definition">¶</a></dt>
+<dd><p>Site-wise product of Pauli strings given as codes, broadcasting over
+leading axes: <code class="docutils literal notranslate"><span class="pre">left</span> <span class="pre">.</span> <span class="pre">right</span> <span class="pre">=</span> <span class="pre">i**phase</span> <span class="pre">*</span> <span class="pre">result</span></code>.</p>
 <dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>pauli</strong> – the Pauli string to conjugate.</p></li>
-<li><p><strong>tableau</strong> – the Clifford <code class="docutils literal notranslate"><span class="pre">U</span></code>. Pass <code class="docutils literal notranslate"><span class="pre">tableau.inverse()</span></code> to get
-<code class="docutils literal notranslate"><span class="pre">U^dag</span> <span class="pre">P</span> <span class="pre">U</span></code> instead, which is what folding an operator applied
-<em>after</em> the state into the observable needs.</p></li>
-<li><p><strong>sign</strong> – prefactor carried on the input Pauli.</p></li>
-</ul>
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>the product’s codes, and its phase as a power of
+<code class="docutils literal notranslate"><span class="pre">i</span></code> modulo 4, one per string.</p>
 </dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">(pauli,</span> <span class="pre">sign)</span></code> for the conjugated operator.</p>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">(result,</span> <span class="pre">phase)</span></code></p>
 </dd>
 </dl>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="mpstab.pauli.from_stim">
-<span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">from_stim</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pauli</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">PauliString</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/mpstab/pauli.html#from_stim"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.pauli.from_stim" title="Link to this definition">¶</a></dt>
-<dd><p>Split a <code class="docutils literal notranslate"><span class="pre">stim.PauliString</span></code> into an unsigned label and its <code class="docutils literal notranslate"><span class="pre">+/-1</span></code> sign.</p>
+<dt class="sig sig-object py" id="mpstab.pauli.pauli_codes">
+<span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">pauli_codes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">paulis</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">ndarray</span></span></span><a class="reference internal" href="../_modules/mpstab/pauli.html#pauli_codes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.pauli.pauli_codes" title="Link to this definition">¶</a></dt>
+<dd><p>Pauli strings as integer codes (<code class="docutils literal notranslate"><span class="pre">I=0,</span> <span class="pre">X=1,</span> <span class="pre">Y=2,</span> <span class="pre">Z=3</span></code>): shape <code class="docutils literal notranslate"><span class="pre">(n,)</span></code>
+for one string, <code class="docutils literal notranslate"><span class="pre">(m,</span> <span class="pre">n)</span></code> for a sequence of <code class="docutils literal notranslate"><span class="pre">m</span></code> strings (<code class="docutils literal notranslate"><span class="pre">(0,</span> <span class="pre">0)</span></code>
+for none).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – on characters outside <code class="docutils literal notranslate"><span class="pre">IXYZ</span></code>, or strings of different
+    lengths.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.pauli.pauli_labels">
+<span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">pauli_labels</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">codes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">ndarray</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/mpstab/pauli.html#pauli_labels"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.pauli.pauli_labels" title="Link to this definition">¶</a></dt>
+<dd><p>Inverse of <a class="reference internal" href="#mpstab.pauli.pauli_codes" title="mpstab.pauli.pauli_codes"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_codes()</span></code></a> for a <code class="docutils literal notranslate"><span class="pre">(m,</span> <span class="pre">n)</span></code> array: <code class="docutils literal notranslate"><span class="pre">m</span></code> strings.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -434,6 +458,25 @@ term by term for an observable that is a sum of the given strings.</p>
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="mpstab.pauli.pauli_product">
+<span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">pauli_product</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">paulis</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">complex</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/mpstab/pauli.html#pauli_product"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.pauli.pauli_product" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">P_1</span> <span class="pre">.</span> <span class="pre">P_2</span> <span class="pre">.</span> <span class="pre">...</span> <span class="pre">.</span> <span class="pre">P_k</span></code> of equal-length Pauli strings, left to right.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">(pauli,</span> <span class="pre">phase)</span></code>, the product being <code class="docutils literal notranslate"><span class="pre">phase</span> <span class="pre">*</span> <span class="pre">pauli</span></code> with <code class="docutils literal notranslate"><span class="pre">phase</span></code>
+one of <code class="docutils literal notranslate"><span class="pre">1,</span> <span class="pre">1j,</span> <span class="pre">-1,</span> <span class="pre">-1j</span></code>.</p>
+</dd>
+</dl>
+<p>Example:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">pauli_product</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="n">pauli_product</span><span class="p">(</span><span class="s2">&quot;XI&quot;</span><span class="p">,</span> <span class="s2">&quot;YZ&quot;</span><span class="p">))</span>
+<span class="c1"># (&#39;ZZ&#39;, 1j)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="mpstab.pauli.validate_pauli_string">
 <span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">validate_pauli_string</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pauli</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/mpstab/pauli.html#validate_pauli_string"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.pauli.validate_pauli_string" title="Link to this definition">¶</a></dt>
 <dd><p>Check that <code class="docutils literal notranslate"><span class="pre">pauli</span></code> is a well-formed Pauli string of <code class="docutils literal notranslate"><span class="pre">nqubits</span></code> characters.</p>
@@ -454,6 +497,62 @@ term by term for an observable that is a sum of the given strings.</p>
 <dt class="sig sig-object py" id="mpstab.pauli.weight">
 <span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">weight</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pauli</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">int</span></span></span><a class="reference internal" href="../_modules/mpstab/pauli.html#weight"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.pauli.weight" title="Link to this definition">¶</a></dt>
 <dd><p>Number of non-identity sites in <code class="docutils literal notranslate"><span class="pre">pauli</span></code>.</p>
+</dd></dl>
+
+</section>
+<section id="module-mpstab.gates">
+<span id="gates"></span><h2>Gates<a class="headerlink" href="#module-mpstab.gates" title="Link to this heading">¶</a></h2>
+<p>The gate vocabulary shared across mpstab: which qibo gates are magic
+rotations, which Pauli each one rotates about, which gates every engine drops,
+and the dense matrix of a gate.</p>
+<p>Engine-specific gate tables (a stim instruction or a tableau class per gate)
+stay with their engine.</p>
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.gates.FIXED_ANGLES">
+<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">FIXED_ANGLES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'t':</span> <span class="pre">0.7853981633974483}</span></span><a class="headerlink" href="#mpstab.gates.FIXED_ANGLES" title="Link to this definition">¶</a></dt>
+<dd><p>Rotation angles of magic gates that carry no parameter.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.gates.GATE_GENERATORS">
+<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">GATE_GENERATORS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'rx':</span> <span class="pre">'X',</span> <span class="pre">'rxx':</span> <span class="pre">'X',</span> <span class="pre">'ry':</span> <span class="pre">'Y',</span> <span class="pre">'ryy':</span> <span class="pre">'Y',</span> <span class="pre">'rz':</span> <span class="pre">'Z',</span> <span class="pre">'rzz':</span> <span class="pre">'Z',</span> <span class="pre">'t':</span> <span class="pre">'Z'}</span></span><a class="headerlink" href="#mpstab.gates.GATE_GENERATORS" title="Link to this definition">¶</a></dt>
+<dd><p>The Pauli each supported magic gate rotates about, on every qubit it targets:
+<code class="docutils literal notranslate"><span class="pre">RZZ(theta)</span> <span class="pre">=</span> <span class="pre">exp(-i</span> <span class="pre">theta/2</span> <span class="pre">Z</span> <span class="pre">Z)</span></code> has generator <code class="docutils literal notranslate"><span class="pre">&quot;ZZ&quot;</span></code> on its two qubits.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.gates.IGNORED_GATES">
+<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">IGNORED_GATES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('measure',</span> <span class="pre">'id',</span> <span class="pre">'barrier')</span></span><a class="headerlink" href="#mpstab.gates.IGNORED_GATES" title="Link to this definition">¶</a></dt>
+<dd><p>Gates that leave the Pauli frame untouched and are simply dropped.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.gates.PAULI_ROTATIONS">
+<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">PAULI_ROTATIONS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('rx',</span> <span class="pre">'ry',</span> <span class="pre">'rz',</span> <span class="pre">'rxx',</span> <span class="pre">'ryy',</span> <span class="pre">'rzz')</span></span><a class="headerlink" href="#mpstab.gates.PAULI_ROTATIONS" title="Link to this definition">¶</a></dt>
+<dd><p>Pauli rotations <code class="docutils literal notranslate"><span class="pre">exp(-i</span> <span class="pre">theta/2</span> <span class="pre">P...P)</span></code>, Clifford at multiples of pi/2.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.gates.gate_angle">
+<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">gate_angle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gate</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">float</span></span></span><a class="reference internal" href="../_modules/mpstab/gates.html#gate_angle"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.gates.gate_angle" title="Link to this definition">¶</a></dt>
+<dd><p>The rotation angle of a magic gate, including fixed-angle ones like <code class="docutils literal notranslate"><span class="pre">T</span></code>.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.gates.gate_generator">
+<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">gate_generator</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gate</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="reference internal" href="../_modules/mpstab/gates.html#gate_generator"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.gates.gate_generator" title="Link to this definition">¶</a></dt>
+<dd><p>The full-width Pauli string generating <code class="docutils literal notranslate"><span class="pre">gate</span></code>’s rotation.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – if <code class="docutils literal notranslate"><span class="pre">gate</span></code> is not one of the supported rotations.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.gates.gate_matrix">
+<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">gate_matrix</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">gate</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">ndarray</span></span></span><a class="reference internal" href="../_modules/mpstab/gates.html#gate_matrix"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.gates.gate_matrix" title="Link to this definition">¶</a></dt>
+<dd><p>The dense matrix of a qibo gate, as a complex numpy array.</p>
 </dd></dl>
 
 </section>
@@ -551,18 +650,31 @@ term, so callers add it once instead of measuring it.</p>
         <div class="toc-tree-container">
           <div class="toc-tree">
             <ul>
-<li><a class="reference internal" href="#">Paulis &amp; Observables</a><ul>
+<li><a class="reference internal" href="#">Paulis, Gates &amp; Observables</a><ul>
 <li><a class="reference internal" href="#module-mpstab.pauli">Pauli Strings</a><ul>
 <li><a class="reference internal" href="#mpstab.pauli.PAULI_ARRAY"><code class="docutils literal notranslate"><span class="pre">PAULI_ARRAY</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.PAULI_LABELS"><code class="docutils literal notranslate"><span class="pre">PAULI_LABELS</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.PAULI_MATRICES"><code class="docutils literal notranslate"><span class="pre">PAULI_MATRICES</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.pauli.POWERS_OF_I"><code class="docutils literal notranslate"><span class="pre">POWERS_OF_I</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.anticommutation"><code class="docutils literal notranslate"><span class="pre">anticommutation()</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.pauli.conjugate"><code class="docutils literal notranslate"><span class="pre">conjugate()</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.pauli.from_stim"><code class="docutils literal notranslate"><span class="pre">from_stim()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.pauli.multiply_codes"><code class="docutils literal notranslate"><span class="pre">multiply_codes()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.pauli.pauli_codes"><code class="docutils literal notranslate"><span class="pre">pauli_codes()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.pauli.pauli_labels"><code class="docutils literal notranslate"><span class="pre">pauli_labels()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.pauli_light_cone"><code class="docutils literal notranslate"><span class="pre">pauli_light_cone()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.pauli_matrix"><code class="docutils literal notranslate"><span class="pre">pauli_matrix()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.pauli.pauli_product"><code class="docutils literal notranslate"><span class="pre">pauli_product()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.validate_pauli_string"><code class="docutils literal notranslate"><span class="pre">validate_pauli_string()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.weight"><code class="docutils literal notranslate"><span class="pre">weight()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#module-mpstab.gates">Gates</a><ul>
+<li><a class="reference internal" href="#mpstab.gates.FIXED_ANGLES"><code class="docutils literal notranslate"><span class="pre">FIXED_ANGLES</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.gates.GATE_GENERATORS"><code class="docutils literal notranslate"><span class="pre">GATE_GENERATORS</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.gates.IGNORED_GATES"><code class="docutils literal notranslate"><span class="pre">IGNORED_GATES</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.gates.PAULI_ROTATIONS"><code class="docutils literal notranslate"><span class="pre">PAULI_ROTATIONS</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.gates.gate_angle"><code class="docutils literal notranslate"><span class="pre">gate_angle()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.gates.gate_generator"><code class="docutils literal notranslate"><span class="pre">gate_generator()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.gates.gate_matrix"><code class="docutils literal notranslate"><span class="pre">gate_matrix()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#module-mpstab.hamiltonians">Observables</a><ul>

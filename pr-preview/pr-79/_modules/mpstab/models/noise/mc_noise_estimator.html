@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -252,7 +253,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -332,10 +333,10 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">stim</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.compile</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledNoise</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">POWERS_OF_I</span><span class="p">,</span> <span class="n">multiply_codes</span><span class="p">,</span> <span class="n">pauli_codes</span><span class="p">,</span> <span class="n">pauli_labels</span>
 
 
 <div class="viewcode-block" id="NoisyExpectation">
@@ -404,7 +405,10 @@
 <span class="sd">            identical for any value; each extra process costs a start-up of</span>
 <span class="sd">            about a second, so it pays off only when there are many patterns or</span>
 <span class="sd">            the MPS is large. Transition amplitudes are evaluated in this</span>
-<span class="sd">            process.</span>
+<span class="sd">            process. Workers start the way the tensor-network engine asks</span>
+<span class="sd">            (:attr:`~mpstab.engines.TensorNetworkEngine.process_start_method`):</span>
+<span class="sd">            ``&quot;spawn&quot;`` for a GPU engine, which needs the calling script&#39;s</span>
+<span class="sd">            ``if __name__ == &quot;__main__&quot;:`` guard.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        The :class:`NoisyExpectation`.</span>
@@ -711,7 +715,8 @@
         <span class="n">values</span><span class="p">,</span> <span class="n">fidelities</span> <span class="o">=</span> <span class="n">_evaluate_patterns</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="n">unique</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">blocks</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array_split</span><span class="p">(</span><span class="n">unique</span><span class="p">,</span> <span class="n">n_workers</span><span class="p">)</span>
-        <span class="k">with</span> <span class="n">ProcessPoolExecutor</span><span class="p">(</span><span class="n">max_workers</span><span class="o">=</span><span class="n">n_workers</span><span class="p">)</span> <span class="k">as</span> <span class="n">pool</span><span class="p">:</span>
+        <span class="n">context</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">worker_context</span><span class="p">()</span>
+        <span class="k">with</span> <span class="n">ProcessPoolExecutor</span><span class="p">(</span><span class="n">max_workers</span><span class="o">=</span><span class="n">n_workers</span><span class="p">,</span> <span class="n">mp_context</span><span class="o">=</span><span class="n">context</span><span class="p">)</span> <span class="k">as</span> <span class="n">pool</span><span class="p">:</span>
             <span class="n">results</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span>
                 <span class="n">pool</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">_evaluate_patterns</span><span class="p">,</span> <span class="o">*</span><span class="nb">zip</span><span class="p">(</span><span class="o">*</span><span class="p">[(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">blocks</span><span class="p">]))</span>
             <span class="p">)</span>
@@ -832,8 +837,8 @@
     <span class="n">hsmpo</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">hsmpo</span>
     <span class="n">engine</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">tn_engine</span>
     <span class="n">n</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span>
-    <span class="n">observables</span> <span class="o">=</span> <span class="p">[</span><span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="o">*</span> <span class="nb">int</span><span class="p">(</span><span class="n">sign</span><span class="p">)</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">sign</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span>
-    <span class="n">observables</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">n</span><span class="p">))</span>
+    <span class="n">observable_codes</span> <span class="o">=</span> <span class="n">pauli_codes</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="n">n</span><span class="p">])</span>
+    <span class="n">observable_signs</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">sign</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">sign</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
     <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">coefficients</span><span class="p">,</span> <span class="n">constant</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">complex</span><span class="p">)</span>
 
     <span class="n">args</span> <span class="o">=</span> <span class="p">(</span>
@@ -856,24 +861,34 @@
         <span class="n">ket_state</span> <span class="o">=</span> <span class="n">ket_chain</span><span class="o">.</span><span class="n">state</span><span class="p">(</span><span class="n">ket_pattern</span><span class="p">)</span>
         <span class="n">bra_state</span> <span class="o">=</span> <span class="n">bra_chain</span><span class="o">.</span><span class="n">follow</span><span class="p">(</span><span class="n">bra_pattern</span><span class="p">,</span> <span class="n">ket_chain</span><span class="p">)</span>
 
-        <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="o">=</span> <span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">n</span><span class="p">),</span> <span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">n</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">ket_paulis</span><span class="p">:</span>
-            <span class="n">a</span> <span class="o">=</span> <span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="o">*</span> <span class="n">a</span>
-        <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">bra_paulis</span><span class="p">:</span>
-            <span class="n">b</span> <span class="o">=</span> <span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="o">*</span> <span class="n">b</span>
-        <span class="n">b_dagger</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-        <span class="n">b_dagger</span><span class="o">.</span><span class="n">sign</span> <span class="o">=</span> <span class="nb">complex</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">sign</span><span class="p">)</span><span class="o">.</span><span class="n">conjugate</span><span class="p">()</span>
-
-        <span class="n">labels</span><span class="p">,</span> <span class="n">phases</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">observable</span> <span class="ow">in</span> <span class="n">observables</span><span class="p">:</span>
-            <span class="n">product</span> <span class="o">=</span> <span class="n">b_dagger</span> <span class="o">*</span> <span class="n">observable</span> <span class="o">*</span> <span class="n">a</span>
-            <span class="n">labels</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">product</span><span class="p">)</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">&quot;+-i&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">&quot;_&quot;</span><span class="p">,</span> <span class="s2">&quot;I&quot;</span><span class="p">))</span>
-            <span class="n">phases</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">product</span><span class="o">.</span><span class="n">sign</span><span class="p">)</span>
+        <span class="c1"># a = K_k ... K_1 and b = B_k ... B_1, then b^dag O a for every O.</span>
+        <span class="n">a</span><span class="p">,</span> <span class="n">a_phase</span> <span class="o">=</span> <span class="n">_ordered_product</span><span class="p">(</span><span class="n">ket_paulis</span><span class="p">,</span> <span class="n">n</span><span class="p">)</span>
+        <span class="n">b</span><span class="p">,</span> <span class="n">b_phase</span> <span class="o">=</span> <span class="n">_ordered_product</span><span class="p">(</span><span class="n">bra_paulis</span><span class="p">,</span> <span class="n">n</span><span class="p">)</span>
+        <span class="n">inner</span><span class="p">,</span> <span class="n">inner_phase</span> <span class="o">=</span> <span class="n">multiply_codes</span><span class="p">(</span><span class="n">observable_codes</span><span class="p">,</span> <span class="n">a</span><span class="p">)</span>
+        <span class="n">outer</span><span class="p">,</span> <span class="n">outer_phase</span> <span class="o">=</span> <span class="n">multiply_codes</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">inner</span><span class="p">)</span>
+        <span class="n">phases</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">observable_signs</span>
+            <span class="o">*</span> <span class="n">POWERS_OF_I</span><span class="p">[(</span><span class="n">a_phase</span> <span class="o">-</span> <span class="n">b_phase</span> <span class="o">+</span> <span class="n">inner_phase</span> <span class="o">+</span> <span class="n">outer_phase</span><span class="p">)</span> <span class="o">%</span> <span class="mi">4</span><span class="p">]</span>
+        <span class="p">)</span>
+        <span class="n">labels</span> <span class="o">=</span> <span class="n">pauli_labels</span><span class="p">(</span><span class="n">outer</span><span class="p">)</span>
         <span class="n">amplitudes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span>
             <span class="n">engine</span><span class="o">.</span><span class="n">pauli_transitions</span><span class="p">(</span><span class="n">bra_state</span><span class="p">,</span> <span class="n">ket_state</span><span class="p">,</span> <span class="n">labels</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span>
         <span class="p">)</span>
-        <span class="n">values</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">weights</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">phases</span><span class="p">)</span> <span class="o">*</span> <span class="n">amplitudes</span><span class="p">)</span>
+        <span class="n">values</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">weights</span> <span class="o">*</span> <span class="n">phases</span> <span class="o">*</span> <span class="n">amplitudes</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">values</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_ordered_product</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    ``P_k ... P_2 P_1`` of the Paulis in the order given, each new one on the</span>
+<span class="sd">    left, as ``(codes, phase)`` with the phase a power of ``i``. The adjoint</span>
+<span class="sd">    of the product has the same codes and the opposite phase.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">codes</span><span class="p">,</span> <span class="n">phase</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">),</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">:</span>
+        <span class="n">codes</span><span class="p">,</span> <span class="n">step</span> <span class="o">=</span> <span class="n">multiply_codes</span><span class="p">(</span><span class="n">pauli_codes</span><span class="p">(</span><span class="n">pauli</span><span class="p">),</span> <span class="n">codes</span><span class="p">)</span>
+        <span class="n">phase</span> <span class="o">+=</span> <span class="nb">int</span><span class="p">(</span><span class="n">step</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">codes</span><span class="p">,</span> <span class="n">phase</span> <span class="o">%</span> <span class="mi">4</span>
 </pre></div>
         </article>
       </div>

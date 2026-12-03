@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -252,7 +253,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -351,11 +352,11 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">stim</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.hsmpo</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">conjugate</span><span class="p">,</span> <span class="n">pauli_light_cone</span><span class="p">,</span> <span class="n">validate_pauli_string</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">pauli_light_cone</span><span class="p">,</span> <span class="n">validate_pauli_string</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qibo_tools.utilized_backends.statevector_exact_simulator</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">StatevectorExactSimulator</span><span class="p">,</span>
 <span class="p">)</span>
@@ -401,7 +402,9 @@
 
 <span class="sd">    Attributes:</span>
 <span class="sd">        circuit: a runnable qibo ``Circuit``, without measurement gates.</span>
-<span class="sd">        residual_tableau: the Clifford residual as a ``stim.Tableau``.</span>
+<span class="sd">        residual_circuit: the Clifford residual as a qibo ``Circuit``, which a</span>
+<span class="sd">            stabilizers engine conjugates observables through (``residual=``</span>
+<span class="sd">            of :meth:`HQSMPO.build_post_head_mpo`).</span>
 <span class="sd">        residual_gates: the same residual as a gate list, for</span>
 <span class="sd">            ``tail_handling=&quot;append_to_head_circuit&quot;``.</span>
 <span class="sd">        n_gates: gates in the head.</span>
@@ -413,7 +416,7 @@
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">circuit</span><span class="p">:</span> <span class="nb">object</span>
-    <span class="n">residual_tableau</span><span class="p">:</span> <span class="nb">object</span>
+    <span class="n">residual_circuit</span><span class="p">:</span> <span class="nb">object</span>
     <span class="n">residual_gates</span><span class="p">:</span> <span class="nb">tuple</span>
     <span class="n">n_gates</span><span class="p">:</span> <span class="nb">int</span>
     <span class="n">n_two_qubit_gates</span><span class="p">:</span> <span class="nb">int</span>
@@ -574,7 +577,7 @@
         <span class="n">observable</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
         <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
         <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span>
-        <span class="n">residual</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">stim</span><span class="o">.</span><span class="n">Tableau</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">residual</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Circuit</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">light_cone</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
@@ -584,7 +587,8 @@
 <span class="sd">        and, optionally, a Clifford residual are moved into the observable, so</span>
 <span class="sd">        that ``&lt;O&gt; = sign * &lt;head| operator |head&gt;``. The steps are:</span>
 
-<span class="sd">        1. backpropagate ``observable`` through the Clifford part with ``stim``,</span>
+<span class="sd">        1. backpropagate ``observable`` through the Clifford part with the</span>
+<span class="sd">           stabilizers engine,</span>
 <span class="sd">           ``O -&gt; sign * O&#39;``, still a single Pauli string;</span>
 <span class="sd">        2. if ``residual`` ``R`` is given, conjugate ``O&#39;`` and every tail</span>
 <span class="sd">           generator through it. Each one stays a Pauli string, and a</span>
@@ -603,7 +607,7 @@
 <span class="sd">          use it as the classical reference;</span>
 <span class="sd">        - the ``&quot;pauli&quot;`` route passes no ``residual``. It samples Pauli strings</span>
 <span class="sd">          from the MPO and folds each sampled string through ``R`` afterwards</span>
-<span class="sd">          (:func:`~mpstab.qpu.measurement.pauli_expansion.fold_pool_through_tableau`),</span>
+<span class="sd">          (:func:`~mpstab.qpu.measurement.pauli_expansion.fold_pool_through_residual`),</span>
 <span class="sd">          which is cheaper and unaffected by truncation;</span>
 <span class="sd">        - the ``&quot;shadows&quot;`` route passes ``residual`` under</span>
 <span class="sd">          ``tail_handling=&quot;fold&quot;``, because its estimator contracts the whole</span>
@@ -617,7 +621,7 @@
 <span class="sd">            max_bond_dimension: bond cap for each conjugation. ``-1`` means</span>
 <span class="sd">                ``self.max_bond_dimension``, ``None`` means untruncated.</span>
 <span class="sd">            residual: the Clifford residual ``R`` to fold in, typically</span>
-<span class="sd">                :attr:`ResynthesizedHead.residual_tableau`. ``None`` leaves it</span>
+<span class="sd">                :attr:`ResynthesizedHead.residual_circuit`. ``None`` leaves it</span>
 <span class="sd">                out.</span>
 <span class="sd">            light_cone: skip the tail rotations ``observable`` cannot see, see</span>
 <span class="sd">                :meth:`relevant_rotations`. ``None`` means ``self.light_cone``.</span>
@@ -642,12 +646,16 @@
                 <span class="k">if</span> <span class="n">index</span> <span class="o">&gt;=</span> <span class="n">cut_index</span>
             <span class="p">]</span>
         <span class="k">if</span> <span class="n">residual</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">residual_inverse</span> <span class="o">=</span> <span class="n">residual</span><span class="o">.</span><span class="n">inverse</span><span class="p">()</span>
-            <span class="n">backpropagated</span><span class="p">,</span> <span class="n">residual_sign</span> <span class="o">=</span> <span class="n">conjugate</span><span class="p">(</span><span class="n">backpropagated</span><span class="p">,</span> <span class="n">residual_inverse</span><span class="p">)</span>
+            <span class="c1"># R^dag O R and R^dag G R for every tail generator G, in one pass</span>
+            <span class="c1"># of the stabilizers engine; a generator&#39;s sign moves into its angle.</span>
+            <span class="n">images</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span>
+                <span class="p">[</span><span class="n">backpropagated</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="n">generator</span> <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">tail</span><span class="p">],</span> <span class="n">residual</span>
+            <span class="p">)</span>
+            <span class="p">(</span><span class="n">backpropagated</span><span class="p">,</span> <span class="n">residual_sign</span><span class="p">),</span> <span class="n">tail_images</span> <span class="o">=</span> <span class="n">images</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">images</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
             <span class="n">sign</span> <span class="o">=</span> <span class="n">sign</span> <span class="o">*</span> <span class="n">residual_sign</span>
             <span class="n">tail</span> <span class="o">=</span> <span class="p">[</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_conjugate_rotation</span><span class="p">(</span><span class="n">rotation</span><span class="p">,</span> <span class="n">residual_inverse</span><span class="p">)</span>
-                <span class="k">for</span> <span class="n">rotation</span> <span class="ow">in</span> <span class="n">tail</span>
+                <span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">image_sign</span> <span class="o">*</span> <span class="n">angle</span><span class="p">)</span>
+                <span class="k">for</span> <span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">image_sign</span><span class="p">),</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">angle</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">tail_images</span><span class="p">,</span> <span class="n">tail</span><span class="p">)</span>
             <span class="p">]</span>
 
         <span class="n">operator</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">conjugate_operator_many</span><span class="p">(</span>
@@ -710,7 +718,11 @@
 <span class="sd">        1. forward pass up to the last cut, storing the head MPS at each cut.</span>
 <span class="sd">           The rotations update the MPS in place, so every stored head but the</span>
 <span class="sd">           last is a copy (:meth:`~mpstab.engines.TensorNetworkEngine.copy_state`),</span>
-<span class="sd">           and a single cut makes no copy at all;</span>
+<span class="sd">           and a single cut makes no copy at all. With ``light_cone`` the</span>
+<span class="sd">           head skips the rotations no term can see</span>
+<span class="sd">           (:meth:`relevant_rotations`), as a device head does: they cancel</span>
+<span class="sd">           in the exact value, so skipping them only spares their</span>
+<span class="sd">           truncation;</span>
 <span class="sd">        2. per term, a backward pass from the last cut down to the first:</span>
 <span class="sd">           start from :meth:`build_post_head_mpo` at the last cut, contract</span>
 <span class="sd">           with the stored head at each cut, then fold the rotations between</span>
@@ -728,8 +740,9 @@
 <span class="sd">            max_bond_dimension: bond cap for every tail fold; ``None`` means</span>
 <span class="sd">                untruncated. The head MPS is capped at</span>
 <span class="sd">                ``self.max_bond_dimension``.</span>
-<span class="sd">            light_cone: skip, per term, the tail rotations it cannot see.</span>
-<span class="sd">                ``None`` means ``self.light_cone``.</span>
+<span class="sd">            light_cone: skip, per term, the tail rotations it cannot see, and</span>
+<span class="sd">                from the head those no term can see. ``None`` means</span>
+<span class="sd">                ``self.light_cone``.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            ``{cut_index: ExpectationResult}`` for every cut in ``cuts``.</span>
@@ -738,14 +751,23 @@
             <span class="n">light_cone</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">light_cone</span>
         <span class="n">rotations</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">()</span>
         <span class="n">last</span> <span class="o">=</span> <span class="n">cuts</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+        <span class="n">head_cone</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">light_cone</span><span class="p">:</span>
+            <span class="n">backpropagated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span>
+                <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span>
+            <span class="p">)</span>
+            <span class="n">head_cone</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_light_cone</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">backpropagated</span><span class="p">]))</span>
 
         <span class="n">heads</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="n">state_mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">()</span>
         <span class="n">previous</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">cuts</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_apply_rotations</span><span class="p">(</span>
-                <span class="n">state_mps</span><span class="p">,</span> <span class="n">rotations</span><span class="p">[</span><span class="n">previous</span><span class="p">:</span><span class="n">k</span><span class="p">],</span> <span class="s2">&quot;building head MPS&quot;</span>
-            <span class="p">)</span>
+            <span class="n">head</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="n">rotations</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+                <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">previous</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">head_cone</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">head_cone</span>
+            <span class="p">]</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_apply_rotations</span><span class="p">(</span><span class="n">state_mps</span><span class="p">,</span> <span class="n">head</span><span class="p">,</span> <span class="s2">&quot;building head MPS&quot;</span><span class="p">)</span>
             <span class="c1"># The last cut takes the MPS itself; any other needs a copy, since</span>
             <span class="c1"># the rotations still to come update it in place.</span>
             <span class="n">heads</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
@@ -812,7 +834,7 @@
         <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
         <span class="n">reference_max_bond</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">exact</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-        <span class="n">residual</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">stim</span><span class="o">.</span><span class="n">Tableau</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">residual</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Circuit</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">with_expval</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TailTruncation</span><span class="p">:</span>
@@ -935,7 +957,8 @@
 <span class="sd">            max_bond_dimension: bond cap for every tail fold; ``-1`` means</span>
 <span class="sd">                ``self.max_bond_dimension``. The head MPS is capped at</span>
 <span class="sd">                ``self.max_bond_dimension``.</span>
-<span class="sd">            light_cone: fold, per term, only the tail rotations it can see</span>
+<span class="sd">            light_cone: fold, per term, only the tail rotations it can see,</span>
+<span class="sd">                and build the head from the rotations some term can see</span>
 <span class="sd">                (:meth:`relevant_rotations`). Exact, and cheaper the more local</span>
 <span class="sd">                the terms are. ``None`` (the default) follows</span>
 <span class="sd">                ``self.light_cone``, so the candidates are scored with the same</span>
@@ -1140,9 +1163,9 @@
 <span class="sd">        :meth:`expectation_at_cut` for several observables or methods,</span>
 <span class="sd">        resynthesise once, while new parameters give new rotations and hence a</span>
 <span class="sd">        fresh resynthesis. Only an immutable description of the head is</span>
-<span class="sd">        cached: every call returns a fresh ``circuit`` and its own copy of the</span>
-<span class="sd">        ``residual_tableau``, so modifying them, or a plan circuit sharing</span>
-<span class="sd">        their gates, never reaches a later call.</span>
+<span class="sd">        cached: every call returns a fresh ``circuit`` and ``residual_circuit``,</span>
+<span class="sd">        so modifying them, or a plan circuit sharing their gates, never reaches</span>
+<span class="sd">        a later call.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            cut_index: the split point.</span>
@@ -1169,7 +1192,7 @@
         <span class="n">cached</span> <span class="o">=</span> <span class="n">_resynthesize</span><span class="p">(</span><span class="n">rotations</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">ResynthesizedHead</span><span class="p">(</span>
             <span class="n">circuit</span><span class="o">=</span><span class="n">head_to_qibo_circuit</span><span class="p">(</span><span class="n">cached</span><span class="o">.</span><span class="n">head</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
-            <span class="n">residual_tableau</span><span class="o">=</span><span class="n">cached</span><span class="o">.</span><span class="n">residual_tableau</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
+            <span class="n">residual_circuit</span><span class="o">=</span><span class="n">head_to_qibo_circuit</span><span class="p">(</span><span class="n">cached</span><span class="o">.</span><span class="n">residual_gates</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
             <span class="n">residual_gates</span><span class="o">=</span><span class="n">cached</span><span class="o">.</span><span class="n">residual_gates</span><span class="p">,</span>
             <span class="n">n_gates</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">cached</span><span class="o">.</span><span class="n">head</span><span class="p">),</span>
             <span class="n">n_two_qubit_gates</span><span class="o">=</span><span class="n">cached</span><span class="o">.</span><span class="n">n_two_qubit_gates</span><span class="p">,</span>
@@ -1377,12 +1400,10 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">_CachedHead</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    What :func:`_resynthesize` caches: a head and its residual as immutable</span>
-<span class="sd">    gate tuples. ``residual_tableau`` is a mutable ``stim.Tableau``, so it is</span>
-<span class="sd">    only ever handed out as a copy.</span>
+<span class="sd">    gate tuples, from which every call builds its own circuits.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">head</span><span class="p">:</span> <span class="nb">tuple</span>
-    <span class="n">residual_tableau</span><span class="p">:</span> <span class="nb">object</span>
     <span class="n">residual_gates</span><span class="p">:</span> <span class="nb">tuple</span>
     <span class="n">n_two_qubit_gates</span><span class="p">:</span> <span class="nb">int</span>
     <span class="n">method</span><span class="p">:</span> <span class="nb">str</span>
@@ -1410,27 +1431,23 @@
     <span class="n">paulis</span> <span class="o">=</span> <span class="p">[</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">]</span>
     <span class="n">angles</span> <span class="o">=</span> <span class="p">[</span><span class="n">angle</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">]</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="n">head</span><span class="p">,</span> <span class="n">residual_tableau</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">synthesize</span><span class="p">(</span>
-            <span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span>
-        <span class="p">)</span>
+        <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">synthesize</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="n">RustiqSynthesis</span><span class="p">):</span>
             <span class="k">raise</span>
         <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
             <span class="s2">&quot;rustiq is not installed; falling back to the CNOT-ladder &quot;</span>
-            <span class="s2">&quot;resynthesis (no gate-count saving). Install it with pip install &quot;</span>
-            <span class="s1">&#39;&quot;mpstab[rustiq]&quot; for the optimized head, or use &#39;</span>
-            <span class="s1">&#39;head_synthesis=&quot;extraction&quot;, which needs no extra dependency.&#39;</span><span class="p">,</span>
+            <span class="s2">&quot;resynthesis (no gate-count saving). Install it with &quot;</span>
+            <span class="s2">&quot;pip install git+https://github.com/smartiel/rustiq.git for the &quot;</span>
+            <span class="s1">&#39;optimized head, or use head_synthesis=&quot;extraction&quot;, which needs no &#39;</span>
+            <span class="s2">&quot;extra dependency.&quot;</span><span class="p">,</span>
             <span class="n">stacklevel</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="n">synthesis</span> <span class="o">=</span> <span class="n">CnotLadderSynthesis</span><span class="p">()</span>
-        <span class="n">head</span><span class="p">,</span> <span class="n">residual_tableau</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">synthesize</span><span class="p">(</span>
-            <span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span>
-        <span class="p">)</span>
+        <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">synthesize</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">_CachedHead</span><span class="p">(</span>
         <span class="n">head</span><span class="o">=</span><span class="n">_frozen_gates</span><span class="p">(</span><span class="n">head</span><span class="p">),</span>
-        <span class="n">residual_tableau</span><span class="o">=</span><span class="n">residual_tableau</span><span class="p">,</span>
         <span class="n">residual_gates</span><span class="o">=</span><span class="n">_frozen_gates</span><span class="p">(</span><span class="n">residual_gates</span><span class="p">),</span>
         <span class="n">n_two_qubit_gates</span><span class="o">=</span><span class="n">count_two_qubit_gates</span><span class="p">(</span><span class="n">head</span><span class="p">),</span>
         <span class="n">method</span><span class="o">=</span><span class="n">synthesis</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>

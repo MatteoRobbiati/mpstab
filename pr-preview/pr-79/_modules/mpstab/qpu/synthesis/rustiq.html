@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -252,7 +253,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -299,7 +300,7 @@
 
 <span class="sd">``rustiq`` is optional and not on PyPI: this module imports without it, and</span>
 <span class="sd">synthesising raises an ``ImportError`` with the install hint</span>
-<span class="sd">``pip install &quot;mpstab[rustiq]&quot;``.</span>
+<span class="sd">``pip install git+https://github.com/smartiel/rustiq.git``.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -316,12 +317,16 @@
     <span class="n">Metric</span> <span class="o">=</span> <span class="n">pauli_network_synthesis</span> <span class="o">=</span> <span class="kc">None</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_require_rustiq</span><span class="p">():</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Raise an ``ImportError`` with the install hint if rustiq is missing.&quot;&quot;&quot;</span>
-    <span class="k">if</span> <span class="n">pauli_network_synthesis</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_require_rustiq</span><span class="p">(</span><span class="n">synthesis</span><span class="o">=</span><span class="n">pauli_network_synthesis</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Raise an ``ImportError`` with the install hint if rustiq is missing, i.e.</span>
+<span class="sd">    if ``synthesis``, rustiq&#39;s ``pauli_network_synthesis`` as the guarded</span>
+<span class="sd">    import left it, is ``None``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">synthesis</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
             <span class="s2">&quot;rustiq is required for Pauli-network resynthesis. Install it with: &quot;</span>
-            <span class="s1">&#39;pip install &quot;mpstab[rustiq]&quot;&#39;</span>
+            <span class="s2">&quot;pip install git+https://github.com/smartiel/rustiq.git&quot;</span>
         <span class="p">)</span>
 
 
@@ -337,7 +342,9 @@
 <span class="sd">    ``fix_clifford=True``. The prefix becomes the head; what the longer version</span>
 <span class="sd">    appends is the residual. The residual gate list is non-deterministic across</span>
 <span class="sd">    runs (``fix_clifford=True`` draws randomly) even though the Clifford it</span>
-<span class="sd">    implements is unique, so compare tableaus rather than gate lists.</span>
+<span class="sd">    implements is unique, so compare Cliffords (e.g. with</span>
+<span class="sd">    :meth:`~mpstab.engines.StabilizersEngine.clifford_images`) rather than gate</span>
+<span class="sd">    lists.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        metric: what rustiq minimises, ``&quot;count&quot;`` or ``&quot;depth&quot;``.</span>

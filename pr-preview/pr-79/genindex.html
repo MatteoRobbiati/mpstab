@@ -223,6 +223,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -251,7 +252,7 @@
 <li class="toctree-l1"><a class="reference internal" href="api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -294,7 +295,7 @@
           
 <section class="genindex-section">
   <h1 id="index">Index</h1>
-  <div class="genindex-jumpbox"><a href="#A"><strong>A</strong></a> | <a href="#B"><strong>B</strong></a> | <a href="#C"><strong>C</strong></a> | <a href="#D"><strong>D</strong></a> | <a href="#E"><strong>E</strong></a> | <a href="#F"><strong>F</strong></a> | <a href="#G"><strong>G</strong></a> | <a href="#H"><strong>H</strong></a> | <a href="#I"><strong>I</strong></a> | <a href="#J"><strong>J</strong></a> | <a href="#K"><strong>K</strong></a> | <a href="#L"><strong>L</strong></a> | <a href="#M"><strong>M</strong></a> | <a href="#N"><strong>N</strong></a> | <a href="#O"><strong>O</strong></a> | <a href="#P"><strong>P</strong></a> | <a href="#Q"><strong>Q</strong></a> | <a href="#R"><strong>R</strong></a> | <a href="#S"><strong>S</strong></a> | <a href="#T"><strong>T</strong></a> | <a href="#V"><strong>V</strong></a> | <a href="#W"><strong>W</strong></a></div>
+  <div class="genindex-jumpbox"><a href="#A"><strong>A</strong></a> | <a href="#B"><strong>B</strong></a> | <a href="#C"><strong>C</strong></a> | <a href="#D"><strong>D</strong></a> | <a href="#E"><strong>E</strong></a> | <a href="#F"><strong>F</strong></a> | <a href="#G"><strong>G</strong></a> | <a href="#H"><strong>H</strong></a> | <a href="#I"><strong>I</strong></a> | <a href="#J"><strong>J</strong></a> | <a href="#K"><strong>K</strong></a> | <a href="#L"><strong>L</strong></a> | <a href="#M"><strong>M</strong></a> | <a href="#N"><strong>N</strong></a> | <a href="#O"><strong>O</strong></a> | <a href="#P"><strong>P</strong></a> | <a href="#Q"><strong>Q</strong></a> | <a href="#R"><strong>R</strong></a> | <a href="#S"><strong>S</strong></a> | <a href="#T"><strong>T</strong></a> | <a href="#V"><strong>V</strong></a> | <a href="#W"><strong>W</strong></a> | <a href="#X"><strong>X</strong></a></div>
 </section>
 <section id="A" class="genindex-section">
   <h2>A</h2>
@@ -307,6 +308,8 @@
         <li><a href="api/noise.html#mpstab.models.noise.model.NoiseModel.add_idle">add_idle() (mpstab.models.noise.model.NoiseModel method)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.optimization.adjoint_kernel">adjoint_kernel() (in module mpstab.evolutors.optimization)</a>
+</li>
+        <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.PauliImage.after">after() (mpstab.qpu.synthesis.utils.PauliImage method)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli.allocate_shots_by_variance">allocate_shots_by_variance() (in module mpstab.qpu.measurement.pauli)</a>
 </li>
@@ -331,6 +334,8 @@
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.apply_pauli_sum">apply_pauli_sum() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.apply_rotation">apply_rotation() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+</li>
+        <li><a href="api/engines.html#mpstab.engines.Linalg.asarray">asarray() (mpstab.engines.Linalg method)</a>
 </li>
     </ul></td>
   </tr></table>
@@ -358,15 +363,21 @@
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.RampedKickedIsing.bond_density">bond_density (mpstab.models.ansatze.RampedKickedIsing attribute)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.bond_dimension">bond_dimension() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.bond_dimension">bond_dimension() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.bond_dimension">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
+        </ul></li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ExpectationResult.bond_truncation_l2">bond_truncation_l2 (mpstab.evolutors.hqsmpo.ExpectationResult attribute)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.build_circuit_mps">build_circuit_mps() (mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine method)</a>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.build_circuit_mps">build_circuit_mps() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
 
         <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.build_circuit_mps">(mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine method)</a>
+</li>
           <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.build_circuit_mps">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         </ul></li>
@@ -414,43 +425,55 @@
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.shadows.ClassicalShadows">ClassicalShadows (class in mpstab.qpu.measurement.shadows)</a>
 </li>
+        <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.CLIFFORD_CONJUGATION">CLIFFORD_CONJUGATION (in module mpstab.qpu.synthesis.utils)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.clifford_frame">clifford_frame (mpstab.evolutors.hsmpo.HSMPO attribute)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.CLIFFORD_GATES">CLIFFORD_GATES (in module mpstab.qpu.synthesis.utils)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.ParametricKickedIsing.clifford_h">clifford_h (mpstab.models.ansatze.ParametricKickedIsing attribute)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.ParametricKickedIsing.clifford_j">clifford_j (mpstab.models.ansatze.ParametricKickedIsing attribute)</a>
 </li>
-        <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.CLIFFORD_TABLEAUS">CLIFFORD_TABLEAUS (in module mpstab.qpu.synthesis.utils)</a>
-</li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis">CnotLadderSynthesis (class in mpstab.qpu.synthesis.cnot_ladder)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.SplitCandidate.coefficient_l1">coefficient_l1 (mpstab.evolutors.hqsmpo.SplitCandidate attribute)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.QFTPhaseKernel.coeffs">coeffs (mpstab.models.ansatze.QFTPhaseKernel attribute)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/noise.html#mpstab.models.noise.compile.CompiledNoise.coherence_mass">coherence_mass (mpstab.models.noise.compile.CompiledNoise property)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.model.CoherentError">CoherentError (class in mpstab.models.noise.model)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.events.CoherentRotation">CoherentRotation (class in mpstab.models.noise.events)</a>
 </li>
+        <li><a href="api/engines.html#mpstab.engines.SiteMPS.commit">commit() (mpstab.engines.SiteMPS method)</a>
+</li>
         <li><a href="api/noise.html#mpstab.models.noise.compile.compile_noise">compile_noise() (in module mpstab.models.noise.compile)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.compile.CompiledNoise">CompiledNoise (class in mpstab.models.noise.compile)</a>
 </li>
-        <li><a href="api/pauli.html#mpstab.pauli.conjugate">conjugate() (in module mpstab.pauli)</a>
+        <li><a href="api/engines.html#mpstab.engines.stabilizers.stim.conjugate">conjugate() (in module mpstab.engines.stabilizers.stim)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.conjugate_operator">conjugate_operator() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.conjugate_operator_many">conjugate_operator_many() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
-</li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.extraction.connectivity_distances">connectivity_distances() (in module mpstab.qpu.synthesis.extraction)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.copy_state">copy_state() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+        <li><a href="api/engines.html#mpstab.engines.SiteMPS.copy">copy() (mpstab.engines.SiteMPS method)</a>
 </li>
+        <li><a href="api/models.html#mpstab.models.utils.copy_circuit">copy_circuit() (in module mpstab.models.utils)</a>
+</li>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.copy_state">copy_state() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.copy_state">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+</li>
+        </ul></li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.count_two_qubit_gates">count_two_qubit_gates() (in module mpstab.qpu.synthesis.utils)</a>
+</li>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuQuantumAPI">CuQuantumAPI (class in mpstab.engines.tensor_networks.cutensornet)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ResynthesizedHead.cut_index">cut_index (mpstab.evolutors.hqsmpo.ResynthesizedHead attribute)</a>
 
@@ -458,6 +481,8 @@
           <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.SplitCandidate.cut_index">(mpstab.evolutors.hqsmpo.SplitCandidate attribute)</a>
 </li>
         </ul></li>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine">CuTensorNetEngine (class in mpstab.engines.tensor_networks.cutensornet)</a>
+</li>
     </ul></td>
   </tr></table>
 </section>
@@ -478,13 +503,21 @@
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.RampedKickedIsing.delta_z_last">delta_z_last (mpstab.models.ansatze.RampedKickedIsing attribute)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/qibo_tools.html#mpstab.qibo_tools.utilized_backends.density_matrix_noise_simulator.DensityMatrixNoiseSimulator">DensityMatrixNoiseSimulator (class in mpstab.qibo_tools.utilized_backends.density_matrix_noise_simulator)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.model.DepolarizingError">DepolarizingError (class in mpstab.models.noise.model)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/models.html#mpstab.models.ansatze.RampedKickedIsing.disorder">disorder (mpstab.models.ansatze.RampedKickedIsing attribute)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.optimization.DMRG_BOND_DIMS">DMRG_BOND_DIMS (in module mpstab.evolutors.optimization)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.optimization.DMRG_CUTOFF">DMRG_CUTOFF (in module mpstab.evolutors.optimization)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.optimization.DMRG_MAX_SWEEPS">DMRG_MAX_SWEEPS (in module mpstab.evolutors.optimization)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.optimization.DMRG_TOLERANCE">DMRG_TOLERANCE (in module mpstab.evolutors.optimization)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.compile.CompiledNoise.dress_observable">dress_observable() (mpstab.models.noise.compile.CompiledNoise method)</a>
 </li>
@@ -584,7 +617,7 @@
     <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.TailTruncation.fidelity_estimate">fidelity_estimate (mpstab.evolutors.hqsmpo.TailTruncation attribute)</a>
 </li>
-        <li><a href="api/evolutors.html#mpstab.evolutors.utils.FIXED_ANGLES">FIXED_ANGLES (in module mpstab.evolutors.utils)</a>
+        <li><a href="api/pauli.html#mpstab.gates.FIXED_ANGLES">FIXED_ANGLES (in module mpstab.gates)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.FloquetAnsatz">FloquetAnsatz (class in mpstab.models.ansatze)</a>
 </li>
@@ -594,11 +627,11 @@
     <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_fidelity">fold_fidelity() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
-        <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_tableau">fold_pool_through_tableau() (in module mpstab.qpu.measurement.pauli_expansion)</a>
+        <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_residual">fold_pool_through_residual() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_truncation_l2">fold_truncation_l2() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
-        <li><a href="api/pauli.html#mpstab.pauli.from_stim">from_stim() (in module mpstab.pauli)</a>
+        <li><a href="api/engines.html#mpstab.engines.stabilizers.stim.from_stim">from_stim() (in module mpstab.engines.stabilizers.stim)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.events.PauliChannel.full_width_terms">full_width_terms() (mpstab.models.noise.events.PauliChannel method)</a>
 </li>
@@ -610,20 +643,22 @@
   <h2>G</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
     <td style="width: 33%; vertical-align: top;"><ul>
-        <li><a href="api/evolutors.html#mpstab.evolutors.utils.gate_angle">gate_angle() (in module mpstab.evolutors.utils)</a>
+        <li><a href="api/pauli.html#mpstab.gates.gate_angle">gate_angle() (in module mpstab.gates)</a>
 </li>
-        <li><a href="api/evolutors.html#mpstab.evolutors.utils.gate_generator">gate_generator() (in module mpstab.evolutors.utils)</a>
+        <li><a href="api/pauli.html#mpstab.gates.gate_generator">gate_generator() (in module mpstab.gates)</a>
 </li>
-        <li><a href="api/evolutors.html#mpstab.evolutors.utils.GATE_GENERATORS">GATE_GENERATORS (in module mpstab.evolutors.utils)</a>
+        <li><a href="api/pauli.html#mpstab.gates.GATE_GENERATORS">GATE_GENERATORS (in module mpstab.gates)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.stabilizers.stim.gate_instruction">gate_instruction() (in module mpstab.engines.stabilizers.stim)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.GATE_MAP">GATE_MAP (in module mpstab.engines.tensor_networks.quimb)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.stabilizers.native.engine.GATE_TABLEAUS">GATE_TABLEAUS (in module mpstab.engines.stabilizers.native.engine)</a>
+        <li><a href="api/pauli.html#mpstab.gates.gate_matrix">gate_matrix() (in module mpstab.gates)</a>
 </li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/engines.html#mpstab.engines.stabilizers.native.engine.GATE_TABLEAUS">GATE_TABLEAUS (in module mpstab.engines.stabilizers.native.engine)</a>
+</li>
         <li><a href="api/models.html#mpstab.models.utils.get_closest_angle">get_closest_angle() (in module mpstab.models.utils)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.get_parameters">get_parameters() (mpstab.evolutors.hsmpo.HSMPO method)</a>
@@ -654,8 +689,12 @@
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.HardwareEfficientBrickwork">HardwareEfficientBrickwork (class in mpstab.models.ansatze)</a>
 </li>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.has_operator_sites">has_operator_sites (mpstab.engines.tensor_networks.quimb.QuimbEngine property)</a>
+</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.has_site_view">has_site_view (mpstab.engines.tensor_networks.quimb.QuimbEngine property)</a>
+</li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.head_synthesis">head_synthesis (mpstab.evolutors.hqsmpo.HQSMPO attribute)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.head_to_qibo_circuit">head_to_qibo_circuit() (in module mpstab.qpu.synthesis.utils)</a>
@@ -674,6 +713,8 @@
   <h2>I</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/pauli.html#mpstab.gates.IGNORED_GATES">IGNORED_GATES (in module mpstab.gates)</a>
+</li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.initial_mps">initial_mps() (mpstab.evolutors.hsmpo.HSMPO method)</a>
 </li>
     </ul></td>
@@ -716,12 +757,22 @@
   <h2>L</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/engines.html#mpstab.engines.SiteMPO.L">L (mpstab.engines.SiteMPO property)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.SiteMPS.L">(mpstab.engines.SiteMPS property)</a>
+</li>
+        </ul></li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.light_cone">light_cone (mpstab.evolutors.hqsmpo.HQSMPO attribute)</a>
 </li>
-        <li><a href="api/qibo_tools.html#mpstab.qibo_tools.provided_backends.mpstab_backend.MetaBackend.list_available">list_available() (mpstab.qibo_tools.provided_backends.mpstab_backend.MetaBackend method)</a>
+        <li><a href="api/engines.html#mpstab.engines.Linalg">Linalg (class in mpstab.engines)</a>
 </li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.linalg">linalg (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine property)</a>
+</li>
+        <li><a href="api/qibo_tools.html#mpstab.qibo_tools.provided_backends.mpstab_backend.MetaBackend.list_available">list_available() (mpstab.qibo_tools.provided_backends.mpstab_backend.MetaBackend method)</a>
+</li>
         <li><a href="api/qibo_tools.html#mpstab.qibo_tools.provided_backends.mpstab_backend.MetaBackend.load">load() (mpstab.qibo_tools.provided_backends.mpstab_backend.MetaBackend static method)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.shadows.LOCAL_CANONICAL_DUAL_MAP">LOCAL_CANONICAL_DUAL_MAP (in module mpstab.qpu.measurement.shadows)</a>
@@ -764,6 +815,12 @@
         </ul></li>
         <li><a href="api/models.html#mpstab.models.ansatze.Grover.marked_state">marked_state (mpstab.models.ansatze.Grover attribute)</a>
 </li>
+        <li><a href="api/engines.html#mpstab.engines.SiteMPO.max_bond">max_bond() (mpstab.engines.SiteMPO method)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.SiteMPS.max_bond">(mpstab.engines.SiteMPS method)</a>
+</li>
+        </ul></li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.max_bond_dimension">max_bond_dimension (mpstab.evolutors.hsmpo.HSMPO attribute)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.abstract.MeasurementMethod">MeasurementMethod (class in mpstab.qpu.measurement.abstract)</a>
@@ -798,6 +855,8 @@
 </li>
           <li><a href="api/engines.html#module-mpstab.engines.stabilizers.stim">mpstab.engines.stabilizers.stim</a>
 </li>
+          <li><a href="api/engines.html#module-mpstab.engines.tensor_networks.cutensornet">mpstab.engines.tensor_networks.cutensornet</a>
+</li>
           <li><a href="api/engines.html#module-mpstab.engines.tensor_networks.native.engine">mpstab.engines.tensor_networks.native.engine</a>
 </li>
           <li><a href="api/engines.html#module-mpstab.engines.tensor_networks.quimb">mpstab.engines.tensor_networks.quimb</a>
@@ -810,7 +869,7 @@
 </li>
           <li><a href="api/evolutors.html#module-mpstab.evolutors.optimization">mpstab.evolutors.optimization</a>
 </li>
-          <li><a href="api/evolutors.html#module-mpstab.evolutors.utils">mpstab.evolutors.utils</a>
+          <li><a href="api/pauli.html#module-mpstab.gates">mpstab.gates</a>
 </li>
           <li><a href="api/pauli.html#module-mpstab.hamiltonians">mpstab.hamiltonians</a>
 </li>
@@ -898,12 +957,21 @@
 </li>
         </ul></li>
         <li>
+    mpstab.engines.tensor_networks.cutensornet
+
+        <ul>
+          <li><a href="api/engines.html#module-mpstab.engines.tensor_networks.cutensornet">module</a>
+</li>
+        </ul></li>
+        <li>
     mpstab.engines.tensor_networks.native.engine
 
         <ul>
           <li><a href="api/engines.html#module-mpstab.engines.tensor_networks.native.engine">module</a>
 </li>
         </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li>
     mpstab.engines.tensor_networks.quimb
 
@@ -911,8 +979,6 @@
           <li><a href="api/engines.html#module-mpstab.engines.tensor_networks.quimb">module</a>
 </li>
         </ul></li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li>
     mpstab.evolutors.gradient
 
@@ -942,10 +1008,10 @@
 </li>
         </ul></li>
         <li>
-    mpstab.evolutors.utils
+    mpstab.gates
 
         <ul>
-          <li><a href="api/evolutors.html#module-mpstab.evolutors.utils">module</a>
+          <li><a href="api/pauli.html#module-mpstab.gates">module</a>
 </li>
         </ul></li>
         <li>
@@ -1188,6 +1254,8 @@
         </ul></li>
         <li><a href="api/qibo_tools.html#mpstab.qibo_tools.provided_backends.mpstab_backend.MPStabBackend">MPStabBackend (class in mpstab.qibo_tools.provided_backends.mpstab_backend)</a>
 </li>
+        <li><a href="api/pauli.html#mpstab.pauli.multiply_codes">multiply_codes() (in module mpstab.pauli)</a>
+</li>
     </ul></td>
   </tr></table>
 </section>
@@ -1304,14 +1372,30 @@
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.operator_distance">operator_distance() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.operator_from_sites">operator_from_sites() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.operator_from_sites">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+</li>
+        </ul></li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.operator_inner">operator_inner() (in module mpstab.qpu.measurement.pauli_expansion)</a>
+</li>
+        <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.operator_norm">operator_norm() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
-        <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.operator_norm">operator_norm() (in module mpstab.qpu.measurement.pauli_expansion)</a>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.operator_site_arrays">operator_site_arrays() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.operator_site_arrays">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.operator_site_arrays">operator_site_arrays() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+        </ul></li>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.operator_sites">operator_sites() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.operator_sites">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
+        </ul></li>
         <li><a href="api/models.html#mpstab.models.ansatze.TranspiledAnsatz.original_circuit">original_circuit (mpstab.models.ansatze.TranspiledAnsatz attribute)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.shadows.outcome_index">outcome_index() (in module mpstab.qpu.measurement.shadows)</a>
@@ -1334,9 +1418,13 @@
         </ul></li>
         <li><a href="api/pauli.html#mpstab.pauli.PAULI_ARRAY">PAULI_ARRAY (in module mpstab.pauli)</a>
 </li>
+        <li><a href="api/pauli.html#mpstab.pauli.pauli_codes">pauli_codes() (in module mpstab.pauli)</a>
+</li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_expvals">pauli_expvals() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         <li><a href="api/pauli.html#mpstab.pauli.PAULI_LABELS">PAULI_LABELS (in module mpstab.pauli)</a>
+</li>
+        <li><a href="api/pauli.html#mpstab.pauli.pauli_labels">pauli_labels() (in module mpstab.pauli)</a>
 </li>
         <li><a href="api/pauli.html#mpstab.pauli.pauli_light_cone">pauli_light_cone() (in module mpstab.pauli)</a>
 </li>
@@ -1344,22 +1432,34 @@
 </li>
         <li><a href="api/pauli.html#mpstab.pauli.pauli_matrix">pauli_matrix() (in module mpstab.pauli)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.pauli_mpo">pauli_mpo() (mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine method)</a>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.pauli_mpo">pauli_mpo() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
 
         <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.pauli_mpo">(mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine method)</a>
+</li>
           <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_mpo">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         </ul></li>
+        <li><a href="api/pauli.html#mpstab.pauli.pauli_product">pauli_product() (in module mpstab.pauli)</a>
+</li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.pauli_rot">pauli_rot() (mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine method)</a>
 
         <ul>
           <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_rot">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         </ul></li>
-        <li><a href="api/pauli.html#mpstab.hamiltonians.pauli_string_to_hamiltonian">pauli_string_to_hamiltonian() (in module mpstab.hamiltonians)</a>
+        <li><a href="api/pauli.html#mpstab.gates.PAULI_ROTATIONS">PAULI_ROTATIONS (in module mpstab.gates)</a>
 </li>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.pauli_string_of">pauli_string_of() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_string_of">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+</li>
+        </ul></li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/pauli.html#mpstab.hamiltonians.pauli_string_to_hamiltonian">pauli_string_to_hamiltonian() (in module mpstab.hamiltonians)</a>
+</li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_sum_mpo">pauli_sum_mpo() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         <li><a href="api/pauli.html#mpstab.hamiltonians.pauli_terms">pauli_terms() (in module mpstab.hamiltonians)</a>
@@ -1371,6 +1471,8 @@
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.PauliEnsemble">PauliEnsemble (class in mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.model.PauliError">PauliError (class in mpstab.models.noise.model)</a>
+</li>
+        <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.PauliImage">PauliImage (class in mpstab.qpu.synthesis.utils)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli.PauliMeasurementPlan">PauliMeasurementPlan (class in mpstab.qpu.measurement.pauli)</a>
 </li>
@@ -1385,6 +1487,10 @@
         <li><a href="api/qpu.html#mpstab.qpu.execution.qasm.plan_to_qasm">plan_to_qasm() (in module mpstab.qpu.execution.qasm)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.pool_pauli_terms">pool_pauli_terms() (in module mpstab.qpu.measurement.pauli_expansion)</a>
+</li>
+        <li><a href="api/pauli.html#mpstab.pauli.POWERS_OF_I">POWERS_OF_I (in module mpstab.pauli)</a>
+</li>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.process_start_method">process_start_method (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine attribute)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.progress">progress (mpstab.evolutors.hsmpo.HSMPO attribute)</a>
 </li>
@@ -1409,6 +1515,8 @@
         <li><a href="api/models.html#mpstab.models.ansatze.CircuitAnsatz.qibo_circuit">qibo_circuit (mpstab.models.ansatze.CircuitAnsatz attribute)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.QPE">QPE (class in mpstab.models.ansatze)</a>
+</li>
+        <li><a href="api/engines.html#mpstab.engines.Linalg.qr">qr() (mpstab.engines.Linalg method)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine">QuimbEngine (class in mpstab.engines.tensor_networks.quimb)</a>
 </li>
@@ -1442,9 +1550,9 @@
 </li>
         <li><a href="api/models.html#mpstab.models.utils.replace_non_clifford_gate">replace_non_clifford_gate() (in module mpstab.models.utils)</a>
 </li>
-        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ResynthesizedHead.residual_gates">residual_gates (mpstab.evolutors.hqsmpo.ResynthesizedHead attribute)</a>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ResynthesizedHead.residual_circuit">residual_circuit (mpstab.evolutors.hqsmpo.ResynthesizedHead attribute)</a>
 </li>
-        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ResynthesizedHead.residual_tableau">residual_tableau (mpstab.evolutors.hqsmpo.ResynthesizedHead attribute)</a>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ResynthesizedHead.residual_gates">residual_gates (mpstab.evolutors.hqsmpo.ResynthesizedHead attribute)</a>
 </li>
         <li><a href="api/error_mitigation.html#mpstab.models.error_mitigation.data_driven_methods.regression.MitigationNoiseMap.residuals">residuals (mpstab.models.error_mitigation.data_driven_methods.regression.MitigationNoiseMap property)</a>
 </li>
@@ -1502,20 +1610,26 @@
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.shadows.shots_to_outcomes">shots_to_outcomes() (in module mpstab.qpu.measurement.shadows)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.site_arrays">site_arrays() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+        <li><a href="api/engines.html#mpstab.engines.SiteMPO">SiteMPO (class in mpstab.engines)</a>
+</li>
+        <li><a href="api/engines.html#mpstab.engines.SiteMPS">SiteMPS (class in mpstab.engines)</a>
+</li>
+        <li><a href="api/engines.html#mpstab.engines.Linalg.split_left_isometry">split_left_isometry() (mpstab.engines.Linalg method)</a>
+</li>
+        <li><a href="api/engines.html#mpstab.engines.Linalg.split_right_isometry">split_right_isometry() (mpstab.engines.Linalg method)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.split_scan">split_scan() (mpstab.evolutors.hqsmpo.HQSMPO method)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.SplitCandidate">SplitCandidate (class in mpstab.evolutors.hqsmpo)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.squared_norm">squared_norm() (mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine method)</a>
 
         <ul>
           <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.squared_norm">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.stab_engine">stab_engine (mpstab.evolutors.hsmpo.HSMPO attribute)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.metrics.stabilizer_renyi_entropy_mps">stabilizer_renyi_entropy_mps() (in module mpstab.models.metrics)</a>
@@ -1524,8 +1638,18 @@
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ExpectationResult.state_fidelity">state_fidelity (mpstab.evolutors.hqsmpo.ExpectationResult attribute)</a>
 </li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.state_from_arrays">state_from_arrays() (mpstab.engines.tensor_networks.quimb.QuimbEngine static method)</a>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.state_from_sites">state_from_sites() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.state_from_sites">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
+        </ul></li>
+        <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.state_sites">state_sites() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
+
+        <ul>
+          <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.state_sites">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
+</li>
+        </ul></li>
         <li><a href="api/noise.html#mpstab.models.noise.model.StatePreparationError">StatePreparationError (class in mpstab.models.noise.model)</a>
 </li>
         <li><a href="api/qibo_tools.html#mpstab.qibo_tools.utilized_backends.statevector_exact_simulator.StatevectorExactSimulator">StatevectorExactSimulator (class in mpstab.qibo_tools.utilized_backends.statevector_exact_simulator)</a>
@@ -1533,6 +1657,8 @@
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ExpectationResult.stderr">stderr (mpstab.evolutors.hqsmpo.ExpectationResult attribute)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.stabilizers.stim.StimEngine">StimEngine (class in mpstab.engines.stabilizers.stim)</a>
+</li>
+        <li><a href="api/engines.html#mpstab.engines.Linalg.svd">svd() (mpstab.engines.Linalg method)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.abstract.HeadSynthesis.synthesize">synthesize() (mpstab.qpu.synthesis.abstract.HeadSynthesis method)</a>
 
@@ -1580,6 +1706,8 @@
 </li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/engines.html#mpstab.engines.Linalg.to_numpy">to_numpy() (mpstab.engines.Linalg method)</a>
+</li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ExpectationResult.total_error">total_error (mpstab.evolutors.hqsmpo.ExpectationResult property)</a>
 
         <ul>
@@ -1593,8 +1721,6 @@
         <li><a href="api/models.html#mpstab.models.ansatze.TranspiledAnsatz">TranspiledAnsatz (class in mpstab.models.ansatze)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.TrotterIsing">TrotterIsing (class in mpstab.models.ansatze)</a>
-</li>
-        <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.truncation_cutoff">truncation_cutoff (mpstab.engines.tensor_networks.quimb.QuimbEngine property)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.truncation_error_estimate">truncation_error_estimate() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
@@ -1650,6 +1776,16 @@
           <li><a href="api/noise.html#mpstab.models.noise.model.PauliError.width">(mpstab.models.noise.model.PauliError property)</a>
 </li>
         </ul></li>
+    </ul></td>
+  </tr></table>
+</section>
+
+<section id="X" class="genindex-section">
+  <h2>X</h2>
+  <table style="width: 100%" class="indextable genindextable"><tr>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/engines.html#mpstab.engines.Linalg.xp">xp (mpstab.engines.Linalg attribute)</a>
+</li>
     </ul></td>
   </tr></table>
 </section>

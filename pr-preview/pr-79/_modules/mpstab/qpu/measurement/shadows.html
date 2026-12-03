@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -252,7 +253,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -318,7 +319,6 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">stim</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.measurement.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">ExpectationResult</span><span class="p">,</span>
@@ -599,10 +599,10 @@
 <span class="sd">        no reference fold and no head state are built.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">nqubits</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span>
-        <span class="n">trivial_residual</span> <span class="o">=</span> <span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_tableau</span> <span class="o">==</span> <span class="n">stim</span><span class="o">.</span><span class="n">Tableau</span><span class="p">(</span><span class="n">nqubits</span><span class="p">)</span>
+        <span class="n">trivial_residual</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">is_identity</span><span class="p">(</span><span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_circuit</span><span class="p">)</span>
         <span class="n">residual</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tail_handling</span> <span class="o">==</span> <span class="s2">&quot;fold&quot;</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">trivial_residual</span><span class="p">:</span>
-            <span class="n">residual</span> <span class="o">=</span> <span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_tableau</span>
+            <span class="n">residual</span> <span class="o">=</span> <span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_circuit</span>
 
         <span class="n">mpo_terms</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="n">truncation_l2</span> <span class="o">=</span> <span class="mf">0.0</span>

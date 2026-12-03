@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -252,7 +253,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -306,7 +307,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">reduce</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">stim</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">scipy</span><span class="w"> </span><span class="kn">import</span> <span class="n">sparse</span>
 
 <span class="c1">#: Pauli labels, in the order used as the physical index of Pauli-basis tensors.</span>
 <span class="n">PAULI_LABELS</span> <span class="o">=</span> <span class="s2">&quot;IXYZ&quot;</span>
@@ -321,6 +322,10 @@
 
 <span class="c1">#: The same matrices stacked in :data:`PAULI_LABELS` order, shape ``(4, 2, 2)``.</span>
 <span class="n">PAULI_ARRAY</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">PAULI_MATRICES</span><span class="p">[</span><span class="n">label</span><span class="p">]</span> <span class="k">for</span> <span class="n">label</span> <span class="ow">in</span> <span class="n">PAULI_LABELS</span><span class="p">])</span>
+
+<span class="c1">#: ``i**k`` for ``k = 0, 1, 2, 3``: a phase given as a power of ``i``, as</span>
+<span class="c1">#: :func:`multiply_codes` returns it, indexes this array.</span>
+<span class="n">POWERS_OF_I</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="n">j</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="n">j</span><span class="p">])</span>
 
 
 <div class="viewcode-block" id="pauli_matrix">
@@ -377,38 +382,124 @@
 
 
 
-<div class="viewcode-block" id="from_stim">
-<a class="viewcode-back" href="../../api/pauli.html#mpstab.pauli.from_stim">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">from_stim</span><span class="p">(</span><span class="n">pauli</span><span class="p">:</span> <span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Split a ``stim.PauliString`` into an unsigned label and its ``+/-1`` sign.&quot;&quot;&quot;</span>
-    <span class="n">text</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span>
-    <span class="n">sign</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span> <span class="k">if</span> <span class="n">text</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;-&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="mi">1</span>
-    <span class="k">return</span> <span class="n">text</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">&quot;+-&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">&quot;_&quot;</span><span class="p">,</span> <span class="s2">&quot;I&quot;</span><span class="p">),</span> <span class="n">sign</span></div>
-
-
-
-<div class="viewcode-block" id="conjugate">
-<a class="viewcode-back" href="../../api/pauli.html#mpstab.pauli.conjugate">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">conjugate</span><span class="p">(</span>
-    <span class="n">pauli</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">tableau</span><span class="p">:</span> <span class="n">stim</span><span class="o">.</span><span class="n">Tableau</span><span class="p">,</span> <span class="n">sign</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_product_tables</span><span class="p">():</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Conjugate a Pauli string by a Clifford tableau: ``U P U^dag``.</span>
+<span class="sd">    Single-site Pauli products ``a . b = i**phase[a, b] * label[a, b]``, on</span>
+<span class="sd">    the codes of :data:`PAULI_LABELS` (``I=0, X=1, Y=2, Z=3``).</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">labels</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">4</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span>
+    <span class="n">phases</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">4</span><span class="p">,</span> <span class="mi">4</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">left</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">PAULI_ARRAY</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">b</span><span class="p">,</span> <span class="n">right</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">PAULI_ARRAY</span><span class="p">):</span>
+            <span class="n">product</span> <span class="o">=</span> <span class="n">left</span> <span class="o">@</span> <span class="n">right</span>
+            <span class="k">for</span> <span class="n">c</span><span class="p">,</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">PAULI_ARRAY</span><span class="p">):</span>
+                <span class="n">overlap</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">trace</span><span class="p">(</span><span class="n">candidate</span><span class="o">.</span><span class="n">conj</span><span class="p">()</span><span class="o">.</span><span class="n">T</span> <span class="o">@</span> <span class="n">product</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span>
+                <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">overlap</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mf">0.5</span><span class="p">:</span>
+                    <span class="n">labels</span><span class="p">[</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">]</span> <span class="o">=</span> <span class="n">c</span>
+                    <span class="n">phases</span><span class="p">[</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">]</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">angle</span><span class="p">(</span><span class="n">overlap</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)))</span> <span class="o">%</span> <span class="mi">4</span>
+    <span class="k">return</span> <span class="n">labels</span><span class="p">,</span> <span class="n">phases</span>
 
-<span class="sd">    Args:</span>
-<span class="sd">        pauli: the Pauli string to conjugate.</span>
-<span class="sd">        tableau: the Clifford ``U``. Pass ``tableau.inverse()`` to get</span>
-<span class="sd">            ``U^dag P U`` instead, which is what folding an operator applied</span>
-<span class="sd">            *after* the state into the observable needs.</span>
-<span class="sd">        sign: prefactor carried on the input Pauli.</span>
+
+<span class="c1">#: Pauli codes and phases (powers of ``i``) of every single-site product.</span>
+<span class="n">_PRODUCT_LABELS</span><span class="p">,</span> <span class="n">_PRODUCT_PHASES</span> <span class="o">=</span> <span class="n">_product_tables</span><span class="p">()</span>
+
+<span class="c1">#: :data:`PAULI_LABELS` as ASCII bytes, indexed by code.</span>
+<span class="n">_LABEL_BYTES</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frombuffer</span><span class="p">(</span><span class="n">PAULI_LABELS</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">&quot;ascii&quot;</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+
+
+<span class="c1">#: Byte value -&gt; Pauli code, for :func:`pauli_codes`; ``-1`` marks a byte</span>
+<span class="c1">#: that is not a Pauli label.</span>
+<span class="n">_CODE_OF_BYTE</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="mi">256</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">_code</span><span class="p">,</span> <span class="n">_label</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">PAULI_LABELS</span><span class="p">):</span>
+    <span class="n">_CODE_OF_BYTE</span><span class="p">[</span><span class="nb">ord</span><span class="p">(</span><span class="n">_label</span><span class="p">)]</span> <span class="o">=</span> <span class="n">_code</span>
+
+
+<div class="viewcode-block" id="pauli_codes">
+<a class="viewcode-back" href="../../api/pauli.html#mpstab.pauli.pauli_codes">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">pauli_codes</span><span class="p">(</span><span class="n">paulis</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Pauli strings as integer codes (``I=0, X=1, Y=2, Z=3``): shape ``(n,)``</span>
+<span class="sd">    for one string, ``(m, n)`` for a sequence of ``m`` strings (``(0, 0)``</span>
+<span class="sd">    for none).</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: on characters outside ``IXYZ``, or strings of different</span>
+<span class="sd">            lengths.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="n">codes</span> <span class="o">=</span> <span class="n">_CODE_OF_BYTE</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">frombuffer</span><span class="p">(</span><span class="n">paulis</span><span class="o">.</span><span class="n">encode</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)]</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">codes</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+            <span class="n">validate_pauli_string</span><span class="p">(</span><span class="n">paulis</span><span class="p">)</span>  <span class="c1"># raises, naming the bad characters</span>
+        <span class="k">return</span> <span class="n">codes</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span><span class="n">pauli_codes</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">rows</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int8</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">({</span><span class="n">row</span><span class="o">.</span><span class="n">size</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">})</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Pauli strings of different lengths: </span><span class="si">{</span><span class="nb">sorted</span><span class="p">({</span><span class="n">r</span><span class="o">.</span><span class="n">size</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">rows</span><span class="p">})</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="pauli_labels">
+<a class="viewcode-back" href="../../api/pauli.html#mpstab.pauli.pauli_labels">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">pauli_labels</span><span class="p">(</span><span class="n">codes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Inverse of :func:`pauli_codes` for a ``(m, n)`` array: ``m`` strings.&quot;&quot;&quot;</span>
+    <span class="n">codes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">codes</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">codes</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Expected a (strings, sites) array, got </span><span class="si">{</span><span class="n">codes</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">row</span><span class="o">.</span><span class="n">tobytes</span><span class="p">()</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">&quot;ascii&quot;</span><span class="p">)</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">_LABEL_BYTES</span><span class="p">[</span><span class="n">codes</span><span class="p">]]</span></div>
+
+
+
+<div class="viewcode-block" id="multiply_codes">
+<a class="viewcode-back" href="../../api/pauli.html#mpstab.pauli.multiply_codes">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">multiply_codes</span><span class="p">(</span><span class="n">left</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">right</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Site-wise product of Pauli strings given as codes, broadcasting over</span>
+<span class="sd">    leading axes: ``left . right = i**phase * result``.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        ``(pauli, sign)`` for the conjugated operator.</span>
+<span class="sd">        ``(result, phase)``: the product&#39;s codes, and its phase as a power of</span>
+<span class="sd">        ``i`` modulo 4, one per string.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">padded</span> <span class="o">=</span> <span class="n">pauli</span><span class="o">.</span><span class="n">ljust</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">tableau</span><span class="p">),</span> <span class="s2">&quot;I&quot;</span><span class="p">)</span>
-    <span class="n">image</span> <span class="o">=</span> <span class="n">tableau</span><span class="p">(</span><span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">padded</span><span class="p">))</span>
-    <span class="n">label</span><span class="p">,</span> <span class="n">image_sign</span> <span class="o">=</span> <span class="n">from_stim</span><span class="p">(</span><span class="n">image</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">label</span><span class="p">,</span> <span class="n">sign</span> <span class="o">*</span> <span class="n">image_sign</span></div>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">shape</span><span class="p">(</span><span class="n">left</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">:]</span> <span class="o">!=</span> <span class="n">np</span><span class="o">.</span><span class="n">shape</span><span class="p">(</span><span class="n">right</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">:]:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Pauli strings of different lengths: </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">shape</span><span class="p">(</span><span class="n">left</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="si">}</span><span class="s2"> and &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">shape</span><span class="p">(</span><span class="n">right</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="n">left</span><span class="p">,</span> <span class="n">right</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">broadcast_arrays</span><span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">_PRODUCT_LABELS</span><span class="p">[</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">]</span>
+    <span class="n">phase</span> <span class="o">=</span> <span class="n">_PRODUCT_PHASES</span><span class="p">[</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span> <span class="o">%</span> <span class="mi">4</span>
+    <span class="k">return</span> <span class="n">result</span><span class="p">,</span> <span class="n">phase</span></div>
+
+
+
+<div class="viewcode-block" id="pauli_product">
+<a class="viewcode-back" href="../../api/pauli.html#mpstab.pauli.pauli_product">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">pauli_product</span><span class="p">(</span><span class="o">*</span><span class="n">paulis</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">complex</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    ``P_1 . P_2 . ... . P_k`` of equal-length Pauli strings, left to right.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(pauli, phase)``, the product being ``phase * pauli`` with ``phase``</span>
+<span class="sd">        one of ``1, 1j, -1, -1j``.</span>
+
+<span class="sd">    Example::</span>
+
+<span class="sd">        from mpstab.pauli import pauli_product</span>
+
+<span class="sd">        print(pauli_product(&quot;XI&quot;, &quot;YZ&quot;))</span>
+<span class="sd">        # (&#39;ZZ&#39;, 1j)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">paulis</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;pauli_product needs at least one Pauli string.&quot;</span><span class="p">)</span>
+    <span class="n">codes</span><span class="p">,</span> <span class="n">phase</span> <span class="o">=</span> <span class="n">pauli_codes</span><span class="p">(</span><span class="n">paulis</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
+        <span class="n">codes</span><span class="p">,</span> <span class="n">step</span> <span class="o">=</span> <span class="n">multiply_codes</span><span class="p">(</span><span class="n">codes</span><span class="p">,</span> <span class="n">pauli_codes</span><span class="p">(</span><span class="n">pauli</span><span class="p">))</span>
+        <span class="n">phase</span> <span class="o">+=</span> <span class="nb">int</span><span class="p">(</span><span class="n">step</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">pauli_labels</span><span class="p">(</span><span class="n">codes</span><span class="p">[</span><span class="kc">None</span><span class="p">])[</span><span class="mi">0</span><span class="p">],</span> <span class="mi">1</span><span class="n">j</span> <span class="o">**</span> <span class="p">(</span><span class="n">phase</span> <span class="o">%</span> <span class="mi">4</span><span class="p">)</span></div>
 
 
 
@@ -477,8 +568,8 @@
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">x</span><span class="p">,</span> <span class="n">z</span> <span class="o">=</span> <span class="n">_symplectic</span><span class="p">(</span><span class="n">generators</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
     <span class="n">observable_x</span><span class="p">,</span> <span class="n">observable_z</span> <span class="o">=</span> <span class="n">_symplectic</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
-    <span class="n">kept</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">stop</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="n">_LIGHT_CONE_BLOCK</span><span class="p">):</span>
+    <span class="n">kept</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">stop</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">x</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="n">_LIGHT_CONE_BLOCK</span><span class="p">):</span>
         <span class="n">start</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">stop</span> <span class="o">-</span> <span class="n">_LIGHT_CONE_BLOCK</span><span class="p">)</span>
         <span class="n">block_x</span><span class="p">,</span> <span class="n">block_z</span> <span class="o">=</span> <span class="n">x</span><span class="p">[</span><span class="n">start</span><span class="p">:</span><span class="n">stop</span><span class="p">],</span> <span class="n">z</span><span class="p">[</span><span class="n">start</span><span class="p">:</span><span class="n">stop</span><span class="p">]</span>
         <span class="c1"># Whether each rotation in the block reaches past it on its own...</span>
@@ -496,23 +587,37 @@
 
 
 
+<span class="c1">#: Below this fraction of non-identity letters, and from this many qubits on,</span>
+<span class="c1">#: :func:`_symplectic` returns sparse matrices.</span>
+<span class="n">_SPARSE_DENSITY</span> <span class="o">=</span> <span class="mf">0.05</span>
+<span class="n">_SPARSE_MIN_QUBITS</span> <span class="o">=</span> <span class="mi">64</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_symplectic</span><span class="p">(</span><span class="n">paulis</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    The ``(x, z)`` bit matrices of some Pauli strings, as floats so their</span>
-<span class="sd">    products run through BLAS; counts up to ``2**53`` are exact.</span>
+<span class="sd">    products run through BLAS; counts up to ``2**53`` are exact. Mostly-identity</span>
+<span class="sd">    strings on many qubits give sparse CSR matrices instead.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">labels</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="nb">list</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">&quot;&lt;U1&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
-    <span class="n">x</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">labels</span><span class="p">,</span> <span class="p">(</span><span class="s2">&quot;X&quot;</span><span class="p">,</span> <span class="s2">&quot;Y&quot;</span><span class="p">))</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
-    <span class="n">z</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">labels</span><span class="p">,</span> <span class="p">(</span><span class="s2">&quot;Z&quot;</span><span class="p">,</span> <span class="s2">&quot;Y&quot;</span><span class="p">))</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">x</span><span class="p">,</span> <span class="n">z</span>
+    <span class="n">codes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frombuffer</span><span class="p">(</span><span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">paulis</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">&quot;ascii&quot;</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+    <span class="n">codes</span> <span class="o">=</span> <span class="n">codes</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
+    <span class="n">x</span> <span class="o">=</span> <span class="p">(</span><span class="n">codes</span> <span class="o">==</span> <span class="nb">ord</span><span class="p">(</span><span class="s2">&quot;X&quot;</span><span class="p">))</span> <span class="o">|</span> <span class="p">(</span><span class="n">codes</span> <span class="o">==</span> <span class="nb">ord</span><span class="p">(</span><span class="s2">&quot;Y&quot;</span><span class="p">))</span>
+    <span class="n">z</span> <span class="o">=</span> <span class="p">(</span><span class="n">codes</span> <span class="o">==</span> <span class="nb">ord</span><span class="p">(</span><span class="s2">&quot;Z&quot;</span><span class="p">))</span> <span class="o">|</span> <span class="p">(</span><span class="n">codes</span> <span class="o">==</span> <span class="nb">ord</span><span class="p">(</span><span class="s2">&quot;Y&quot;</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">nqubits</span> <span class="o">&gt;=</span> <span class="n">_SPARSE_MIN_QUBITS</span> <span class="ow">and</span> <span class="n">x</span><span class="o">.</span><span class="n">size</span> <span class="ow">and</span> <span class="p">(</span><span class="n">x</span> <span class="o">|</span> <span class="n">z</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">_SPARSE_DENSITY</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">sparse</span><span class="o">.</span><span class="n">csr_matrix</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">),</span> <span class="n">sparse</span><span class="o">.</span><span class="n">csr_matrix</span><span class="p">(</span>
+            <span class="n">z</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">x</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">),</span> <span class="n">z</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_anticommuting</span><span class="p">(</span><span class="n">left_x</span><span class="p">,</span> <span class="n">left_z</span><span class="p">,</span> <span class="n">right_x</span><span class="p">,</span> <span class="n">right_z</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Anticommutation matrix from symplectic bit matrices.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Anticommutation matrix from symplectic bit matrices, dense or sparse.&quot;&quot;&quot;</span>
     <span class="c1"># Some BLAS builds (Apple Accelerate) raise spurious floating-point flags</span>
     <span class="c1"># on these 0/1 products; the integer-valued results are exact regardless.</span>
     <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">divide</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="n">over</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">):</span>
         <span class="n">products</span> <span class="o">=</span> <span class="n">left_x</span> <span class="o">@</span> <span class="n">right_z</span><span class="o">.</span><span class="n">T</span> <span class="o">+</span> <span class="n">left_z</span> <span class="o">@</span> <span class="n">right_x</span><span class="o">.</span><span class="n">T</span>
+    <span class="k">if</span> <span class="n">sparse</span><span class="o">.</span><span class="n">issparse</span><span class="p">(</span><span class="n">products</span><span class="p">):</span>
+        <span class="n">products</span> <span class="o">=</span> <span class="n">products</span><span class="o">.</span><span class="n">toarray</span><span class="p">()</span>
     <span class="k">return</span> <span class="p">(</span><span class="n">products</span> <span class="o">%</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">bool</span><span class="p">)</span>
 </pre></div>
         </article>

@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -252,7 +253,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -315,7 +316,7 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">PAULI_ARRAY</span><span class="p">,</span> <span class="n">PAULI_LABELS</span><span class="p">,</span> <span class="n">conjugate</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">PAULI_ARRAY</span><span class="p">,</span> <span class="n">PAULI_LABELS</span>
 
 
 <div class="viewcode-block" id="operator_inner">
@@ -630,11 +631,12 @@
 
 
 
-<div class="viewcode-block" id="fold_pool_through_tableau">
-<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_tableau">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">fold_pool_through_tableau</span><span class="p">(</span><span class="n">pool</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">residual_tableau</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<div class="viewcode-block" id="fold_pool_through_residual">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_residual">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">fold_pool_through_residual</span><span class="p">(</span><span class="n">pool</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">residual</span><span class="p">,</span> <span class="n">stab_engine</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Conjugate every pooled ``{pauli: coefficient}`` entry through ``residual_tableau``.</span>
+<span class="sd">    Conjugate every pooled ``{pauli: coefficient}`` entry through the Clifford</span>
+<span class="sd">    residual.</span>
 
 <span class="sd">    A device running a resynthesised head prepares ``U(head)|psi_0&gt;``, not the</span>
 <span class="sd">    exact head state the tail-folded coefficients were derived against; the two</span>
@@ -646,14 +648,17 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        pool: ``{pauli: coefficient}``, already pooled across Hamiltonian terms.</span>
-<span class="sd">        residual_tableau: the Clifford residual ``R``, a ``stim.Tableau``;</span>
+<span class="sd">        residual: the Clifford residual ``R`` as a qibo circuit</span>
+<span class="sd">            (:attr:`~mpstab.evolutors.hqsmpo.ResynthesizedHead.residual_circuit`);</span>
 <span class="sd">            every string ``P`` becomes ``R^dag P R``.</span>
+<span class="sd">        stab_engine: the stabilizers engine doing the conjugation, in one</span>
+<span class="sd">            :meth:`~mpstab.engines.StabilizersEngine.backpropagate_many` call.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">inverse</span> <span class="o">=</span> <span class="n">residual_tableau</span><span class="o">.</span><span class="n">inverse</span><span class="p">()</span>
+    <span class="n">labels</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">pool</span><span class="p">)</span>
     <span class="n">folded</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="n">coefficient</span> <span class="ow">in</span> <span class="n">pool</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">folded_label</span><span class="p">,</span> <span class="n">sign</span> <span class="o">=</span> <span class="n">conjugate</span><span class="p">(</span><span class="n">label</span><span class="p">,</span> <span class="n">inverse</span><span class="p">)</span>
-        <span class="n">folded</span><span class="p">[</span><span class="n">folded_label</span><span class="p">]</span> <span class="o">=</span> <span class="n">folded</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">folded_label</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">coefficient</span> <span class="o">*</span> <span class="n">sign</span>
+    <span class="n">images</span> <span class="o">=</span> <span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span><span class="n">labels</span><span class="p">,</span> <span class="n">residual</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="p">(</span><span class="n">folded_label</span><span class="p">,</span> <span class="n">sign</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">labels</span><span class="p">,</span> <span class="n">images</span><span class="p">):</span>
+        <span class="n">folded</span><span class="p">[</span><span class="n">folded_label</span><span class="p">]</span> <span class="o">=</span> <span class="n">folded</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">folded_label</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">pool</span><span class="p">[</span><span class="n">label</span><span class="p">]</span> <span class="o">*</span> <span class="n">sign</span>
     <span class="k">return</span> <span class="n">folded</span></div>
 
 </pre></div>

@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -252,7 +253,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -293,7 +294,14 @@
         </div>
         <article role="main" id="furo-main-content">
           <h1>Source code for mpstab.engines.stabilizers.stim</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;Stabilizers engine backed by stim.&quot;&quot;&quot;</span>
+<span></span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">Stabilizers engine backed by stim.</span>
+
+<span class="sd">The qibo circuit is translated into stim&#39;s text format, one instruction line per</span>
+<span class="sd">gate, and stim&#39;s tableau simulator does the Clifford algebra in C++. A stim</span>
+<span class="sd">``Tableau`` called on a ``stim.PauliString`` returns the conjugated string, which</span>
+<span class="sd">is all backpropagation needs.</span>
+<span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">lru_cache</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
@@ -303,7 +311,48 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.stabilizers.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">StabilizersEngine</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">conjugate</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">IGNORED_GATES</span><span class="p">,</span> <span class="n">PAULI_ROTATIONS</span>
+
+
+<div class="viewcode-block" id="from_stim">
+<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.stabilizers.stim.from_stim">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">from_stim</span><span class="p">(</span><span class="n">pauli</span><span class="p">:</span> <span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Split a ``stim.PauliString`` into an unsigned label and its ``+/-1`` sign.</span>
+
+<span class="sd">    stim prints a Pauli string as a sign followed by one character per qubit,</span>
+<span class="sd">    with ``_`` for the identity (e.g. ``&quot;-X_Z&quot;``); mpstab uses ``I`` instead.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        pauli: the stim Pauli string, with a real sign.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(label, sign)``, e.g. ``(&quot;XIZ&quot;, -1)``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">text</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span>
+    <span class="n">sign</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span> <span class="k">if</span> <span class="n">text</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;-&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="mi">1</span>
+    <span class="k">return</span> <span class="n">text</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">&quot;+-&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">&quot;_&quot;</span><span class="p">,</span> <span class="s2">&quot;I&quot;</span><span class="p">),</span> <span class="n">sign</span></div>
+
+
+
+<div class="viewcode-block" id="conjugate">
+<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.stabilizers.stim.conjugate">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">conjugate</span><span class="p">(</span><span class="n">pauli</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">tableau</span><span class="p">:</span> <span class="n">stim</span><span class="o">.</span><span class="n">Tableau</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Conjugate a Pauli string by a Clifford tableau, ``U P U^dag``, padding it</span>
+<span class="sd">    with identities to the tableau&#39;s width.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        pauli: Pauli string label, no longer than the tableau is wide.</span>
+<span class="sd">        tableau: the stim tableau of the Clifford ``U``.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(pauli, sign)`` for the conjugated operator.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">padded</span> <span class="o">=</span> <span class="n">pauli</span><span class="o">.</span><span class="n">ljust</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">tableau</span><span class="p">),</span> <span class="s2">&quot;I&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">from_stim</span><span class="p">(</span><span class="n">tableau</span><span class="p">(</span><span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">padded</span><span class="p">)))</span></div>
+
+
 
 <span class="c1">#: Clifford qibo gates that map one-to-one onto a stim instruction.</span>
 <span class="n">_DIRECT_GATES</span> <span class="o">=</span> <span class="p">{</span>
@@ -321,14 +370,25 @@
     <span class="s2">&quot;sxdg&quot;</span><span class="p">:</span> <span class="s2">&quot;SQRT_X_DAG&quot;</span><span class="p">,</span>
 <span class="p">}</span>
 
-<span class="c1">#: Gates that leave the Pauli frame untouched and are simply dropped.</span>
-<span class="n">_IGNORED_GATES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;measure&quot;</span><span class="p">,</span> <span class="s2">&quot;id&quot;</span><span class="p">,</span> <span class="s2">&quot;barrier&quot;</span><span class="p">)</span>
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_is_multiple_of</span><span class="p">(</span><span class="n">angle</span><span class="p">,</span> <span class="n">reference_angle</span><span class="p">,</span> <span class="n">absolute_tolerance</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-5</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Whether ``angle`` equals ``reference_angle`` modulo ``2 pi``.</span>
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_is_multiple_of</span><span class="p">(</span><span class="n">angle</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">atol</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-5</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether ``angle`` equals ``target`` modulo ``2 pi``.&quot;&quot;&quot;</span>
-    <span class="n">difference</span> <span class="o">=</span> <span class="p">(</span><span class="n">angle</span> <span class="o">-</span> <span class="n">target</span><span class="p">)</span> <span class="o">%</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">difference</span> <span class="o">&lt;</span> <span class="n">atol</span> <span class="ow">or</span> <span class="nb">abs</span><span class="p">(</span><span class="n">difference</span> <span class="o">-</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">atol</span>
+<span class="sd">    Args:</span>
+<span class="sd">        angle: the angle to test, in radians.</span>
+<span class="sd">        reference_angle: the angle to compare with, in radians.</span>
+<span class="sd">        absolute_tolerance: how close the two must be, in radians. The distance</span>
+<span class="sd">            is checked on both sides of the ``0 = 2 pi`` wrap-around.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``True`` if the two angles coincide on the circle.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">difference</span> <span class="o">=</span> <span class="p">(</span><span class="n">angle</span> <span class="o">-</span> <span class="n">reference_angle</span><span class="p">)</span> <span class="o">%</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="n">difference</span> <span class="o">&lt;</span> <span class="n">absolute_tolerance</span>
+        <span class="ow">or</span> <span class="nb">abs</span><span class="p">(</span><span class="n">difference</span> <span class="o">-</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">absolute_tolerance</span>
+    <span class="p">)</span>
 
 
 <div class="viewcode-block" id="gate_instruction">
@@ -338,6 +398,15 @@
 <span class="sd">    The stim instruction line for one Clifford qibo gate, or ``None`` if it is</span>
 <span class="sd">    a no-op on the Pauli frame.</span>
 
+<span class="sd">    The line is the stim gate name followed by the target qubits, e.g.</span>
+<span class="sd">    ``&quot;CNOT 0 1&quot;``.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        gate: a qibo gate.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The instruction line, or ``None`` for a gate that can be dropped.</span>
+
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: on a non-Clifford rotation angle, or a gate with no stim</span>
 <span class="sd">            equivalent.</span>
@@ -345,11 +414,12 @@
     <span class="n">name</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
     <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_DIRECT_GATES</span><span class="p">:</span>
         <span class="n">instruction</span> <span class="o">=</span> <span class="n">_DIRECT_GATES</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
-    <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_IGNORED_GATES</span><span class="p">:</span>
+    <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">IGNORED_GATES</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">None</span>
     <span class="k">elif</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;gpi2&quot;</span><span class="p">:</span>
         <span class="n">instruction</span> <span class="o">=</span> <span class="n">_gpi2_instruction</span><span class="p">(</span><span class="n">gate</span><span class="p">)</span>
-    <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_ROTATION_GATES</span><span class="p">:</span>
+    <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">PAULI_ROTATIONS</span><span class="p">:</span>
+        <span class="c1"># The last letter of &quot;rx&quot;, &quot;rzz&quot;, ... is the rotation axis.</span>
         <span class="n">instruction</span> <span class="o">=</span> <span class="n">_rotation_instruction</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="n">name</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">upper</span><span class="p">())</span>
         <span class="k">if</span> <span class="n">instruction</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># a zero-angle rotation is a no-op</span>
             <span class="k">return</span> <span class="kc">None</span>
@@ -357,14 +427,10 @@
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">&quot;Gate </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> has no stim equivalent. The Clifford part of &quot;</span>
             <span class="s2">&quot;the circuit must use gates this engine supports: &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">_DIRECT_GATES</span><span class="p">)</span><span class="si">}</span><span class="s2">, gpi2, </span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">_ROTATION_GATES</span><span class="p">)</span><span class="si">}</span><span class="s2">.&quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">_DIRECT_GATES</span><span class="p">)</span><span class="si">}</span><span class="s2">, gpi2, </span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">PAULI_ROTATIONS</span><span class="p">)</span><span class="si">}</span><span class="s2">.&quot;</span>
         <span class="p">)</span>
     <span class="k">return</span> <span class="s2">&quot; &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">([</span><span class="n">instruction</span><span class="p">,</span> <span class="o">*</span><span class="nb">map</span><span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)])</span></div>
 
-
-
-<span class="c1">#: Pauli rotations ``exp(-i theta/2 P...P)``, Clifford at multiples of pi/2.</span>
-<span class="n">_ROTATION_GATES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;rx&quot;</span><span class="p">,</span> <span class="s2">&quot;ry&quot;</span><span class="p">,</span> <span class="s2">&quot;rz&quot;</span><span class="p">,</span> <span class="s2">&quot;rxx&quot;</span><span class="p">,</span> <span class="s2">&quot;ryy&quot;</span><span class="p">,</span> <span class="s2">&quot;rzz&quot;</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_rotation_instruction</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">axis</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
@@ -375,17 +441,30 @@
 <span class="sd">    At ``pi`` the rotation is the Pauli ``axis`` on every target qubit, up to a</span>
 <span class="sd">    phase, so the single-qubit instruction is broadcast over them. At ``pi/2``</span>
 <span class="sd">    it is stim&#39;s ``SQRT_{axis}`` or ``SQRT_{axis}{axis}``, again up to a phase.</span>
+<span class="sd">    Global phases do not affect conjugation, so dropping them is exact here.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        gate: a qibo ``RX``, ``RY``, ``RZ``, ``RXX``, ``RYY`` or ``RZZ`` gate.</span>
+<span class="sd">        axis: ``&quot;X&quot;``, ``&quot;Y&quot;`` or ``&quot;Z&quot;``.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The stim gate name, or ``None`` for an angle that is a multiple of</span>
+<span class="sd">        ``2 pi``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: if the angle is not a multiple of ``pi/2``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">theta</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">parameters</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="n">sqrt</span> <span class="o">=</span> <span class="s2">&quot;SQRT_&quot;</span> <span class="o">+</span> <span class="n">axis</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span>
+    <span class="c1"># &quot;SQRT_X&quot; for one target qubit, &quot;SQRT_XX&quot; for two.</span>
+    <span class="n">sqrt_instruction</span> <span class="o">=</span> <span class="s2">&quot;SQRT_&quot;</span> <span class="o">+</span> <span class="n">axis</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">_is_multiple_of</span><span class="p">(</span><span class="n">theta</span><span class="p">,</span> <span class="mi">0</span><span class="p">):</span>
         <span class="k">return</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">_is_multiple_of</span><span class="p">(</span><span class="n">theta</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">axis</span>
     <span class="k">if</span> <span class="n">_is_multiple_of</span><span class="p">(</span><span class="n">theta</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">2</span><span class="p">):</span>
-        <span class="k">return</span> <span class="n">sqrt</span>
+        <span class="k">return</span> <span class="n">sqrt_instruction</span>
     <span class="k">if</span> <span class="n">_is_multiple_of</span><span class="p">(</span><span class="n">theta</span><span class="p">,</span> <span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">2</span><span class="p">):</span>
-        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">sqrt</span><span class="si">}</span><span class="s2">_DAG&quot;</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">sqrt_instruction</span><span class="si">}</span><span class="s2">_DAG&quot;</span>
     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Gate </span><span class="si">{</span><span class="n">gate</span><span class="si">}</span><span class="s2"> is not Clifford.&quot;</span><span class="p">)</span>
 
 
@@ -396,15 +475,24 @@
 <span class="sd">    ``GPI2(phi)`` is a pi/2 rotation about the axis ``(cos phi, sin phi, 0)``, so</span>
 <span class="sd">    it is Clifford only at multiples of pi/2. The mapping below was verified by</span>
 <span class="sd">    comparing ``U P U^dag`` against stim&#39;s named-gate tableaus.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        gate: a qibo ``GPI2`` gate.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The stim gate name.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: if ``phi`` is not a multiple of ``pi/2``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">phi</span> <span class="o">=</span> <span class="n">gate</span><span class="o">.</span><span class="n">parameters</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="k">for</span> <span class="n">target</span><span class="p">,</span> <span class="n">instruction</span> <span class="ow">in</span> <span class="p">(</span>
+    <span class="k">for</span> <span class="n">clifford_phi</span><span class="p">,</span> <span class="n">instruction</span> <span class="ow">in</span> <span class="p">(</span>
         <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s2">&quot;SQRT_X&quot;</span><span class="p">),</span>
         <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">&quot;SQRT_Y&quot;</span><span class="p">),</span>
         <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="p">,</span> <span class="s2">&quot;SQRT_X_DAG&quot;</span><span class="p">),</span>
         <span class="p">(</span><span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">&quot;SQRT_Y_DAG&quot;</span><span class="p">),</span>
     <span class="p">):</span>
-        <span class="k">if</span> <span class="n">_is_multiple_of</span><span class="p">(</span><span class="n">phi</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">_is_multiple_of</span><span class="p">(</span><span class="n">phi</span><span class="p">,</span> <span class="n">clifford_phi</span><span class="p">):</span>
             <span class="k">return</span> <span class="n">instruction</span>
     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Gate </span><span class="si">{</span><span class="n">gate</span><span class="si">}</span><span class="s2"> is not Clifford.&quot;</span><span class="p">)</span>
 
@@ -412,7 +500,15 @@
 <div class="viewcode-block" id="circuit_instructions">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.stabilizers.stim.circuit_instructions">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">circuit_instructions</span><span class="p">(</span><span class="n">circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;One stim instruction line per gate of ``circuit``, ``None`` for no-ops.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    One stim instruction line per gate of ``circuit``, ``None`` for no-ops.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        circuit: a qibo circuit of Clifford gates.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The lines of :func:`gate_instruction`, in circuit order.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="p">[</span><span class="n">gate_instruction</span><span class="p">(</span><span class="n">gate</span><span class="p">)</span> <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">]</span></div>
 
 
@@ -420,10 +516,21 @@
 <span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">_inverse_tableau</span><span class="p">(</span><span class="n">width</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">instructions</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">stim</span><span class="o">.</span><span class="n">Tableau</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    ``U^dag`` for the circuit given as stim instructions. Cached on the</span>
-<span class="sd">    circuit&#39;s content, so in-place parameter changes can never hit a stale one.</span>
+<span class="sd">    ``U^dag`` for the circuit given as stim instructions.</span>
+
+<span class="sd">    Cached on the circuit&#39;s content, so in-place parameter changes can never</span>
+<span class="sd">    hit a stale one.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        width: number of qubits the tableau must cover.</span>
+<span class="sd">        instructions: stim instruction lines, ``None`` entries are skipped.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The tableau of ``U^dag``, with ``U`` the circuit.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">simulator</span> <span class="o">=</span> <span class="n">stim</span><span class="o">.</span><span class="n">TableauSimulator</span><span class="p">()</span>
+    <span class="c1"># An identity on the last qubit forces stim to size the simulator to</span>
+    <span class="c1"># ``width`` qubits, even when no gate touches the highest ones.</span>
     <span class="n">simulator</span><span class="o">.</span><span class="n">do</span><span class="p">(</span>
         <span class="n">stim</span><span class="o">.</span><span class="n">Circuit</span><span class="p">(</span><span class="s2">&quot;</span><span class="se">\n</span><span class="s2">&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">([</span><span class="sa">f</span><span class="s2">&quot;I </span><span class="si">{</span><span class="n">width</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span> <span class="o">*</span><span class="nb">filter</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">instructions</span><span class="p">)]))</span>
     <span class="p">)</span>
@@ -442,10 +549,14 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Evolve ``observable`` back through ``clifford_circuit`` (Heisenberg picture).</span>
 
+<span class="sd">        Args:</span>
+<span class="sd">            observable: Pauli string label, e.g. ``&quot;XIZ&quot;``.</span>
+<span class="sd">            clifford_circuit: circuit made only of Clifford gates.</span>
+
 <span class="sd">        Returns:</span>
 <span class="sd">            ``(pauli_string, sign)`` for ``U^dag . O . U``, with ``U`` the circuit.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">([</span><span class="n">observable</span><span class="p">],</span> <span class="n">clifford_circuit</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span></div>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tableau_many</span><span class="p">([</span><span class="n">observable</span><span class="p">],</span> <span class="n">clifford_circuit</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span></div>
 
 
 <div class="viewcode-block" id="StimEngine.backpropagate_many">
@@ -456,8 +567,25 @@
 
 <span class="sd">        The circuit&#39;s ``U^dag`` tableau is built once and cached, so a whole</span>
 <span class="sd">        Hamiltonian costs one stim simulation plus one tableau lookup per term,</span>
-<span class="sd">        and repeated calls on an unchanged circuit skip the simulation too.</span>
+<span class="sd">        and repeated calls on an unchanged circuit skip the simulation too. A</span>
+<span class="sd">        circuit of one-qubit gates goes qubit by qubit instead</span>
+<span class="sd">        (:meth:`~mpstab.engines.StabilizersEngine.local_frames`).</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            observables: iterable of Pauli string labels.</span>
+<span class="sd">            clifford_circuit: circuit made only of Clifford gates.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            One ``(pauli_string, sign)`` per observable, in order.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">local_frames</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">frames</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">frames</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">))</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tableau_many</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">)</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_tableau_many</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;:meth:`backpropagate_many` through the circuit&#39;s cached stim tableau.&quot;&quot;&quot;</span>
         <span class="n">observables</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">observables</span><span class="p">:</span>
             <span class="k">return</span> <span class="p">[]</span>
@@ -466,8 +594,7 @@
         <span class="n">tableau</span> <span class="o">=</span> <span class="n">_inverse_tableau</span><span class="p">(</span>
             <span class="nb">max</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">observables</span><span class="p">)),</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">instructions</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="p">))</span>
         <span class="p">)</span>
-        <span class="k">return</span> <span class="p">[</span><span class="n">conjugate</span><span class="p">(</span><span class="n">o</span><span class="p">,</span> <span class="n">tableau</span><span class="p">)</span> <span class="k">for</span> <span class="n">o</span> <span class="ow">in</span> <span class="n">observables</span><span class="p">]</span></div>
-
+        <span class="k">return</span> <span class="p">[</span><span class="n">conjugate</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">tableau</span><span class="p">)</span> <span class="k">for</span> <span class="n">observable</span> <span class="ow">in</span> <span class="n">observables</span><span class="p">]</span>
 
 <div class="viewcode-block" id="StimEngine.backpropagate_at">
 <a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.stabilizers.stim.StimEngine.backpropagate_at">[docs]</a>
@@ -484,7 +611,17 @@
 <span class="sd">        The circuit is simulated once, a segment at a time in breakpoint order,</span>
 <span class="sd">        and each observable is conjugated by the inverse tableau of its prefix,</span>
 <span class="sd">        so the cost is one pass over the circuit plus one conjugation per</span>
-<span class="sd">        observable.</span>
+<span class="sd">        observable. A circuit of one-qubit gates goes qubit by qubit instead</span>
+<span class="sd">        (:meth:`~mpstab.engines.StabilizersEngine.local_frames`).</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            observables: Pauli string labels, one per breakpoint.</span>
+<span class="sd">            breakpoints: for each observable, how many leading gates of</span>
+<span class="sd">                ``clifford_circuit`` to backpropagate it through.</span>
+<span class="sd">            clifford_circuit: circuit made only of Clifford gates.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            One ``(pauli_string, sign)`` per observable, in the input order.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: on a breakpoint outside ``[0, len(clifford_circuit.queue)]``.</span>
@@ -492,27 +629,38 @@
         <span class="n">observables</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">observables</span><span class="p">:</span>
             <span class="k">return</span> <span class="p">[]</span>
+        <span class="n">frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">local_frames</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">frames</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">frames</span><span class="o">.</span><span class="n">backpropagate_at</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">breakpoints</span><span class="p">))</span>
         <span class="n">instructions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">instructions</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="p">)</span>
         <span class="n">width</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">clifford_circuit</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="o">*</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">observables</span><span class="p">))</span>
         <span class="n">simulator</span> <span class="o">=</span> <span class="n">stim</span><span class="o">.</span><span class="n">TableauSimulator</span><span class="p">()</span>
         <span class="n">simulator</span><span class="o">.</span><span class="n">do</span><span class="p">(</span><span class="n">stim</span><span class="o">.</span><span class="n">Circuit</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;I </span><span class="si">{</span><span class="n">width</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">))</span>
 
         <span class="n">results</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">observables</span><span class="p">)</span>
-        <span class="n">simulated</span><span class="p">,</span> <span class="n">inverse</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="kc">None</span>
-        <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">observables</span><span class="p">)),</span> <span class="n">key</span><span class="o">=</span><span class="n">breakpoints</span><span class="o">.</span><span class="fm">__getitem__</span><span class="p">):</span>
-            <span class="n">breakpoint_index</span> <span class="o">=</span> <span class="n">breakpoints</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+        <span class="c1"># How many leading gates the simulator has applied so far, and the</span>
+        <span class="c1"># inverse tableau of that prefix.</span>
+        <span class="n">n_simulated_gates</span><span class="p">,</span> <span class="n">inverse_tableau</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="kc">None</span>
+        <span class="c1"># Visit the observables by increasing breakpoint, so the simulator only</span>
+        <span class="c1"># ever moves forward through the circuit.</span>
+        <span class="k">for</span> <span class="n">observable_index</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span>
+            <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">observables</span><span class="p">)),</span> <span class="n">key</span><span class="o">=</span><span class="n">breakpoints</span><span class="o">.</span><span class="fm">__getitem__</span>
+        <span class="p">):</span>
+            <span class="n">breakpoint_index</span> <span class="o">=</span> <span class="n">breakpoints</span><span class="p">[</span><span class="n">observable_index</span><span class="p">]</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">breakpoint_index</span> <span class="o">&lt;=</span> <span class="nb">len</span><span class="p">(</span><span class="n">instructions</span><span class="p">):</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">&quot;Breakpoint </span><span class="si">{</span><span class="n">breakpoint_index</span><span class="si">}</span><span class="s2"> is outside the circuit&#39;s &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">instructions</span><span class="p">)</span><span class="si">}</span><span class="s2"> gates.&quot;</span>
                 <span class="p">)</span>
-            <span class="k">if</span> <span class="n">inverse</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">breakpoint_index</span> <span class="o">&gt;</span> <span class="n">simulated</span><span class="p">:</span>
-                <span class="n">segment</span> <span class="o">=</span> <span class="nb">filter</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">instructions</span><span class="p">[</span><span class="n">simulated</span><span class="p">:</span><span class="n">breakpoint_index</span><span class="p">])</span>
+            <span class="k">if</span> <span class="n">inverse_tableau</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">breakpoint_index</span> <span class="o">&gt;</span> <span class="n">n_simulated_gates</span><span class="p">:</span>
+                <span class="n">segment</span> <span class="o">=</span> <span class="nb">filter</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">instructions</span><span class="p">[</span><span class="n">n_simulated_gates</span><span class="p">:</span><span class="n">breakpoint_index</span><span class="p">])</span>
                 <span class="n">simulator</span><span class="o">.</span><span class="n">do</span><span class="p">(</span><span class="n">stim</span><span class="o">.</span><span class="n">Circuit</span><span class="p">(</span><span class="s2">&quot;</span><span class="se">\n</span><span class="s2">&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">segment</span><span class="p">)))</span>
-                <span class="n">simulated</span> <span class="o">=</span> <span class="n">breakpoint_index</span>
+                <span class="n">n_simulated_gates</span> <span class="o">=</span> <span class="n">breakpoint_index</span>
                 <span class="c1"># current_inverse_tableau() is U^dag for the prefix U.</span>
-                <span class="n">inverse</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">current_inverse_tableau</span><span class="p">()</span>
-            <span class="n">results</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">conjugate</span><span class="p">(</span><span class="n">observables</span><span class="p">[</span><span class="n">index</span><span class="p">],</span> <span class="n">inverse</span><span class="p">)</span>
+                <span class="n">inverse_tableau</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">current_inverse_tableau</span><span class="p">()</span>
+            <span class="n">results</span><span class="p">[</span><span class="n">observable_index</span><span class="p">]</span> <span class="o">=</span> <span class="n">conjugate</span><span class="p">(</span>
+                <span class="n">observables</span><span class="p">[</span><span class="n">observable_index</span><span class="p">],</span> <span class="n">inverse_tableau</span>
+            <span class="p">)</span>
         <span class="k">return</span> <span class="n">results</span></div>
 
 
@@ -525,6 +673,12 @@
 
 <span class="sd">        stim parses a whole program from text far faster than it appends</span>
 <span class="sd">        instructions one call at a time, so circuits are assembled as text.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            circuit: a qibo circuit of Clifford gates.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The instruction lines, in circuit order.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: on a non-Clifford rotation angle, or a gate with no stim</span>

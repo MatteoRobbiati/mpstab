@@ -224,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -252,7 +253,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -314,10 +315,14 @@
 
 <span class="sd">    A pure-Python example of the :class:`TensorNetworkEngine` interface, written</span>
 <span class="sd">    to be read rather than to be fast: use</span>
-<span class="sd">    :class:`~mpstab.engines.QuimbEngine` for real workloads. Supports state-side evolution and expectation values. Operator-side</span>
+<span class="sd">    :class:`~mpstab.engines.QuimbEngine` for real workloads.</span>
+
+<span class="sd">    Its states are in Vidal form, not the mixed canonical site arrays the</span>
+<span class="sd">    shared algorithms of :class:`TensorNetworkEngine` run on, so it provides no</span>
+<span class="sd">    site view and overrides the state-side algorithms with its own. Operator</span>
 <span class="sd">    conjugation, and so the whole head/tail split of</span>
-<span class="sd">    :class:`~mpstab.evolutors.hqsmpo.HQSMPO`, needs</span>
-<span class="sd">    :class:`~mpstab.engines.QuimbEngine`.</span>
+<span class="sd">    :class:`~mpstab.evolutors.hqsmpo.HQSMPO`, and transition amplitudes need an</span>
+<span class="sd">    engine with a site view, such as :class:`~mpstab.engines.QuimbEngine`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
 <div class="viewcode-block" id="NativeTensorNetworkEngine.build_circuit_mps">
@@ -331,6 +336,19 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Build a :class:`CircuitMPS` in the product state a qibo circuit of</span>
 <span class="sd">        one-qubit gates prepares, simulating each qubit on its own.</span>
+
+<span class="sd">        Because the preparation circuit has no entangling gates, its state is a</span>
+<span class="sd">        product of one-qubit states: the light cone of each qubit is a tiny</span>
+<span class="sd">        one-qubit circuit whose state vector is that qubit&#39;s amplitudes.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            n: number of qubits.</span>
+<span class="sd">            initial_state_circuit: qibo circuit of one-qubit gates.</span>
+<span class="sd">            max_bond_dimension: bond cap the returned state applies at every</span>
+<span class="sd">                SVD, or ``None`` for no cap.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The :class:`CircuitMPS` of the prepared product state.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">amplitudes</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">qubit</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
@@ -346,14 +364,32 @@
 <div class="viewcode-block" id="NativeTensorNetworkEngine.pauli_mpo">
 <a class="viewcode-back" href="../../../../../api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.pauli_mpo">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">pauli_mpo</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pauli_string</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">object</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Build the :class:`PauliMPO` for a Pauli string.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Build the :class:`PauliMPO` for a Pauli string.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            pauli_string: the Pauli string, as text (e.g. ``&quot;XZI&quot;``) or a</span>
+<span class="sd">                :class:`~mpstab.engines.stabilizers.native.pauli_string.Pauli`.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The bond-dimension-1 MPO of the string.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">PauliMPO</span><span class="p">(</span><span class="n">pauli_string</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="NativeTensorNetworkEngine.expval">
 <a class="viewcode-back" href="../../../../../api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.expval">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">expval</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">CircuitMPS</span><span class="p">,</span> <span class="n">operator</span><span class="p">:</span> <span class="n">PauliMPO</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Expectation value of ``operator`` on ``state_circuit``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Expectation value of ``operator`` on ``state_circuit``.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: the state.</span>
+<span class="sd">            operator: the observable, as an MPO over every qubit.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The real expectation value ``&lt;psi| operator |psi&gt;``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">expval</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span></div>
 
 
@@ -371,6 +407,15 @@
 
 <span class="sd">        The bond cap comes from the :class:`CircuitMPS` itself, set at</span>
 <span class="sd">        construction, so ``max_bond_dimension`` is ignored here.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: the state, updated in place.</span>
+<span class="sd">            generator: the Pauli string generating the rotation.</span>
+<span class="sd">            angle: the rotation angle.</span>
+<span class="sd">            max_bond_dimension: ignored; see above.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``None``; the state is modified in place.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">pauli_rot</span><span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">)</span></div>
 
@@ -378,7 +423,15 @@
 <div class="viewcode-block" id="NativeTensorNetworkEngine.squared_norm">
 <a class="viewcode-back" href="../../../../../api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine.squared_norm">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">squared_norm</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state_circuit</span><span class="p">:</span> <span class="n">CircuitMPS</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;``&lt;psi|psi&gt;``, the expectation value of the identity.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        ``&lt;psi|psi&gt;``, the expectation value of the identity.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            state_circuit: the state.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The squared norm, as a float.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">identity</span> <span class="o">=</span> <span class="n">PauliMPO</span><span class="p">(</span><span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="n">state_circuit</span><span class="o">.</span><span class="n">n_qubits</span><span class="p">)</span>
         <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">state_circuit</span><span class="o">.</span><span class="n">expval</span><span class="p">(</span><span class="n">identity</span><span class="p">)))</span></div>
 </div>
