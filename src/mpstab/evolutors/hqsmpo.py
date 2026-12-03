@@ -405,7 +405,11 @@ class HQSMPO(HSMPO):
         1. forward pass up to the last cut, storing the head MPS at each cut.
            The rotations update the MPS in place, so every stored head but the
            last is a copy (:meth:`~mpstab.engines.TensorNetworkEngine.copy_state`),
-           and a single cut makes no copy at all;
+           and a single cut makes no copy at all. With ``light_cone`` the
+           head skips the rotations no term can see
+           (:meth:`relevant_rotations`), as a device head does: they cancel
+           in the exact value, so skipping them only spares their
+           truncation;
         2. per term, a backward pass from the last cut down to the first:
            start from :meth:`build_post_head_mpo` at the last cut, contract
            with the stored head at each cut, then fold the rotations between
@@ -423,8 +427,9 @@ class HQSMPO(HSMPO):
             max_bond_dimension: bond cap for every tail fold; ``None`` means
                 untruncated. The head MPS is capped at
                 ``self.max_bond_dimension``.
-            light_cone: skip, per term, the tail rotations it cannot see.
-                ``None`` means ``self.light_cone``.
+            light_cone: skip, per term, the tail rotations it cannot see, and
+                from the head those no term can see. ``None`` means
+                ``self.light_cone``.
 
         Returns:
             ``{cut_index: ExpectationResult}`` for every cut in ``cuts``.
@@ -433,14 +438,23 @@ class HQSMPO(HSMPO):
             light_cone = self.light_cone
         rotations = self._dressed_rotations()
         last = cuts[-1]
+        head_cone = None
+        if light_cone:
+            backpropagated = self.stab_engine.backpropagate_many(
+                terms, self.clifford_circuit
+            )
+            head_cone = set(self._light_cone([pauli for pauli, _ in backpropagated]))
 
         heads = {}
         state_mps = self.initial_mps()
         previous = 0
         for k in cuts:
-            self._apply_rotations(
-                state_mps, rotations[previous:k], "building head MPS"
-            )
+            head = [
+                rotations[index]
+                for index in range(previous, k)
+                if head_cone is None or index in head_cone
+            ]
+            self._apply_rotations(state_mps, head, "building head MPS")
             # The last cut takes the MPS itself; any other needs a copy, since
             # the rotations still to come update it in place.
             heads[k] = (
@@ -625,7 +639,8 @@ class HQSMPO(HSMPO):
             max_bond_dimension: bond cap for every tail fold; ``-1`` means
                 ``self.max_bond_dimension``. The head MPS is capped at
                 ``self.max_bond_dimension``.
-            light_cone: fold, per term, only the tail rotations it can see
+            light_cone: fold, per term, only the tail rotations it can see,
+                and build the head from the rotations some term can see
                 (:meth:`relevant_rotations`). Exact, and cheaper the more local
                 the terms are. ``None`` (the default) follows
                 ``self.light_cone``, so the candidates are scored with the same

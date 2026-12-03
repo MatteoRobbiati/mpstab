@@ -727,3 +727,36 @@ def test_real_coefficients_projects_when_truncated():
     pooled = {"XY": 0.5 - 2e-4j, "ZZ": -0.25 + 0j}
     real = _real_coefficients(pooled, check=False)
     assert real == {"XY": 0.5, "ZZ": -0.25}
+
+
+def test_split_scan_light_cone_drops_unseen_rotations_from_the_head():
+    """Rotations entangling qubits the observable never sees cancel exactly: with
+    the light cone the head skips them and stays exact at bond 1, without it
+    the head truncates their entanglement."""
+    circuit = Circuit(4)
+    circuit.add(gates.RX(0, theta=0.3))
+    circuit.add(gates.H(2))
+    circuit.add(gates.RY(2, theta=0.7))
+    circuit.add(gates.CNOT(2, 3))
+    circuit.add(gates.RX(3, theta=0.4))
+    circuit.add(gates.RY(2, theta=-0.9))
+    ansatz = CircuitAnsatz(qibo_circuit=circuit)
+    hs = HQSMPO(ansatz, max_bond_dimension=1)
+    exact = np.cos(0.3)
+    assert hs.relevant_rotations("ZIII") == (0,)
+
+    with_cone = hs.split_scan("ZIII", light_cone=True, max_bond_dimension=None)
+    assert all(p.result.value == pytest.approx(exact, abs=1e-10) for p in with_cone)
+    assert all(p.result.state_fidelity == pytest.approx(1.0) for p in with_cone)
+
+    without = hs.split_scan("ZIII", light_cone=False, max_bond_dimension=None)
+    assert without[-1].result.state_fidelity < 1 - 1e-3
+    single = hs.expectation_at_cut(
+        "ZIII", 4, method="simulation", max_bond_dimension=None
+    )
+    assert single.value == pytest.approx(without[-1].result.value, abs=1e-12)
+    hs.light_cone = True
+    single = hs.expectation_at_cut(
+        "ZIII", 4, method="simulation", max_bond_dimension=None
+    )
+    assert single.value == pytest.approx(exact, abs=1e-10)
