@@ -682,9 +682,9 @@
 <span class="sd">    tableau folding, or a non-Hermitian input observable) that silently dropping</span>
 <span class="sd">    it would hide.</span>
 
-<span class="sd">    A truncated tail (bond cap or SVD cutoff) is not Hermitian (the</span>
-<span class="sd">    intermediate ``R^dag O`` is not, and Pauli-structured operators have</span>
-<span class="sd">    degenerate singular values, so a compression picks an arbitrary subspace).</span>
+<span class="sd">    A truncated tail (bond cap or SVD cutoff) need not be Hermitian:</span>
+<span class="sd">    Pauli-structured operators have degenerate singular values, so a</span>
+<span class="sd">    compression can pick an arbitrary subspace of them.</span>
 <span class="sd">    There, pass ``check=False``: the real part is exactly the projection</span>
 <span class="sd">    ``(O + O^dag) / 2``, the closest Hermitian operator, and the size of what is</span>
 <span class="sd">    dropped is :func:`_antihermitian_norm`.</span>

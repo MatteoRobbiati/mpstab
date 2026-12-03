@@ -626,15 +626,19 @@ each truncation.</p>
 <dt class="sig sig-object py" id="mpstab.engines.tensor_networks.quimb.QuimbEngine.conjugate_operator">
 <span class="sig-name descname"><span class="pre">conjugate_operator</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">operator</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">MatrixProductOperator</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">generator</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">angle</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_bond_dimension</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/engines/tensor_networks/quimb.html#QuimbEngine.conjugate_operator"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.engines.tensor_networks.quimb.QuimbEngine.conjugate_operator" title="Link to this definition">¶</a></dt>
 <dd><p><code class="docutils literal notranslate"><span class="pre">R^dag</span> <span class="pre">.</span> <span class="pre">operator</span> <span class="pre">.</span> <span class="pre">R</span></code> for <code class="docutils literal notranslate"><span class="pre">R</span> <span class="pre">=</span> <span class="pre">exp(-i</span> <span class="pre">angle/2</span> <span class="pre">generator)</span></code>: the
-shared windowed kernel on the numpy backend, two compressed quimb
-MPO-MPO products otherwise (<code class="docutils literal notranslate"><span class="pre">R(angle)^dag</span> <span class="pre">==</span> <span class="pre">R(-angle)</span></code>).</p>
+shared windowed kernel on the numpy backend, two quimb MPO-MPO
+products otherwise (<code class="docutils literal notranslate"><span class="pre">R(angle)^dag</span> <span class="pre">==</span> <span class="pre">R(-angle)</span></code>). Only the second is
+capped at <code class="docutils literal notranslate"><span class="pre">max_bond_dimension</span></code>: the intermediate <code class="docutils literal notranslate"><span class="pre">R^dag</span> <span class="pre">.</span> <span class="pre">operator</span></code>
+can have twice the rank of the result (e.g. a generator commuting with
+the operator, when the result is the operator itself), so capping it
+would truncate an operator that fits.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>operator</strong> – a quimb MPO.</p></li>
 <li><p><strong>generator</strong> – the Pauli string generating the rotation.</p></li>
 <li><p><strong>angle</strong> – the rotation angle.</p></li>
-<li><p><strong>max_bond_dimension</strong> – bond cap after each compression.</p></li>
+<li><p><strong>max_bond_dimension</strong> – bond cap of the conjugated operator.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>

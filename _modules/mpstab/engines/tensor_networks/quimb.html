@@ -1304,14 +1304,18 @@
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        ``R^dag . operator . R`` for ``R = exp(-i angle/2 generator)``: the</span>
-<span class="sd">        shared windowed kernel on the numpy backend, two compressed quimb</span>
-<span class="sd">        MPO-MPO products otherwise (``R(angle)^dag == R(-angle)``).</span>
+<span class="sd">        shared windowed kernel on the numpy backend, two quimb MPO-MPO</span>
+<span class="sd">        products otherwise (``R(angle)^dag == R(-angle)``). Only the second is</span>
+<span class="sd">        capped at ``max_bond_dimension``: the intermediate ``R^dag . operator``</span>
+<span class="sd">        can have twice the rank of the result (e.g. a generator commuting with</span>
+<span class="sd">        the operator, when the result is the operator itself), so capping it</span>
+<span class="sd">        would truncate an operator that fits.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            operator: a quimb MPO.</span>
 <span class="sd">            generator: the Pauli string generating the rotation.</span>
 <span class="sd">            angle: the rotation angle.</span>
-<span class="sd">            max_bond_dimension: bond cap after each compression.</span>
+<span class="sd">            max_bond_dimension: bond cap of the conjugated operator.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            The conjugated quimb MPO.</span>
@@ -1323,9 +1327,9 @@
         <span class="n">rotation</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pauli_exp</span><span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">)</span>
         <span class="n">rotation_dag</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pauli_exp</span><span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="o">-</span><span class="n">angle</span><span class="p">)</span>
 
-        <span class="n">operator</span> <span class="o">=</span> <span class="n">rotation_dag</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span>
-            <span class="n">operator</span><span class="p">,</span> <span class="n">compress</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">max_bond</span><span class="o">=</span><span class="n">max_bond_dimension</span>
-        <span class="p">)</span>
+        <span class="c1"># The intermediate is compressed only up to roundoff (bond at most</span>
+        <span class="c1"># twice the operator&#39;s), the conjugated operator to the cap.</span>
+        <span class="n">operator</span> <span class="o">=</span> <span class="n">rotation_dag</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">operator</span><span class="p">,</span> <span class="n">compress</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">operator</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">rotation</span><span class="p">,</span> <span class="n">compress</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">max_bond</span><span class="o">=</span><span class="n">max_bond_dimension</span><span class="p">)</span></div>
 
 
