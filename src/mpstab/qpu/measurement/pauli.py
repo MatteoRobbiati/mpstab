@@ -18,6 +18,7 @@ from mpstab.qpu.measurement.abstract import (
     weighted_mean_and_variance,
 )
 from mpstab.qpu.measurement.pauli_expansion import (
+    enumerate_pauli_strings,
     fold_pool_through_residual,
     fold_truncation_l2,
     pool_pauli_terms,
@@ -192,10 +193,15 @@ class PauliSampling(MeasurementMethod):
     into qubit-wise-commuting settings.
 
     Args:
-        n_string_samples: Pauli strings sampled per Hamiltonian term.
+        n_string_samples: Pauli strings sampled per Hamiltonian term, or
+            ``None`` to take every string with its exact coefficient
+            (:func:`~mpstab.qpu.measurement.pauli_expansion.enumerate_pauli_strings`):
+            no truncation bias, for registers of at most
+            :data:`~mpstab.qpu.measurement.pauli_expansion.MAX_ENUMERATED_QUBITS`
+            qubits.
     """
 
-    n_string_samples: int = 200
+    n_string_samples: int | None = 200
 
     name: ClassVar[str] = "pauli"
 
@@ -237,11 +243,14 @@ class PauliSampling(MeasurementMethod):
             bond_truncation_l2 += fold_truncation_l2(
                 coefficient, operator, model.nqubits
             )
-            ensemble = sample_pauli_strings(
-                operator,
-                n_samples=self.n_string_samples,
-                seed=int(rng.integers(0, 2**32 - 1)),
-            )
+            if self.n_string_samples is None:
+                ensemble = enumerate_pauli_strings(operator)
+            else:
+                ensemble = sample_pauli_strings(
+                    operator,
+                    n_samples=self.n_string_samples,
+                    seed=int(rng.integers(0, 2**32 - 1)),
+                )
             ensembles.append((coefficient * sign, ensemble))
             l1, l2 = truncation_error_estimate(ensemble)
             diagnostics.append((abs(coefficient), l1, l2, ensemble.retained_weight))

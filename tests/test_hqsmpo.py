@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from qibo import Circuit
-from utils import expectation_with_qibo, small_entangled_circuit
+from utils import expectation_with_qibo, pauli_matrix, small_entangled_circuit
 
 from mpstab.engines import QuimbEngine
 from mpstab.evolutors.hqsmpo import HQSMPO, _resynthesize
@@ -16,6 +16,7 @@ from mpstab.models.ansatze import (
     TrotterIsing,
 )
 from mpstab.qpu.measurement.pauli import (
+    PauliSampling,
     _real_coefficients,
     allocate_shots_by_variance,
     build_measurement_plan,
@@ -448,6 +449,30 @@ def test_expectation_at_cut_pauli_respects_shot_budget():
         "XZIZ", cut_index, method="pauli", n_shots=257, seed=3, n_string_samples=50
     )
     assert result.n_shots == 257
+
+
+def test_pauli_plan_with_every_string_is_unbiased():
+    """Without string sampling the folded tail is exact: the plan's strings on
+    the head state give the exact expectation, with no truncation reported."""
+    ansatz = HardwareEfficient(nqubits=4, nlayers=2)
+    hs = HQSMPO(ansatz, max_bond_dimension=None)
+    cut_index = len(hs.magic_gates) // 2
+    observable = {"XZIZ": 0.7, "IYYI": -0.4}
+    plan = hs.plan(
+        observable,
+        cut_index,
+        method=PauliSampling(n_string_samples=None),
+        n_shots=10_000,
+        seed=0,
+        out_folder=False,
+    )
+    head = np.asarray(hs.resynthesize_head(cut_index).circuit().state())
+    _, coefficients = plan.recombination
+    value = plan.constant + sum(
+        c * np.vdot(head, pauli_matrix(p) @ head).real for p, c in coefficients.items()
+    )
+    assert value == pytest.approx(float(np.real(hs.expectation(observable))), abs=1e-10)
+    assert plan.truncation_l2 == 0.0
 
 
 # ---------------------------------------------------------------------------
