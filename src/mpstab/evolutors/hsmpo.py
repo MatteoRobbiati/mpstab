@@ -524,6 +524,8 @@ class HSMPO:
         fold_observable_faults: bool = False,
         first_order: str = "replay",
         operator_bond: int | None = None,
+        control_variates: bool = False,
+        target_stderr: float | None = None,
     ):
         """
         Expectation value of ``observable`` on the circuit with ``noise``.
@@ -558,6 +560,12 @@ class HSMPO:
                 faults plus rotations instead of their product.
             operator_bond: bond cap of that backward-evolved observable;
                 ``None`` uses :attr:`max_bond_dimension`.
+            control_variates: sample only the residual of two models of the
+                two-or-more-fault configurations built from the single-fault
+                values, whose sums are known exactly; this lowers the
+                standard error, often by a large factor.
+            target_stderr: draw only as many samples as this standard error
+                needs, estimated on a first small batch, up to ``n_samples``.
 
         Returns:
             :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``
@@ -579,6 +587,8 @@ class HSMPO:
             fold_observable_faults=fold_observable_faults,
             first_order=first_order,
             operator_bond=operator_bond,
+            control_variates=control_variates,
+            target_stderr=target_stderr,
         )
         return replace(result, mean=result.mean + constant)
 

@@ -34,7 +34,7 @@ first difference.
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -72,6 +72,8 @@ class NoisyExpectation:
             backward pass over the one it started from. Conjugation by a
             rotation preserves it, so only truncation lowers it; ``nan``
             without a backward pass.
+        variance_reduction: variance of the ``k >= 2`` samples over that of
+            their residuals after the control variates; ``1`` without them.
     """
 
     mean: float
@@ -83,6 +85,7 @@ class NoisyExpectation:
     n_transitions: int = 0
     operator_bond: int = 0
     operator_fidelity: float = float("nan")
+    variance_reduction: float = 1.0
 
 
 def noisy_expectation(
@@ -95,6 +98,8 @@ def noisy_expectation(
     fold_observable_faults: bool = False,
     first_order: str = "replay",
     operator_bond: int | None = None,
+    control_variates: bool = False,
+    target_stderr: float | None = None,
 ) -> NoisyExpectation:
     """
     Expectation value of ``observable`` on the noisy circuit.
@@ -139,6 +144,18 @@ def noisy_expectation(
         operator_bond: bond cap of the backward-evolved observable with
             ``first_order="adjoint"``; ``None`` uses the surrogate's
             ``max_bond_dimension``.
+        control_variates: compare each ``k >= 2`` sample with two models of
+            its value built from the ``k = 1`` values, an additive one over
+            its faults and a multiplicative one over its faults and
+            coherences, whose sums over the stratum are known in closed form,
+            and sample only the residual. The models' weights are fitted on
+            the samples, which biases the mean by ``O(1 / n_samples)``, far
+            below the standard error.
+        target_stderr: stop sampling once the standard error should reach
+            this value: the variance is estimated on a first batch of
+            :data:`PILOT_SAMPLES` samples and only as many more are drawn as
+            it needs, with ``n_samples`` as the most. ``None`` draws
+            ``n_samples``.
 
     Returns:
         The :class:`NoisyExpectation`.
@@ -196,41 +213,23 @@ def noisy_expectation(
         and compiled.location_position is not None
     )
 
-    n_rotations = len(compiled.generators)
-    if n_samples > 0 and weights[2] > 0:
-        rng = np.random.default_rng(seed)
-        samples = _sample_two_or_more(compiled, observable_flips, tails, n_samples, rng)
-    else:
-        n_samples = 0
-        samples = _Samples.empty(n_rotations, len(terms))
-    diagonal = ~samples.coherent
-
-    # Expectation values: no fault, each fault (unless the backward pass
-    # gives them), each sample without coherences.
+    n_rotations, n_terms = len(compiled.generators), len(terms)
     n_faults = len(compiled.fault_probs)
     n_coherences = len(compiled.coherence_weights)
-    single = slice(0, 0) if adjoint else slice(None)
-    rotation_patterns = np.vstack(
-        [
-            np.zeros((1, n_rotations), dtype=bool),
-            compiled.flips[single],
-            samples.ket[diagonal],
-        ]
-    )
-    observable_patterns = np.vstack(
-        [
-            np.zeros((1, len(terms)), dtype=bool),
-            observable_flips[single],
-            samples.observable[diagonal],
-        ]
-    )
-    values, fidelities = _pattern_values(
-        compiled, rotation_patterns, dressed, n_workers
-    )
-    outcomes = constant + ((1.0 - 2.0 * observable_patterns) * values) @ coefficients
+    rng = np.random.default_rng(seed)
+    sampling = n_samples > 0 and weights[2] > 0
+    first_batch = n_samples if target_stderr is None else min(n_samples, PILOT_SAMPLES)
+    if sampling:
+        samples = _sample_two_or_more(
+            compiled, observable_flips, tails, first_batch, rng
+        )
+    else:
+        samples = _Samples.empty(n_rotations, n_terms)
 
-    # Transition amplitudes: each coherence, each sample with coherences.
-    jobs = [
+    # One pass of the chains for the noiseless pattern, each single fault and
+    # coherence (unless the backward pass gives them) and the first samples.
+    single = slice(0, 0) if adjoint else slice(None)
+    first_jobs = [
         (
             compiled.ket_flips[c],
             compiled.bra_flips[c],
@@ -239,33 +238,83 @@ def noisy_expectation(
         )
         for c in range(0 if adjoint else n_coherences)
     ]
-    for s in np.flatnonzero(samples.coherent):
-        jobs.append((samples.ket[s], samples.bra[s], *samples.operators[s]))
-    transitions = _transition_values(compiled, jobs, dressed, coefficients, constant)
-
+    patterns, observable_patterns, jobs = _sample_rows(samples)
+    outcomes, transitions, fidelities = _evaluate(
+        compiled,
+        dressed,
+        coefficients,
+        constant,
+        n_workers,
+        np.vstack([np.zeros((1, n_rotations), bool), compiled.flips[single], patterns]),
+        np.vstack(
+            [
+                np.zeros((1, n_terms), bool),
+                observable_flips[single],
+                observable_patterns,
+            ]
+        ),
+        first_jobs + jobs,
+    )
+    noiseless = outcomes[0]
+    lead = 1 + (0 if adjoint else n_faults)
     backward = {}
     if adjoint:
         fault_values, coherence_values, backward = _first_order_values(
             compiled, dressed, coefficients, constant, operator_bond
         )
-        outcomes = np.concatenate([outcomes[:1], fault_values, outcomes[1:]])
-        transitions = np.concatenate([coherence_values, transitions])
-        n_transitions = len(jobs) + n_coherences
     else:
-        n_transitions = len(jobs)
+        fault_values = outcomes[1:lead]
+        coherence_values = transitions[:n_coherences]
+    sampled = _sampled_values(samples, outcomes[lead:], transitions[len(first_jobs) :])
+    n_transitions = len(first_jobs) + len(jobs) + (n_coherences if adjoint else 0)
 
-    mean = weights[0] * outcomes[0] + order_one @ outcomes[1 : 1 + n_faults]
-    mean += float(np.real(coherence_one @ transitions[:n_coherences]))
-    stderr = 0.0
-    if n_samples > 0:
-        sampled = np.empty(n_samples)
-        sampled[diagonal] = outcomes[1 + n_faults :]
-        sampled[~diagonal] = np.real(
-            samples.phase[~diagonal] * transitions[n_coherences:]
+    mean = weights[0] * noiseless + order_one @ fault_values
+    mean += float(np.real(coherence_one @ coherence_values))
+    models = None
+    if sampling and control_variates:
+        models = _ControlVariates(
+            compiled, null, noiseless, fault_values, coherence_values, weights[2]
         )
-        mean += weights[2] * sampled.mean()
-        if n_samples > 1:
-            stderr = weights[2] * sampled.std(ddof=1) / np.sqrt(n_samples)
+
+    def stratum(samples, sampled):
+        """Mean and variance of one sample of the ``k >= 2`` stratum."""
+        if models is not None and len(sampled) > 3:
+            return _regress(sampled, models.controls(samples), models.expected)
+        spread = sampled.var(ddof=1) if len(sampled) > 1 else 0.0
+        return float(sampled.mean()), float(spread), np.zeros(0)
+
+    stderr, reduction = 0.0, 1.0
+    if sampling:
+        estimate, variance, _ = stratum(samples, sampled)
+        if target_stderr is not None and len(sampled) > 1:
+            needed = int(np.ceil(weights[2] ** 2 * variance / target_stderr**2))
+            extra = min(needed, n_samples) - len(sampled)
+            if extra > 0:
+                more = _sample_two_or_more(
+                    compiled, observable_flips, tails, extra, rng
+                )
+                patterns, observable_patterns, jobs = _sample_rows(more)
+                values, amplitudes, more_fidelities = _evaluate(
+                    compiled,
+                    dressed,
+                    coefficients,
+                    constant,
+                    n_workers,
+                    patterns,
+                    observable_patterns,
+                    jobs,
+                )
+                samples = samples.extended(more)
+                sampled = np.concatenate(
+                    [sampled, _sampled_values(more, values, amplitudes)]
+                )
+                fidelities = np.concatenate([fidelities, more_fidelities])
+                n_transitions += len(jobs)
+                estimate, variance, _ = stratum(samples, sampled)
+        mean += weights[2] * estimate
+        stderr = weights[2] * np.sqrt(variance / len(sampled))
+        plain = sampled.var(ddof=1) if len(sampled) > 1 else 0.0
+        reduction = plain / variance if variance > 0 else float("inf")
 
     return NoisyExpectation(
         mean=float(np.real(mean)),
@@ -273,10 +322,49 @@ def noisy_expectation(
         n_patterns=len(fidelities),
         fidelities=fidelities,
         stratum_weights=weights,
-        n_samples=n_samples,
+        n_samples=len(sampled) if sampling else 0,
         n_transitions=n_transitions,
+        variance_reduction=float(reduction),
         **backward,
     )
+
+
+def _sample_rows(samples: _Samples):
+    """
+    The rotation and observable sign patterns of the samples without
+    coherences, and the transition jobs of the others.
+    """
+    diagonal = ~samples.coherent
+    jobs = [
+        (samples.ket[s], samples.bra[s], *samples.operators[s])
+        for s in np.flatnonzero(samples.coherent)
+    ]
+    return samples.ket[diagonal], samples.observable[diagonal], jobs
+
+
+def _evaluate(
+    compiled, dressed, coefficients, constant, n_workers, patterns, observable, jobs
+):
+    """
+    ``(outcomes, transitions, fidelities)``: the observable's value for each
+    rotation and observable sign pattern, and the transition amplitude of
+    each job.
+    """
+    if len(patterns) == 0:
+        values, fidelities = np.zeros((0, len(dressed))), np.zeros(0)
+    else:
+        values, fidelities = _pattern_values(compiled, patterns, dressed, n_workers)
+    outcomes = constant + ((1.0 - 2.0 * observable) * values) @ coefficients
+    transitions = _transition_values(compiled, jobs, dressed, coefficients, constant)
+    return outcomes, transitions, fidelities
+
+
+def _sampled_values(samples: _Samples, outcomes, transitions) -> np.ndarray:
+    """Each sample's value: its outcome, or its phase times its transition."""
+    sampled = np.empty(len(samples.coherent))
+    sampled[~samples.coherent] = outcomes
+    sampled[samples.coherent] = np.real(samples.phase[samples.coherent] * transitions)
+    return sampled
 
 
 def _first_order_values(compiled, dressed, coefficients, constant, operator_bond):
@@ -362,6 +450,87 @@ def _first_order_values(compiled, dressed, coefficients, constant, operator_bond
     return fault_values, coherence_values, backward
 
 
+#: Samples drawn before the variance is estimated, with ``target_stderr``.
+PILOT_SAMPLES = 64
+
+
+class _ControlVariates:
+    """
+    Two models of a ``k >= 2`` sample's value built from the ``k = 1`` values
+    ``f_e`` of its faults and coherences and the noiseless value ``v0``, with
+    their exact means over the stratum:
+
+    - additive, ``v0 + sum_e (f_e - v0)`` for a sample of faults only, zero
+      for one with a coherence;
+    - multiplicative, ``v0 prod_e (f_e / v0)``, times the sample's phase,
+      with a swapped coherence's ratio conjugated. Its stratum sum factorizes
+      over locations; it is left out when ``v0`` is zero.
+
+    Both sums are polynomials in the per-location weights, evaluated with the
+    recursion of :func:`_tail_weights` so they stay accurate at weak noise.
+    """
+
+    def __init__(self, compiled, null, v0, fault_values, coherence_values, total):
+        self.v0 = float(v0)
+        self.delta = np.asarray(fault_values, dtype=float) - self.v0
+        scale = self.v0 if abs(self.v0) > 1e-12 else np.inf
+        self.fault_ratio = np.asarray(fault_values, dtype=float) / scale
+        self.coherence_ratio = np.asarray(coherence_values, dtype=complex) / scale
+
+        n_locations = len(null)
+        probs, location = compiled.fault_probs, compiled.fault_location
+        fault_mass = np.bincount(location, weights=probs, minlength=n_locations)
+        others = _leave_one_out_products(null + fault_mass) - _leave_one_out_products(
+            null
+        )
+        additive = self.v0 * _tail_weights(fault_mass, null)[0, 2]
+        additive += float(probs * self.delta @ others[location])
+        ratio_mass = np.bincount(
+            location, weights=probs * self.fault_ratio, minlength=n_locations
+        ) + np.bincount(
+            compiled.coherence_location,
+            weights=2 * np.real(compiled.coherence_weights * self.coherence_ratio),
+            minlength=n_locations,
+        )
+        multiplicative = self.v0 * _tail_weights(ratio_mass, null)[0, 2]
+        #: Mean of each model over the samples' distribution.
+        self.expected = np.array([additive, multiplicative]) / total
+
+    def controls(self, samples: _Samples) -> np.ndarray:
+        """The two models' values for each sample, shape ``(n_samples, 2)``."""
+        controls = np.zeros((len(samples.actions), 2))
+        for s, (actions, phase) in enumerate(zip(samples.actions, samples.phase)):
+            ratio = 1.0 + 0j
+            for index, swapped in actions:
+                if index >= 0:
+                    ratio *= self.fault_ratio[index]
+                else:
+                    r = self.coherence_ratio[-1 - index]
+                    ratio *= np.conj(r) if swapped else r
+            controls[s, 1] = np.real(phase * self.v0 * ratio)
+            if all(index >= 0 for index, _ in actions):
+                members = [index for index, _ in actions]
+                controls[s, 0] = self.v0 + self.delta[members].sum()
+        return controls
+
+
+def _regress(values: np.ndarray, controls: np.ndarray, expected: np.ndarray):
+    """
+    Mean of ``values`` corrected by controls of known means ``expected``,
+    ``mean(values - controls @ beta) + expected @ beta`` with ``beta`` the
+    least-squares fit, as ``(estimate, residual variance, beta)``.
+    """
+    usable = controls.std(axis=0) > 0
+    beta = np.zeros(controls.shape[1])
+    if usable.any() and len(values) > usable.sum() + 2:
+        centered = controls[:, usable] - controls[:, usable].mean(axis=0)
+        beta[usable] = np.linalg.lstsq(centered, values - values.mean(), rcond=None)[0]
+    residual = values - controls @ beta
+    dof = max(len(values) - 1 - int(usable.sum()), 1)
+    variance = float(((residual - residual.mean()) ** 2).sum() / dof)
+    return float(residual.mean() + expected @ beta), variance, beta
+
+
 def _leave_one_out_products(values: np.ndarray) -> np.ndarray:
     """``prod(values[m] for m != l)`` for every ``l``, without dividing by zero."""
     prefix = np.concatenate([[1.0], np.cumprod(values)[:-1]])
@@ -397,6 +566,8 @@ class _Samples:
     the observable sign flips of their faults. A sample with a coherence
     (``coherent``) has a complex ``phase`` and its Paulis in ``operators``:
     ``(ket Paulis, bra Paulis)`` in circuit order, faults included.
+    ``actions`` lists, for every sample, what acted, in circuit order, as
+    ``(index, swapped)``: a fault's index, or ``-1 - c`` for coherence ``c``.
     """
 
     ket: np.ndarray
@@ -405,6 +576,23 @@ class _Samples:
     coherent: np.ndarray
     phase: np.ndarray
     operators: dict[int, tuple[list[str], list[str]]]
+    actions: list = field(default_factory=list)
+
+    def extended(self, other: _Samples) -> _Samples:
+        """These samples followed by ``other``'s."""
+        offset = len(self.coherent)
+        return _Samples(
+            ket=np.vstack([self.ket, other.ket]),
+            bra=np.vstack([self.bra, other.bra]),
+            observable=np.vstack([self.observable, other.observable]),
+            coherent=np.concatenate([self.coherent, other.coherent]),
+            phase=np.concatenate([self.phase, other.phase]),
+            operators={
+                **self.operators,
+                **{s + offset: ops for s, ops in other.operators.items()},
+            },
+            actions=self.actions + other.actions,
+        )
 
     @classmethod
     def empty(cls, n_rotations: int, n_terms: int) -> _Samples:
@@ -506,8 +694,10 @@ def _sample_two_or_more(compiled, observable_flips, tails, n_samples, rng) -> _S
         counts[hits] += 1
 
     coherent = set(np.flatnonzero(samples.coherent).tolist())
+    samples.actions = [[] for _ in range(n_samples)]
     for hits, index, swapped in log:
         for s, i, swap in zip(hits.tolist(), index.tolist(), swapped.tolist()):
+            samples.actions[s].append((i, swap and i < 0))
             if s not in coherent:
                 continue
             kets, bras = samples.operators.setdefault(s, ([], []))

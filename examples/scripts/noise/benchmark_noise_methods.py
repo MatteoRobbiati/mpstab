@@ -49,6 +49,7 @@ VARIANTS = {
     "fold": {"fold_observable_faults": True},
     "adjoint": {"first_order": "adjoint"},
     "fold+adjoint": {"fold_observable_faults": True, "first_order": "adjoint"},
+    "adjoint+cv": {"first_order": "adjoint", "control_variates": True},
 }
 
 
@@ -155,6 +156,8 @@ def run(nqubits, n_steps, kind, noise_kind, strength, variants, n_samples, refer
                 "min_fidelity": float(np.min(result.fidelities)),
                 "operator_bond": result.operator_bond,
                 "operator_fidelity": result.operator_fidelity,
+                "variance_reduction": result.variance_reduction,
+                "n_samples": result.n_samples,
                 "time": elapsed,
             }
         )

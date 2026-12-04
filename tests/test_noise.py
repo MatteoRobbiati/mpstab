@@ -1,6 +1,7 @@
 """Tests for mpstab.models.noise: Pauli, coherent and Kraus noise in the HSMPO frame."""
 
 import inspect
+import itertools
 import textwrap
 
 import numpy as np
@@ -30,7 +31,11 @@ from mpstab.models.noise.events import (
     NoiseEvent,
     PauliChannel,
 )
-from mpstab.models.noise.mc_noise_estimator import noisy_expectation
+from mpstab.models.noise.mc_noise_estimator import (
+    PILOT_SAMPLES,
+    _ControlVariates,
+    noisy_expectation,
+)
 from mpstab.models.noise.model import _qibo_gate
 from mpstab.pauli import anticommutation, pauli_light_cone, pauli_matrix
 
@@ -1150,3 +1155,109 @@ def test_adjoint_falls_back_without_a_site_view():
     assert np.isnan(adjoint.operator_fidelity)
     with pytest.raises(ValueError, match="first_order"):
         hsmpo.noisy_expectation(OBSERVABLE, noise, first_order="backward")
+
+
+# -- Control variates and sample allocation for k >= 2 ----------------------------
+
+
+def _small_kraus_compiled():
+    """Four locations on two qubits, Pauli and Kraus, small enough to enumerate."""
+    circuit = Circuit(2)
+    circuit.add(gates.RY(0, theta=0.7))
+    circuit.add(gates.CNOT(0, 1))
+    circuit.add(gates.RX(1, theta=0.4))
+    events = [
+        PauliChannel(0, (0,), {"X": 0.05, "Z": 0.02}),
+        AmplitudeDampingError(0.2)._event(1, (1,), 2),
+        PauliChannel(1, (0, 1), {"ZZ": 0.04}),
+        ThermalRelaxationError(1.0, 0.7, 0.3, 0.1)._event(2, (0,), 2),
+    ]
+    hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    return circuit, events, compile_noise(hsmpo, events)
+
+
+def test_control_variate_sums_match_enumeration():
+    """The closed-form stratum sums, against every configuration with k >= 2."""
+    _, _, compiled = _small_kraus_compiled()
+    rng = np.random.default_rng(22)
+    v0 = 0.37
+    fault_values = rng.normal(size=len(compiled.fault_probs))
+    coherence_values = rng.normal(size=len(compiled.coherence_weights)) * (1 + 1j)
+    null = 1.0 - compiled.location_probs
+    total = 1.0
+    models = _ControlVariates(compiled, null, v0, fault_values, coherence_values, total)
+
+    # Each location: nothing, one of its faults, or a coherence either way.
+    options = []
+    for l in range(len(null)):
+        choices = [(None, null[l])]
+        choices += [
+            ((f, False), compiled.fault_probs[f])
+            for f in np.flatnonzero(compiled.fault_location == l)
+        ]
+        for c in np.flatnonzero(compiled.coherence_location == l):
+            w = compiled.coherence_weights[c]
+            choices += [((-1 - c, False), w), ((-1 - c, True), np.conj(w))]
+        options.append(choices)
+    expected = np.zeros(2, dtype=complex)
+    for config in itertools.product(*options):
+        acting = [action for action, _ in config if action is not None]
+        if len(acting) < 2:
+            continue
+        weight = np.prod([w for _, w in config])
+        if all(i >= 0 for i, _ in acting):
+            expected[0] += weight * (v0 + sum(fault_values[i] - v0 for i, _ in acting))
+        ratio = 1.0
+        for i, swapped in acting:
+            r = fault_values[i] / v0 if i >= 0 else coherence_values[-1 - i] / v0
+            ratio *= np.conj(r) if swapped else r
+        expected[1] += weight * v0 * ratio
+    np.testing.assert_allclose(models.expected, expected.real, atol=1e-14)
+    assert np.abs(expected.imag).max() < 1e-14
+
+
+@pytest.mark.parametrize("kind", list(_noise_models()))
+def test_control_variates_match_density_matrix(kind):
+    ansatz = _kicked_ising()
+    noise = _noise_models()[kind]
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
+    plain = hsmpo.noisy_expectation(
+        OBSERVABLE, noise, n_samples=2000, seed=23, first_order="adjoint"
+    )
+    controlled = hsmpo.noisy_expectation(
+        OBSERVABLE,
+        noise,
+        n_samples=2000,
+        seed=23,
+        first_order="adjoint",
+        control_variates=True,
+    )
+    assert abs(controlled.mean - exact) <= 4 * controlled.stderr + 1e-10
+    assert controlled.variance_reduction > 1.0
+    assert controlled.stderr < plain.stderr
+
+
+def test_target_stderr_draws_what_it_needs():
+    ansatz = _kicked_ising()
+    noise = NoiseModel().add(DepolarizingError(0.01))
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
+    options = dict(n_samples=3000, seed=24, control_variates=True)
+
+    loose = hsmpo.noisy_expectation(OBSERVABLE, noise, target_stderr=1.0, **options)
+    assert loose.n_samples == PILOT_SAMPLES
+    tight = hsmpo.noisy_expectation(OBSERVABLE, noise, target_stderr=1e-9, **options)
+    assert tight.n_samples == 3000
+    middle = hsmpo.noisy_expectation(OBSERVABLE, noise, target_stderr=5e-4, **options)
+    assert PILOT_SAMPLES < middle.n_samples < 3000
+    assert middle.stderr == pytest.approx(5e-4, rel=0.5)
+    for result in (loose, tight, middle):
+        assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+
+    # Kraus noise: the extra batch has transitions too.
+    _, _, compiled = _small_kraus_compiled()
+    result = noisy_expectation(
+        compiled, "ZZ", n_samples=2000, seed=25, target_stderr=2e-3
+    )
+    assert result.n_samples > PILOT_SAMPLES
