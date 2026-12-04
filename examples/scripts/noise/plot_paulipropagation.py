@@ -47,6 +47,7 @@ def load(path):
             record["scale"],
             record["obs"],
             record.get("noise", "pauli"),
+            record.get("circuit", "chain"),
         )
         cases.setdefault(key, {})[record["method"]] = record
     return cases
@@ -111,7 +112,9 @@ def errors(methods, ref, source):
     standard = [r for r in grid if r["bond"] == 64 and r["split"] == 0.5]
     out = dict(mpo=np.nan, truncation=np.nan, pp=np.nan, dm_reference=source == "dm")
     if standard:
-        out["mpo"] = abs(standard[0]["value"] - ref)
+        # Against the MPO at a larger bond the error says nothing: skip it.
+        if source == "dm":
+            out["mpo"] = abs(standard[0]["value"] - ref)
         out["truncation"] = np.sqrt(max(1.0 - standard[0]["fidelity"], 0.0))
     pp = methods.get("pp", {}).get("grid", [])
     if pp:
@@ -149,116 +152,85 @@ def _line(ax, points, method, **overrides):
     ax.plot(n, y, **style)
 
 
-def plot_scaling(rows, accuracy, eps, output):
+def _box(box, title, chosen, eps, xlabel, unit, times):
     """
-    Time to ``eps`` and accuracy against width, one framed box per case: a
-    noise family (row) at a noise strength (column). In each box the times
-    are on top and, below them on the same widths, the errors: the MPO's
-    against the reference, its truncation estimate ``sqrt(1 - fidelity)``,
-    and the best PauliPropagation reached.
+    One framed case: time to ``eps`` on top and, below it on the same x, the
+    errors: the MPO's against the reference, its truncation estimate
+    ``sqrt(1 - fidelity)``, and the best PauliPropagation reached.
+    ``chosen`` holds ``(x, times, accuracy)`` sorted by ``x``.
     """
-    widths = sorted({k[0] for k, _ in rows})
-    times = [t[m] for _, t in rows for m in LINES if np.isfinite(t[m])]
-    fig = plt.figure(figsize=(13, 9.6), layout="constrained")
-    boxes = fig.subfigures(
-        len(FAMILIES),
-        len(SCALES),
-        wspace=0.03,
-        hspace=0.04,
-        edgecolor="#cfcdc6",
-        linewidth=1.2,
-        facecolor="#fcfbf8",
+    box.suptitle(title, fontsize=11, fontweight="bold")
+    ax, low = box.subplots(
+        2, 1, sharex=True, gridspec_kw=dict(height_ratios=[3, 2], hspace=0.05)
     )
-    for i, (family, family_title) in enumerate(FAMILIES.items()):
-        for j, scale in enumerate(SCALES):
-            box = boxes[i, j]
-            box.suptitle(
-                f"{family_title}, noise \u00d7{scale:g}", fontsize=11, fontweight="bold"
-            )
-            ax, low = box.subplots(
-                2, 1, sharex=True, gridspec_kw=dict(height_ratios=[3, 2], hspace=0.05)
-            )
-            chosen = sorted(
-                (k[0], t, accuracy[k])
-                for k, t in rows
-                if k[4] == family and k[2] == scale
-            )
-
-            # Times.
-            for method in LINES:
-                points = [
-                    (n, t[method]) for n, t, _ in chosen if np.isfinite(t[method])
-                ]
-                if method == "dm":
-                    _line(
-                        ax,
-                        points,
-                        method,
-                        linestyle="--",
-                        linewidth=1.2,
-                        markersize=5,
-                        zorder=2,
-                    )
-                else:
-                    _line(ax, points, method)
-            both = [
-                (n, t)
-                for n, t, _ in chosen
-                if np.isfinite(t["mpo"]) and np.isfinite(t["pp"])
-            ]
-            if both:
-                n, t = both[-1]
-                ratio = t["pp"] / t["mpo"]
-                winner = "mpstab" if ratio > 1 else "PP"
-                factor = ratio if ratio > 1 else 1 / ratio
-                ax.text(
-                    0.03,
-                    0.95,
-                    f"{n} qubits: {winner} {factor:.0f}\u00d7 faster",
-                    transform=ax.transAxes,
-                    ha="left",
-                    va="top",
-                    fontsize=9,
-                    color=INK,
-                    bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="#d9d8d3"),
-                )
-            if times:
-                ax.set_ylim(min(times) / 2, max(times) * 2)
-            _decorate(ax, widths)
-            ax.set_ylabel(rf"time to $\varepsilon$ (s)", fontsize=9)
-            ax.tick_params(labelbottom=False)
-
-            # Errors.
-            def series(key):
-                return [
-                    (n, max(a[key], ERROR_FLOOR))
-                    for n, _, a in chosen
-                    if np.isfinite(a[key])
-                ]
-
-            beyond = [n for n, _, a in chosen if not a["dm_reference"]]
-            if beyond:
-                low.axvspan(
-                    min(beyond) * 0.97, max(widths) * 1.1, color="#efede7", zorder=0
-                )
-            low.axhline(eps, color="#8c8b86", linewidth=1, linestyle="--", zorder=1)
-            _line(low, series("mpo"), "mpo", markersize=6)
+    xs = [x for x, _, _ in chosen] or [1]
+    for method in LINES:
+        points = [(x, t[method]) for x, t, _ in chosen if np.isfinite(t[method])]
+        if method == "dm":
             _line(
-                low,
-                series("truncation"),
-                "mpo",
-                linestyle=":",
-                linewidth=1.6,
-                markersize=6,
-                markerfacecolor="white",
+                ax,
+                points,
+                method,
+                linestyle="--",
+                linewidth=1.2,
+                markersize=5,
+                zorder=2,
             )
-            _line(low, series("pp"), "pp", markersize=6)
-            low.set_ylim(ERROR_FLOOR / 3, 1)
-            _decorate(low, widths)
-            low.set_yticks([1e-12, 1e-8, 1e-4, 1])
-            low.set_ylabel("|error|", fontsize=9)
-            low.set_xlabel("qubits", fontsize=9)
+        else:
+            _line(ax, points, method)
+    both = [
+        (x, t) for x, t, _ in chosen if np.isfinite(t["mpo"]) and np.isfinite(t["pp"])
+    ]
+    if both:
+        x, t = both[-1]
+        ratio = t["pp"] / t["mpo"]
+        winner = "mpstab" if ratio > 1 else "PP"
+        factor = ratio if ratio > 1 else 1 / ratio
+        ax.text(
+            0.03,
+            0.95,
+            f"{x} {unit}: {winner} {factor:.0f}× faster",
+            transform=ax.transAxes,
+            ha="left",
+            va="top",
+            fontsize=9,
+            color=INK,
+            bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="#d9d8d3"),
+        )
+    if times:
+        ax.set_ylim(min(times) / 2, max(times) * 2)
+    _decorate(ax, xs)
+    ax.set_ylabel(r"time to $\varepsilon$ (s)", fontsize=9)
+    ax.tick_params(labelbottom=False)
 
+    def series(key):
+        return [
+            (x, max(a[key], ERROR_FLOOR)) for x, _, a in chosen if np.isfinite(a[key])
+        ]
+
+    beyond = [x for x, _, a in chosen if not a["dm_reference"]]
+    if beyond:
+        low.axvspan(min(beyond) * 0.97, max(xs) * 1.1, color="#efede7", zorder=0)
+    low.axhline(eps, color="#8c8b86", linewidth=1, linestyle="--", zorder=1)
+    _line(low, series("mpo"), "mpo", markersize=6)
+    _line(
+        low,
+        series("truncation"),
+        "mpo",
+        linestyle=":",
+        linewidth=1.6,
+        markersize=6,
+        markerfacecolor="white",
+    )
+    _line(low, series("pp"), "pp", markersize=6)
+    low.set_ylim(ERROR_FLOOR / 3, 1)
+    _decorate(low, xs)
+    low.set_yticks([1e-12, 1e-8, 1e-4, 1])
+    low.set_ylabel("|error|", fontsize=9)
+    low.set_xlabel(xlabel, fontsize=9)
+
+
+def _legend(fig, eps):
     handles = [
         plt.Line2D(
             [],
@@ -309,12 +281,120 @@ def plot_scaling(rows, accuracy, eps, output):
     fig.legend(
         handles=handles, loc="outside lower center", ncol=3, frameon=False, fontsize=9.5
     )
-    fig.suptitle(
+
+
+def _boxes(panels, rows, accuracy, eps, shape, title, output):
+    """A grid of framed boxes, one per panel ``(title, select, x, xlabel, unit)``."""
+    times = [t[m] for _, t in rows for m in LINES if np.isfinite(t[m])]
+    fig = plt.figure(figsize=(4.35 * shape[1], 4.8 * shape[0]), layout="constrained")
+    boxes = fig.subfigures(
+        *shape,
+        wspace=0.03,
+        hspace=0.04,
+        edgecolor="#cfcdc6",
+        linewidth=1.2,
+        facecolor="#fcfbf8",
+        squeeze=False,
+    )
+    for box, (name, select, column, xlabel, unit) in zip(boxes.flat, panels):
+        chosen = sorted((k[column], t, accuracy[k]) for k, t in rows if select(k))
+        _box(box, name, chosen, eps, xlabel, unit, times)
+    _legend(fig, eps)
+    fig.suptitle(title, fontsize=13)
+    fig.savefig(output, dpi=140)
+
+
+def plot_scaling(rows, accuracy, eps, output):
+    """Time to ``eps`` and accuracy against width: noise family by row, strength by column."""
+    panels = [
+        (
+            f"{family_title}, noise ×{scale:g}",
+            lambda k, f=family, s=scale: k[4] == f and k[2] == s and k[5] == "chain",
+            0,
+            "qubits",
+            "qubits",
+        )
+        for family, family_title in FAMILIES.items()
+        for scale in SCALES
+    ]
+    _boxes(
+        panels,
+        rows,
+        accuracy,
+        eps,
+        (len(FAMILIES), len(SCALES)),
         rf"mpstab vs PauliPropagation.jl, kicked Ising, 6 steps, $ZZ$ in the middle:"
         rf" time to |error| $\leq$ {eps:g} and accuracy",
-        fontsize=13,
+        output,
     )
-    fig.savefig(output, dpi=140)
+
+
+#: The stress cases of the benchmark: ``(title, select, x column, label, unit)``.
+STRESS = [
+    (
+        "2D lattice, depolarizing",
+        lambda k: k[5] == "square" and k[4] == "pauli",
+        0,
+        "qubits (4 steps)",
+        "qubits",
+    ),
+    (
+        "2D lattice, amplitude damping",
+        lambda k: k[5] == "square" and k[4] == "damping",
+        0,
+        "qubits (4 steps)",
+        "qubits",
+    ),
+    (
+        "strong depolarizing, noise ×10",
+        lambda k: k[5] == "chain" and k[2] == 10 and k[4] == "pauli",
+        0,
+        "qubits",
+        "qubits",
+    ),
+    (
+        "strong depolarizing, noise ×30",
+        lambda k: k[5] == "chain" and k[2] == 30,
+        0,
+        "qubits",
+        "qubits",
+    ),
+    (
+        "strong damping, noise ×10",
+        lambda k: k[5] == "chain" and k[2] == 10 and k[4] == "damping",
+        0,
+        "qubits",
+        "qubits",
+    ),
+    (
+        "deep circuits, 10 qubits",
+        lambda k: k[5] == "chain" and k[0] == 10 and k[2] == 1 and k[3] == "ZZ_mid",
+        1,
+        "steps",
+        "steps",
+    ),
+    ("random angles, depolarizing", lambda k: k[5] == "random", 0, "qubits", "qubits"),
+    (
+        r"global observable $\sum_q Z_q / n$",
+        lambda k: k[3] == "Z_avg",
+        0,
+        "qubits",
+        "qubits",
+    ),
+]
+
+
+def plot_stress(rows, accuracy, eps, output):
+    """Time to ``eps`` and accuracy on the cases chosen to favour PauliPropagation."""
+    _boxes(
+        STRESS,
+        rows,
+        accuracy,
+        eps,
+        (2, 4),
+        rf"mpstab vs PauliPropagation.jl on harder cases: time to |error| $\leq$ {eps:g} and accuracy",
+        output,
+    )
 
 
 def main():
@@ -322,29 +402,33 @@ def main():
     parser.add_argument("results", type=Path)
     parser.add_argument("--eps", type=float, default=1e-4)
     parser.add_argument("--scaling", action="store_true")
+    parser.add_argument("--stress", action="store_true")
     args = parser.parse_args()
     cases = load(args.results)
 
     rows, accuracy = [], {}
-    print(f"{'case':>38} | {'reference':>18} | " + " ".join(f"{m:>9}" for m in STYLES))
+    print(f"{'case':>48} | {'reference':>18} | " + " ".join(f"{m:>9}" for m in STYLES))
     for key in sorted(cases):
         ref, source = reference(cases[key])
         if ref is None:
-            print(f"{str(key):>38} | skipped: {source}")
+            print(f"{str(key):>48} | skipped: {source}")
             continue
         times = {m: time_to(cases[key], m, ref, args.eps) for m in STYLES}
         rows.append((key, times))
         accuracy[key] = errors(cases[key], ref, source)
         print(
-            f"{str(key):>38} | {source:>18} | "
+            f"{str(key):>48} | {source:>18} | "
             + " ".join(f"{times[m]:9.3g}" for m in STYLES)
         )
 
-    if args.scaling:
+    if args.scaling or args.stress:
+        kind = "scaling" if args.scaling else "stress"
         output = args.results.with_name(
-            args.results.stem + f"_scaling_eps{args.eps:g}.png"
+            args.results.stem + f"_{kind}_eps{args.eps:g}.png"
         )
-        plot_scaling(rows, accuracy, args.eps, output)
+        (plot_scaling if args.scaling else plot_stress)(
+            rows, accuracy, args.eps, output
+        )
         print(f"saved to {output}")
         return
 

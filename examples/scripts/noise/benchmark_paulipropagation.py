@@ -75,23 +75,122 @@ SCANS = {
 }
 
 
-def kicked_ising_layered(nqubits, n_steps, theta_h=0.7, theta_z=0.3, theta_j=-1.3):
-    """Kicked Ising with commuting gates of one layer consecutive in the queue."""
+def _stress():
+    """
+    Cases chosen to favour PauliPropagation: a 2D lattice (long bonds for an
+    MPS), strong noise (short Pauli strings survive), deep circuits, random
+    angles and a global observable. The families are interleaved, smallest
+    first, so every curve grows together.
+    """
+    families = [
+        [
+            dict(n=n, steps=4, scale=1.0, obs="ZZ_mid", noise=f, circuit="square")
+            for n in (9, 12, 16, 20, 25, 36)
+            for f in ("pauli", "damping")
+        ],
+        [
+            dict(n=n, steps=6, scale=x, obs="ZZ_mid", noise=f)
+            for n in (10, 20, 40)
+            for x, f in ((10.0, "pauli"), (30.0, "pauli"), (10.0, "damping"))
+        ],
+        [dict(n=10, steps=s, scale=1.0, obs="ZZ_mid") for s in (8, 10, 12, 16, 20)],
+        [
+            dict(n=n, steps=6, scale=1.0, obs="ZZ_mid", circuit="random")
+            for n in (8, 12, 20, 40)
+        ],
+        [dict(n=n, steps=6, scale=1.0, obs="Z_avg") for n in (8, 20, 40)],
+    ]
+    longest = max(len(f) for f in families)
+    return [f[i] for i in range(longest) for f in families if i < len(f)]
+
+
+SCANS["stress"] = _stress()
+SCANS["qubits_core"] = [cfg for cfg in SCANS["qubits"] if cfg["scale"] == 1.0]
+
+#: Fields of a case, with their defaults, so old records keep their keys.
+CASE_DEFAULTS = dict(noise="pauli", circuit="chain")
+
+
+def case_key(record):
+    """The case of a record or config, as a hashable tuple."""
+    fields = dict(CASE_DEFAULTS, **record)
+    return tuple(fields[k] for k in ("n", "steps", "scale", "obs", *CASE_DEFAULTS))
+
+
+def lattice(n):
+    """``rows, cols`` of the most square lattice with ``n`` sites."""
+    rows = max(r for r in range(1, int(np.sqrt(n)) + 1) if n % r == 0)
+    return rows, n // rows
+
+
+def bond_layers(n, circuit):
+    """Layers of disjoint nearest-neighbour bonds, of a chain or square lattice."""
+    if circuit != "square":
+        return [[(q, q + 1) for q in range(s, n - 1, 2)] for s in (0, 1)]
+    rows, cols = lattice(n)
+    horizontal = [
+        [
+            (q, q + 1)
+            for q in range(rows * cols)
+            if q % cols % 2 == s and q % cols < cols - 1
+        ]
+        for s in (0, 1)
+    ]
+    vertical = [
+        [
+            (q, q + cols)
+            for q in range(rows * cols)
+            if q // cols % 2 == s and q // cols < rows - 1
+        ]
+        for s in (0, 1)
+    ]
+    return horizontal + vertical
+
+
+def kicked_ising_layered(
+    nqubits,
+    n_steps,
+    theta_h=0.7,
+    theta_z=0.3,
+    theta_j=-1.3,
+    circuit="chain",
+    seed=0,
+):
+    """
+    Kicked Ising with commuting gates of one layer consecutive in the queue,
+    on a chain or a square lattice (``"square"``); ``"random"`` is the chain
+    with every angle drawn uniformly in ``[0, 2 pi)``.
+    """
     from qibo import Circuit, gates
 
-    circuit = Circuit(nqubits)
-    bonds = [[(q, q + 1) for q in range(s, nqubits - 1, 2)] for s in (0, 1)]
+    rng = np.random.default_rng(seed)
+
+    def angle(value):
+        return rng.uniform(0, 2 * np.pi) if circuit == "random" else value
+
+    out = Circuit(nqubits)
     for _ in range(n_steps):
-        circuit.add([gates.RX(q, theta=theta_h) for q in range(nqubits)])
-        circuit.add([gates.RZ(q, theta=theta_z) for q in range(nqubits)])
-        for layer in bonds:
-            circuit.add([gates.CNOT(a, b) for a, b in layer])
-            circuit.add([gates.RZ(b, theta=theta_j) for _, b in layer])
-            circuit.add([gates.CNOT(a, b) for a, b in layer])
-    return circuit
+        out.add([gates.RX(q, theta=angle(theta_h)) for q in range(nqubits)])
+        out.add([gates.RZ(q, theta=angle(theta_z)) for q in range(nqubits)])
+        for layer in bond_layers(nqubits, circuit):
+            out.add([gates.CNOT(a, b) for a, b in layer])
+            out.add([gates.RZ(b, theta=angle(theta_j)) for _, b in layer])
+            out.add([gates.CNOT(a, b) for a, b in layer])
+    return out
 
 
-def build(n, steps, scale, obs, noise="pauli", p1q=1e-3, p2q=5e-3, p0=0.01, p1=0.03):
+def build(
+    n,
+    steps,
+    scale,
+    obs,
+    noise="pauli",
+    circuit="chain",
+    p1q=1e-3,
+    p2q=5e-3,
+    p0=0.01,
+    p1=0.03,
+):
     """The circuit, noise model, observable and readout-folded terms of a case."""
     from qibo import gates
 
@@ -102,7 +201,6 @@ def build(n, steps, scale, obs, noise="pauli", p1q=1e-3, p2q=5e-3, p0=0.01, p1=0
             return AmplitudeDampingError(p)
         return PauliError({"X": p / 3, "Y": p / 3, "Z": p / 3})
 
-    circuit = kicked_ising_layered(n, steps)
     model = (
         NoiseModel()
         .add(local(p1q * scale), gates.RX)
@@ -110,12 +208,16 @@ def build(n, steps, scale, obs, noise="pauli", p1q=1e-3, p2q=5e-3, p0=0.01, p1=0
         .add(ReadoutError(p0, p1))
     )
     if obs == "ZZ_mid":
+        # Two neighbours in the middle of the chain, or of the lattice's middle row.
+        rows, cols = lattice(n) if circuit == "square" else (1, n)
+        first = (rows // 2) * cols + cols // 2 - 1
         labels = ["I"] * n
-        labels[n // 2 - 1] = labels[n // 2] = "Z"
+        labels[first] = labels[first + 1] = "Z"
         observable = "".join(labels)
     else:
         observable = {"I" * q + "Z" + "I" * (n - q - 1): 1 / n for q in range(n)}
     constant, terms = model.readout_observable(observable, n)
+    circuit = kicked_ising_layered(n, steps, circuit=circuit)
     return circuit, model, observable, constant, terms
 
 
@@ -302,7 +404,229 @@ def run_dm(cfg, args):
     )
 
 
-METHODS = {"mpo": run_mpo, "sampling": run_sampling, "pp": run_pp, "dm": run_dm}
+def _kraus(event):
+    """Kraus operators of an event, on its qubits in their order."""
+    from mpstab.models.noise.events import KrausChannel
+
+    if isinstance(event, KrausChannel):
+        return [np.asarray(k) for k in event.kraus]
+    single = {
+        "I": np.eye(2),
+        "X": np.array([[0, 1], [1, 0]]),
+        "Y": np.array([[0, -1j], [1j, 0]]),
+        "Z": np.diag([1.0, -1.0]),
+    }
+
+    def matrix(label):
+        out = np.eye(1)
+        for c in label:
+            out = np.kron(out, single[c])
+        return out
+
+    rest = 1 - sum(event.probs.values())
+    ops = [np.sqrt(rest) * matrix("I" * len(event.qubits))]
+    return ops + [np.sqrt(p) * matrix(label) for label, p in event.probs.items()]
+
+
+def _noisy_queue(circuit, noise):
+    """``(gate or None, events)`` in circuit order: initial events, then each gate's."""
+    by_gate = {}
+    for event in noise.events(circuit):
+        by_gate.setdefault(event.after_gate, []).append(event)
+    yield None, by_gate.get(-1, [])
+    for index, gate in enumerate(circuit.queue):
+        yield gate, by_gate.get(index, [])
+
+
+def _aer_circuit(circuit, noise, terms):
+    from qiskit import QuantumCircuit
+    from qiskit.quantum_info import SparsePauliOp
+    from qiskit_aer.noise import kraus_error
+
+    n = circuit.nqubits
+    qc = QuantumCircuit(n)
+    for gate, events in _noisy_queue(circuit, noise):
+        if gate is not None:
+            name = type(gate).__name__.lower()
+            if name == "cnot":
+                qc.cx(*gate.qubits)
+            else:
+                getattr(qc, name)(float(gate.parameters[0]), gate.qubits[0])
+        for event in events:
+            # Qiskit orders a multi-qubit operator little-endian: reverse the qubits.
+            qc.append(
+                kraus_error(_kraus(event)).to_instruction(), list(event.qubits)[::-1]
+            )
+    # Qiskit labels are little-endian too.
+    observable = SparsePauliOp.from_list(
+        [(pauli[::-1], float(c)) for pauli, c in terms.items()]
+    )
+    return qc, observable
+
+
+def run_aer_mps(cfg, args):
+    """Qiskit Aer's MPS simulator, noise sampled as trajectories (one per shot)."""
+    from qiskit_aer import AerSimulator
+
+    circuit, noise, _, constant, terms = build(**cfg)
+    qc, observable = _aer_circuit(circuit, noise, terms)
+    qc.save_expectation_value(observable, range(circuit.nqubits), pershot=True)
+    grid = []
+    for bond in (16, 64, 256):
+        for shots in (100, 1000, 10000):
+            simulator = AerSimulator(
+                method="matrix_product_state",
+                matrix_product_state_max_bond_dimension=bond,
+                seed_simulator=0,
+            )
+            start = time.perf_counter()
+            values = np.real(
+                simulator.run(qc, shots=shots).result().data()["expectation_value"]
+            )
+            wall = time.perf_counter() - start
+            grid.append(
+                dict(
+                    bond=bond,
+                    shots=shots,
+                    value=float(np.mean(values)) + constant,
+                    stderr=float(np.std(values) / np.sqrt(shots)),
+                    wall_s=wall,
+                )
+            )
+            if wall > args.budget:
+                break
+    return dict(grid=grid, peak_rss_MiB=peak_mib())
+
+
+def run_aer_dm(cfg, args):
+    """Qiskit Aer's density-matrix simulator, exact."""
+    from qiskit_aer import AerSimulator
+
+    circuit, noise, _, constant, terms = build(**cfg)
+    qc, observable = _aer_circuit(circuit, noise, terms)
+    qc.save_expectation_value(observable, range(circuit.nqubits))
+    simulator = AerSimulator(method="density_matrix")
+    start = time.perf_counter()
+    value = float(np.real(simulator.run(qc).result().data()["expectation_value"]))
+    return dict(
+        value=value + constant,
+        wall_s=time.perf_counter() - start,
+        peak_rss_MiB=peak_mib(),
+    )
+
+
+def run_qulacs_dm(cfg, args):
+    """qulacs's density-matrix simulator, exact."""
+    from qulacs import DensityMatrix, Observable, QuantumCircuit
+    from qulacs.gate import CNOT, CPTP, RX, RZ, DenseMatrix
+
+    circuit, noise, _, constant, terms = build(**cfg)
+    n = circuit.nqubits
+    qc = QuantumCircuit(n)
+    for gate, events in _noisy_queue(circuit, noise):
+        if gate is not None:
+            name = type(gate).__name__
+            if name == "CNOT":
+                qc.add_gate(CNOT(*gate.qubits))
+            else:
+                # qulacs rotates by exp(+i theta P / 2): flip the angle.
+                rotation = {"RX": RX, "RZ": RZ}[name]
+                qc.add_gate(rotation(gate.qubits[0], -float(gate.parameters[0])))
+        for event in events:
+            # qulacs orders a multi-qubit matrix with the first target least significant.
+            targets = list(event.qubits)[::-1]
+            qc.add_gate(CPTP([DenseMatrix(targets, k) for k in _kraus(event)]))
+    observable = Observable(n)
+    for pauli, c in terms.items():
+        observable.add_operator(
+            float(c), " ".join(f"{p} {q}" for q, p in enumerate(pauli) if p != "I")
+        )
+    start = time.perf_counter()
+    state = DensityMatrix(n)
+    qc.update_quantum_state(state)
+    value = observable.get_expectation_value(state)
+    return dict(
+        value=float(np.real(value)) + constant,
+        wall_s=time.perf_counter() - start,
+        peak_rss_MiB=peak_mib(),
+    )
+
+
+def _superoperator(kraus):
+    """``rho -> sum K rho K^dag`` on the vectorized density matrix, one 4-dim leg per qubit."""
+    m = int(np.log2(kraus[0].shape[0]))
+    out = 0
+    for k in kraus:
+        t = np.asarray(k).reshape([2] * 2 * m)
+        # K carries the ket (out legs 0..m-1, in legs m..2m-1), conj(K) the bra
+        # (2m..3m-1 out, 3m..4m-1 in); pair ket and bra leg of each qubit.
+        s = np.einsum(t, list(range(2 * m)), np.conj(t), list(range(2 * m, 4 * m)))
+        order = [i for q in range(m) for i in (q, 2 * m + q)]
+        order += [i for q in range(m) for i in (m + q, 3 * m + q)]
+        out = out + s.transpose(order).reshape(4**m, 4**m)
+    return out
+
+
+def run_dmpo(cfg, args):
+    """
+    The standard density-MPO simulation, without the Clifford frame: the density
+    matrix vectorized as an MPS with a 4-dim leg per qubit (as PastaQ.jl does),
+    every gate and channel applied as a superoperator with SVD truncation to the
+    bond cap (quimb, long-range gates by swaps).
+    """
+    import quimb.tensor as qtn
+
+    circuit, noise, _, constant, terms = build(**cfg)
+    n = circuit.nqubits
+    steps = []
+    for gate, events in _noisy_queue(circuit, noise):
+        if gate is not None:
+            steps.append((_superoperator([gate.matrix()]), gate.qubits))
+        for event in events:
+            steps.append((_superoperator(_kraus(event)), event.qubits))
+    paulis = {
+        "I": np.eye(2),
+        "X": np.array([[0, 1], [1, 0]]),
+        "Y": np.array([[0, -1j], [1j, 0]]),
+        "Z": np.diag([1.0, -1.0]),
+    }
+    grid = []
+    for bond in (16, 32, 64, 128, 256):
+        start = time.perf_counter()
+        rho = qtn.MPS_product_state([np.array([1.0, 0, 0, 0], complex)] * n)
+        for matrix, qubits in steps:
+            if len(qubits) == 1:
+                rho.gate_(matrix, qubits[0], contract=True)
+            else:
+                rho.gate_with_auto_swap_(
+                    matrix, tuple(qubits), max_bond=bond, cutoff=1e-12
+                )
+        value = constant
+        for pauli, c in terms.items():
+            # Tr(rho P) = sum_{k, b} rho[k, b] P[b, k]: the vector P^T, conjugated for .H.
+            test = qtn.MPS_product_state(
+                [np.conj(paulis[p].T.reshape(4)) for p in pauli]
+            )
+            value += c * float(np.real(test.H @ rho))
+        wall = time.perf_counter() - start
+        grid.append(
+            dict(bond=bond, value=value, wall_s=wall, largest_bond=rho.max_bond())
+        )
+        if wall > args.budget or rho.max_bond() < bond:
+            break
+    return dict(grid=grid, peak_rss_MiB=peak_mib())
+
+
+METHODS = {
+    "mpo": run_mpo,
+    "sampling": run_sampling,
+    "pp": run_pp,
+    "dm": run_dm,
+    "aer_mps": run_aer_mps,
+    "aer_dm": run_aer_dm,
+    "qulacs_dm": run_qulacs_dm,
+    "dmpo": run_dmpo,
+}
 
 
 # -- Driver -----------------------------------------------------------------------
@@ -321,36 +645,22 @@ def drive(args):
     if args.output.exists():
         for line in args.output.read_text().splitlines():
             r = json.loads(line)
-            done.add(
-                (
-                    r["method"],
-                    r["n"],
-                    r["steps"],
-                    r["scale"],
-                    r["obs"],
-                    r.get("noise", "pauli"),
-                )
-            )
+            done.add((r["method"], case_key(r)))
     configs = []
     for scan in args.scans:
         configs += [cfg for cfg in SCANS[scan] if cfg not in configs]
     for cfg in configs:
         for method in args.methods:
-            if method == "dm" and cfg["n"] > args.dm_max:
+            if method.endswith("dm") and cfg["n"] > args.dm_max:
                 continue
-            key = (
-                method,
-                cfg["n"],
-                cfg["steps"],
-                cfg["scale"],
-                cfg["obs"],
-                cfg.get("noise", "pauli"),
-            )
+            key = (method, case_key(cfg))
             if key in done:
                 continue
             if free_memory_percent() < 25:
                 sys.exit("memory pressure: stopping")
-            python = args.julia_python if method == "pp" else sys.executable
+            python = dict(p.split("=", 1) for p in args.python).get(
+                method, sys.executable
+            )
             command = [
                 python,
                 __file__,
@@ -396,7 +706,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--scans", nargs="+", default=["steps"], choices=list(SCANS))
     parser.add_argument("--methods", nargs="+", default=["dm", "mpo", "sampling", "pp"])
-    parser.add_argument("--julia-python", default=sys.executable)
+    parser.add_argument(
+        "--python",
+        nargs="*",
+        default=[],
+        help="interpreter of a method's worker, as method=path",
+    )
     parser.add_argument("--budget", type=float, default=60.0)
     parser.add_argument("--max-rss-mib", type=float, default=6000)
     parser.add_argument("--max-samples", type=int, default=5000)
