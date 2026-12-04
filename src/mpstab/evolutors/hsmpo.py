@@ -522,6 +522,8 @@ class HSMPO:
         seed: int | None = None,
         n_workers: int = 1,
         fold_observable_faults: bool = False,
+        first_order: str = "replay",
+        operator_bond: int | None = None,
     ):
         """
         Expectation value of ``observable`` on the circuit with ``noise``.
@@ -549,6 +551,13 @@ class HSMPO:
             fold_observable_faults: integrate out exactly the noise locations
                 whose faults only flip the observable's signs, multiplying its
                 terms instead, which lowers the sampled weight and the error.
+            first_order: ``"replay"`` evaluates every single fault by
+                re-evolving the chain after it; ``"adjoint"`` evaluates them
+                all from one forward pass of the state and one backward pass of
+                the observable as an MPO, which scales with the number of
+                faults plus rotations instead of their product.
+            operator_bond: bond cap of that backward-evolved observable;
+                ``None`` uses :attr:`max_bond_dimension`.
 
         Returns:
             :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``
@@ -568,6 +577,8 @@ class HSMPO:
             seed=seed,
             n_workers=n_workers,
             fold_observable_faults=fold_observable_faults,
+            first_order=first_order,
+            operator_bond=operator_bond,
         )
         return replace(result, mean=result.mean + constant)
 

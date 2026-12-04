@@ -440,3 +440,73 @@ def test_cupy_linalg_needs_cupy():
         pytest.skip("cupy is installed")
     with pytest.raises(ImportError, match="cupy"):
         gpu.CupyLinalg()
+
+
+def _random_sites(n_sites, bond=3):
+    bonds = [1] + [min(bond, 2 ** min(s, n_sites - s)) for s in range(1, n_sites)]
+    bonds.append(1)
+    return [
+        RNG.normal(size=(bonds[s], 2, bonds[s + 1]))
+        + 1j * RNG.normal(size=(bonds[s], 2, bonds[s + 1]))
+        for s in range(n_sites)
+    ]
+
+
+def _dense(sites):
+    vector = sites[0]
+    for site in sites[1:]:
+        vector = np.tensordot(vector, site, axes=(-1, 0))
+    return vector.reshape(-1)
+
+
+def _random_paulis(count, n_sites):
+    return ["".join(RNG.choice(list("IXYZ"), n_sites)) for _ in range(count)]
+
+
+@pytest.mark.parametrize("n_sites", [1, 2, 5])
+def test_pauli_sum_operator_matches_dense(n_sites):
+    paulis = _random_paulis(6, n_sites) + ["I" * n_sites]
+    weights = RNG.normal(size=len(paulis))
+    operator, center = kernels.pauli_sum_operator(paulis, weights, None, 0.0)
+    expected = sum(w * pauli_matrix(p) for p, w in zip(paulis, weights))
+    # Read the MPO back as a matrix: the physical index is 2 * out + in.
+    dense = operator[0]
+    for site in operator[1:]:
+        dense = np.tensordot(dense, site, axes=(-1, 0))
+    dense = dense.reshape([2, 2] * n_sites).transpose(
+        list(range(0, 2 * n_sites, 2)) + list(range(1, 2 * n_sites, 2))
+    )
+    np.testing.assert_allclose(
+        dense.reshape(2**n_sites, 2**n_sites), expected, atol=1e-12
+    )
+    norm = kernels.squared_norm(operator, center)
+    assert norm == pytest.approx(np.vdot(expected, expected).real)
+
+
+def test_pauli_sum_operator_compresses():
+    """The magnetization has operator bond 2, whatever the number of terms."""
+    n = 8
+    paulis = ["I" * q + "Z" + "I" * (n - q - 1) for q in range(n)]
+    operator, _ = kernels.pauli_sum_operator(paulis, np.ones(n), None, 1e-14)
+    assert max(site.shape[2] for site in operator) == 2
+
+
+@pytest.mark.parametrize("n_sites", [1, 3, 6])
+def test_operator_sandwiches_match_dense(n_sites):
+    sites = _random_sites(n_sites)
+    psi = _dense(sites)
+    paulis = _random_paulis(5, n_sites)
+    weights = RNG.normal(size=len(paulis))
+    operator, _ = kernels.pauli_sum_operator(paulis, weights, None, 0.0)
+    hamiltonian = sum(w * pauli_matrix(p) for p, w in zip(paulis, weights))
+    pairs = list(zip(_random_paulis(8, n_sites), _random_paulis(8, n_sites)))
+    pairs += [("I" * n_sites,) * 2, (paulis[0],) * 2]
+    values = kernels.operator_sandwiches(sites, operator, pairs)
+    expected = [
+        psi.conj() @ pauli_matrix(b) @ hamiltonian @ pauli_matrix(a) @ psi
+        for a, b in pairs
+    ]
+    np.testing.assert_allclose(values, expected, atol=1e-10)
+    assert kernels.operator_expectation(sites, operator) == pytest.approx(
+        psi.conj() @ hamiltonian @ psi
+    )

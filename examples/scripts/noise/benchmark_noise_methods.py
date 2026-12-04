@@ -47,6 +47,8 @@ OUTPUT = Path(__file__).with_name("benchmark_noise_methods.npz")
 VARIANTS = {
     "plain": {},
     "fold": {"fold_observable_faults": True},
+    "adjoint": {"first_order": "adjoint"},
+    "fold+adjoint": {"fold_observable_faults": True, "first_order": "adjoint"},
 }
 
 
@@ -151,6 +153,8 @@ def run(nqubits, n_steps, kind, noise_kind, strength, variants, n_samples, refer
                 "n_transitions": result.n_transitions,
                 "stratum_weights": np.array(result.stratum_weights),
                 "min_fidelity": float(np.min(result.fidelities)),
+                "operator_bond": result.operator_bond,
+                "operator_fidelity": result.operator_fidelity,
                 "time": elapsed,
             }
         )
@@ -170,7 +174,7 @@ def main():
     args = parser.parse_args()
 
     header = (
-        f"{'variant':>7} {'n':>3} {'L':>2} {'obs':>4} {'noise':>5} {'p':>7} | {'R':>4} {'F':>5} "
+        f"{'variant':>12} {'n':>3} {'L':>2} {'obs':>4} {'noise':>5} {'p':>7} | {'R':>4} {'F':>5} "
         f"{'lam':>6} | {'mean':>9} {'stderr':>8} {'exact':>9} | {'patt':>5} "
         f"{'k>=2':>7} | {'time':>7} {'t ref':>7}"
     )
@@ -189,7 +193,7 @@ def main():
 
 def _print(row):
     print(
-        f"{row['variant']:>7} {row['nqubits']:>3} {row['n_steps']:>2} {row['observable']:>4} "
+        f"{row['variant']:>12} {row['nqubits']:>3} {row['n_steps']:>2} {row['observable']:>4} "
         f"{row['noise'][:5]:>5} {row['strength']:>7.0e} | "
         f"{row['n_rotations']:>4} {row['n_faults']:>5} {row['lam']:>6.3f} | "
         f"{row['mean']:>+9.5f} {row['stderr']:>8.1e} {row['exact']:>+9.5f} | "

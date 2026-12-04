@@ -948,17 +948,194 @@ def operator_expectation(mps_sites, operator_sites, linalg: Linalg = NUMPY) -> c
     # (bra_bond, operator_bond, ket_bond)
     environment = array_module.ones((1, 1, 1), dtype=mps_sites[0].dtype)
     for state_site, operator_site in zip(mps_sites, operator_sites):
-        # (operator_left, out, in, operator_right)
-        operator_site = operator_site.reshape(
-            operator_site.shape[0], 2, 2, operator_site.shape[-1]
+        environment = _operator_transfer_right(
+            environment, state_site, operator_site, state_site, array_module
         )
-        # (bra_left, operator_left, in, ket_right)
-        partial = array_module.tensordot(environment, state_site, axes=(2, 0))
-        # (bra_left, ket_right, out, operator_right)
-        partial = array_module.tensordot(partial, operator_site, axes=([1, 2], [0, 2]))
-        # (bra_right, ket_right, operator_right)
-        partial = array_module.tensordot(
-            state_site.conj(), partial, axes=([0, 1], [0, 2])
-        )
-        environment = partial.transpose(0, 2, 1)
     return complex(environment[0, 0, 0])
+
+
+def _operator_transfer_right(
+    environment, bra_site, operator_site, ket_site, array_module=np
+):
+    """Extend a left environment of ``<bra|O|ket>`` over one more site.
+
+    Args:
+        environment: left environment ``(bra_bond, operator_bond, ket_bond)``.
+        bra_site: bra site tensor ``(left_bond, 2, right_bond)``; it is
+            conjugated here.
+        operator_site: MPO site tensor ``(left_bond, 4, right_bond)``, the
+            middle index ``2 * out + in``.
+        ket_site: ket site tensor ``(left_bond, 2, right_bond)``.
+        array_module: array module the tensors live on.
+
+    Returns:
+        The environment including this site, ``(bra_right_bond,
+        operator_right_bond, ket_right_bond)``.
+    """
+    # (operator_left, out, in, operator_right)
+    operator_site = operator_site.reshape(
+        operator_site.shape[0], 2, 2, operator_site.shape[-1]
+    )
+    # (bra_left, operator_left, in, ket_right)
+    partial = array_module.tensordot(environment, ket_site, axes=(2, 0))
+    # (bra_left, ket_right, out, operator_right)
+    partial = array_module.tensordot(partial, operator_site, axes=([1, 2], [0, 2]))
+    # (bra_right, ket_right, operator_right)
+    partial = array_module.tensordot(bra_site.conj(), partial, axes=([0, 1], [0, 2]))
+    return partial.transpose(0, 2, 1)
+
+
+def _operator_transfer_left(
+    environment, bra_site, operator_site, ket_site, array_module=np
+):
+    """Extend a right environment of ``<bra|O|ket>`` over one more site.
+
+    The mirror image of :func:`_operator_transfer_right`: ``environment`` is
+    ``(bra_bond, operator_bond, ket_bond)`` on the site's right bonds, and the
+    result is on its left bonds.
+    """
+    operator_site = operator_site.reshape(
+        operator_site.shape[0], 2, 2, operator_site.shape[-1]
+    )
+    # (ket_left, in, bra_right, operator_right)
+    partial = array_module.tensordot(ket_site, environment, axes=(2, 2))
+    # (ket_left, bra_right, operator_left, out)
+    partial = array_module.tensordot(partial, operator_site, axes=([1, 3], [2, 3]))
+    # (bra_left, ket_left, operator_left)
+    partial = array_module.tensordot(bra_site.conj(), partial, axes=([1, 2], [3, 1]))
+    return partial.transpose(0, 2, 1)
+
+
+def operator_sandwiches(
+    mps_sites, operator_sites, pairs, linalg: Linalg = NUMPY
+) -> np.ndarray:
+    """Compute the unnormalized ``<psi|B O A|psi>`` for many Pauli pairs.
+
+    ``A`` acts on the ket and ``B`` on the bra, so with ``A = B = P`` this is
+    the expectation value of ``O`` in ``P|psi>``. As in
+    :func:`pauli_transitions`, the left and right environments of
+    ``<psi|O|psi>`` are built once, each only as far as the pairs need, and
+    each pair contracts only the sites from the first to the last
+    non-identity letter of ``A`` and ``B`` between them. Neither the state
+    nor the operator has to be in any particular gauge.
+
+    Args:
+        mps_sites: state site tensors ``(left_bond, 2, right_bond)``.
+        operator_sites: MPO site tensors ``(left_bond, 4, right_bond)``, the
+            middle index ``2 * out + in``.
+        pairs: ``(A, B)`` Pauli strings, one letter per site.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        Complex numpy array with ``<psi|B O A|psi>`` for each pair.
+
+    Example:
+        With ``O = Z`` on one qubit in ``|0>``, a bit flip on both sides
+        flips the sign::
+
+            import numpy as np
+            from mpstab.engines.tensor_networks._core import kernels
+
+            state = [np.array([1, 0], dtype=complex).reshape(1, 2, 1)]
+            z = [np.diag([1, -1]).astype(complex).reshape(1, 4, 1)]
+            print(kernels.operator_sandwiches(state, z, [("I", "I"), ("X", "X")]))
+    """
+    array_module = linalg.xp
+    n_sites = len(mps_sites)
+    if len(operator_sites) != n_sites:
+        raise ValueError(
+            f"The operator acts on {len(operator_sites)} sites, "
+            f"the state has {n_sites}."
+        )
+    windows = []
+    for ket_pauli, bra_pauli in pairs:
+        ends = [w for w in (bounds(ket_pauli), bounds(bra_pauli)) if w is not None]
+        windows.append(
+            (min(w[0] for w in ends), max(w[1] for w in ends)) if ends else (0, 0)
+        )
+    trivial = array_module.ones((1, 1, 1), dtype=mps_sites[0].dtype)
+    left = [trivial]
+    for site in range(max((start for start, _ in windows), default=0)):
+        left.append(
+            _operator_transfer_right(
+                left[-1],
+                mps_sites[site],
+                operator_sites[site],
+                mps_sites[site],
+                array_module,
+            )
+        )
+    right = {n_sites: trivial}
+    for site in range(n_sites - 1, min((end for _, end in windows), default=0), -1):
+        right[site] = _operator_transfer_left(
+            right[site + 1],
+            mps_sites[site],
+            operator_sites[site],
+            mps_sites[site],
+            array_module,
+        )
+
+    values = np.empty(len(pairs), dtype=complex)
+    for index, ((ket_pauli, bra_pauli), (start, end)) in enumerate(zip(pairs, windows)):
+        environment = left[start]
+        for site in range(start, end + 1):
+            environment = _operator_transfer_right(
+                environment,
+                apply_pauli(mps_sites[site], bra_pauli[site], array_module),
+                operator_sites[site],
+                apply_pauli(mps_sites[site], ket_pauli[site], array_module),
+                array_module,
+            )
+        values[index] = complex(array_module.sum(environment * right[end + 1]))
+    return values
+
+
+def pauli_sum_operator(
+    paulis,
+    weights,
+    max_bond: int | None,
+    cutoff: float,
+    linalg: Linalg = NUMPY,
+) -> tuple[list, int]:
+    """Build ``sum_t w_t P_t`` as compressed MPO site arrays.
+
+    The terms are stacked into one MPO of bond dimension ``len(paulis)``,
+    diagonal in the bonds, which is then brought to canonical form and
+    truncated in one sweep, as the kernels of this module store operators.
+
+    Args:
+        paulis: Pauli strings ``P_t``, all of the same length; the identity
+            string is allowed.
+        weights: the matching coefficients ``w_t``.
+        max_bond: largest bond dimension kept, or ``None`` for no cap.
+        cutoff: ``"rsum2"`` truncation cutoff.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        ``(operator_sites, center)``: ``(left_bond, 4, right_bond)`` site
+        arrays, the middle index ``2 * out + in``, in mixed canonical form for
+        the Frobenius inner product around ``center``.
+    """
+    paulis, weights = list(paulis), np.asarray(weights, dtype=complex)
+    n_sites, n_terms = len(paulis[0]), len(paulis)
+    letters = np.array(
+        [[PAULI_MATRICES[p].reshape(4) for p in pauli] for pauli in paulis],
+        dtype=complex,
+    )  # (term, site, 4)
+    if n_sites == 1:
+        return [linalg.asarray((weights @ letters[:, 0]).reshape(1, 4, 1))], 0
+    operator_sites = []
+    for site in range(n_sites):
+        if site == 0:
+            tensor = letters[:, site].T[None, :, :]  # (1, 4, term)
+        elif site == n_sites - 1:
+            tensor = (weights[:, None] * letters[:, site])[:, :, None]
+        else:
+            tensor = np.zeros((n_terms, 4, n_terms), dtype=complex)
+            tensor[np.arange(n_terms), :, np.arange(n_terms)] = letters[:, site]
+        operator_sites.append(linalg.asarray(tensor))
+    center = move_center(operator_sites, n_sites - 1, 0, linalg)
+    center = _truncate_window(
+        operator_sites, (0, n_sites - 1), True, max_bond, cutoff, linalg
+    )
+    return operator_sites, center

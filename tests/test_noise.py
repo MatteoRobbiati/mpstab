@@ -10,7 +10,7 @@ from qibo import Circuit, gates
 
 import mpstab.models.noise
 from mpstab import HSMPO
-from mpstab.engines import QuimbEngine
+from mpstab.engines import NativeTensorNetworkEngine, QuimbEngine
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
 from mpstab.models.noise import (
     AmplitudeDampingError,
@@ -1059,3 +1059,94 @@ def test_folding_matches_density_matrix(kind):
     assert abs(new.mean - exact) <= 4 * new.stderr + 1e-10
     assert abs(new.mean - old.mean) <= 4 * np.hypot(new.stderr, old.stderr) + 1e-10
     assert new.stratum_weights[2] <= old.stratum_weights[2] + 1e-15
+
+
+# -- First-order stratum by a forward and a backward pass --------------------------
+
+
+@pytest.mark.parametrize("kind", list(_noise_models()))
+def test_adjoint_first_order_matches_replay_and_density_matrix(kind):
+    """Same samples, same k = 1 values: the two paths agree to rounding."""
+    ansatz = _kicked_ising()
+    noise = _noise_models()[kind]
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    replay = hsmpo.noisy_expectation(OBSERVABLE, noise, n_samples=2000, seed=16)
+    adjoint = hsmpo.noisy_expectation(
+        OBSERVABLE, noise, n_samples=2000, seed=16, first_order="adjoint"
+    )
+    assert adjoint.mean == pytest.approx(replay.mean, abs=1e-10)
+    assert adjoint.stderr == pytest.approx(replay.stderr, abs=1e-12)
+    assert adjoint.n_patterns <= replay.n_patterns
+    assert adjoint.operator_fidelity == pytest.approx(1.0, abs=1e-10)
+    exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
+    assert abs(adjoint.mean - exact) <= 4 * adjoint.stderr + 1e-10
+
+
+@pytest.mark.parametrize("make_ansatz", ANSATZE)
+def test_adjoint_single_kraus_location_is_exact(make_ansatz):
+    circuit = make_ansatz().circuit
+    hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    observable = dict(OBSERVABLE, IIIII=0.2, IIIIZ=0.5)
+    rng = np.random.default_rng(17)
+    two_qubit = [i for i, g in enumerate(circuit.queue) if len(g.qubits) == 2]
+    events = [
+        AmplitudeDampingError(0.3)._event(-1, (2,), 5),
+        ThermalRelaxationError(1.0, 0.6, 0.4, 0.2)._event(3, (4,), 5),
+        KrausChannel(
+            two_qubit[0], circuit.queue[two_qubit[0]].qubits, _random_kraus(rng)
+        ),
+        PauliChannel(two_qubit[-1], (0, 1), {"ZZ": 0.1, "XY": 0.05}),
+    ]
+    for event in events:
+        compiled = compile_noise(hsmpo, [event])
+        result = noisy_expectation(compiled, observable, first_order="adjoint")
+        assert result.n_patterns == 1
+        exact = _events_exact(circuit, [event], observable)
+        assert result.mean == pytest.approx(exact, abs=1e-10)
+
+
+def test_adjoint_with_fold_and_coherent_errors():
+    ansatz = _hardware_efficient()
+    events = _coherent(ansatz.circuit, np.random.default_rng(18))
+    events += _correlated(ansatz.circuit, np.random.default_rng(19))
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    compiled = compile_noise(hsmpo, events)
+    options = dict(n_samples=1500, seed=20, fold_observable_faults=True)
+    replay = noisy_expectation(compiled, OBSERVABLE, **options)
+    adjoint = noisy_expectation(compiled, OBSERVABLE, first_order="adjoint", **options)
+    assert adjoint.mean == pytest.approx(replay.mean, abs=1e-10)
+    exact = _exact_expectation(ansatz.circuit, events, OBSERVABLE)
+    assert abs(adjoint.mean - exact) <= 4 * adjoint.stderr + 1e-10
+
+
+def test_adjoint_operator_bond_cap():
+    ansatz = KickedIsing(nqubits=6, n_steps=3, theta_h=0.8, theta_z=0.3, theta_j=0.4)
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    noise = NoiseModel().add(DepolarizingError(0.01))
+    observable = {"I" * q + "Z" + "I" * (5 - q): 1.0 for q in range(6)}
+    full = hsmpo.noisy_expectation(
+        observable, noise, n_samples=0, first_order="adjoint"
+    )
+    capped = hsmpo.noisy_expectation(
+        observable, noise, n_samples=0, first_order="adjoint", operator_bond=4
+    )
+    assert full.operator_bond > 4 and full.operator_fidelity == pytest.approx(1.0)
+    assert capped.operator_bond == 4 and capped.operator_fidelity < 1.0
+    replay = hsmpo.noisy_expectation(observable, noise, n_samples=0)
+    assert full.mean == pytest.approx(replay.mean, abs=1e-10)
+    # Truncating the operator only touches the k = 1 values.
+    assert abs(capped.mean - replay.mean) < 0.1 * full.stratum_weights[1]
+
+
+def test_adjoint_falls_back_without_a_site_view():
+    ansatz = _kicked_ising()
+    noise = NoiseModel().add(DepolarizingError(0.01))
+    hsmpo = HSMPO(ansatz, tn_engine=NativeTensorNetworkEngine())
+    replay = hsmpo.noisy_expectation(OBSERVABLE, noise, n_samples=200, seed=21)
+    adjoint = hsmpo.noisy_expectation(
+        OBSERVABLE, noise, n_samples=200, seed=21, first_order="adjoint"
+    )
+    assert adjoint.mean == replay.mean
+    assert np.isnan(adjoint.operator_fidelity)
+    with pytest.raises(ValueError, match="first_order"):
+        hsmpo.noisy_expectation(OBSERVABLE, noise, first_order="backward")
