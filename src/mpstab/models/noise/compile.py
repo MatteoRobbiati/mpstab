@@ -191,6 +191,85 @@ class CompiledNoise:
             ).any(axis=1)
             coherent = np.zeros(0, dtype=bool)
 
+        return self._subset(kept, relevant, coherent)
+
+    def fold_observable_faults(
+        self, dressed_paulis: Sequence[str]
+    ) -> tuple[CompiledNoise, np.ndarray]:
+        """
+        Integrate out the locations whose faults only flip observable signs.
+
+        A fault that flips no rotation, and commutes with the Paulis of every
+        later coherence, moves unchanged to the observable, where it multiplies
+        each term it anticommutes with by ``-1``. A location all of whose faults
+        are of this kind, and which has no coherences, therefore multiplies
+        term ``t`` by ``1 - 2 q_t``, with ``q_t`` the summed probability of its
+        faults anticommuting with it, whatever the other locations do. Those
+        locations are removed and their factors returned, to multiply the
+        coefficients with, as :meth:`~mpstab.models.noise.NoiseModel.readout_maps`
+        does for readout errors. A location mixing such faults with others is
+        left as it is. This is exact.
+
+        Args:
+            dressed_paulis: dressed observable terms, from
+                :meth:`dress_observable`.
+
+        Returns:
+            ``(compiled, factors)``: a new :class:`CompiledNoise` without those
+            locations, and the product of their factors for each term, shape
+            ``(len(dressed_paulis),)``.
+
+        Example::
+
+            from qibo import Circuit, gates
+            from mpstab import HSMPO
+            from mpstab.models.noise.compile import compile_noise
+            from mpstab.models.noise.events import PauliChannel
+
+            circuit = Circuit(1)
+            circuit.add(gates.RY(0, theta=0.4))
+            # After the last rotation, a bit flip only flips the sign of Z.
+            events = [PauliChannel(after_gate=0, qubits=(0,), probs={"X": 0.1})]
+            compiled = compile_noise(HSMPO(circuit), events)
+            dressed = [pauli for pauli, _ in compiled.dress_observables(["Z"])]
+            folded, factors = compiled.fold_observable_faults(dressed)
+            print(len(folded.fault_probs), factors)  # 0 [0.8]
+        """
+        dressed_paulis = list(dressed_paulis)
+        n_locations = len(self.location_probs)
+        movable = ~self.flips.any(axis=1)
+        if len(self.coherence_weights):
+            later = self.coherence_location[None, :] > self.fault_location[:, None]
+            crossed = anticommutation(
+                self.fault_paulis, self.coherence_ket, self.nqubits
+            ) | anticommutation(self.fault_paulis, self.coherence_bra, self.nqubits)
+            movable &= ~(crossed & later).any(axis=1)
+
+        blocked = np.zeros(n_locations, dtype=bool)
+        blocked[self.fault_location[~movable]] = True
+        blocked[self.coherence_location] = True
+        folded = ~blocked[self.fault_location]
+
+        anticommuting = np.zeros((n_locations, len(dressed_paulis)))
+        np.add.at(
+            anticommuting,
+            self.fault_location[folded],
+            self.fault_probs[folded, None]
+            * self.observable_flips(dressed_paulis)[folded],
+        )
+        factors = np.prod(1.0 - 2.0 * anticommuting[~blocked], axis=0)
+        reduced = self._subset(
+            np.arange(len(self.generators)),
+            ~folded,
+            np.ones(len(self.coherence_weights), dtype=bool),
+        )
+        return reduced, factors
+
+    def _subset(self, kept, relevant, coherent) -> CompiledNoise:
+        """
+        The rotations ``kept`` (indices), the faults and coherences marked in
+        the masks ``relevant`` and ``coherent``, and the locations they leave.
+        """
         old_locations = np.union1d(
             self.fault_location[relevant], self.coherence_location[coherent]
         )

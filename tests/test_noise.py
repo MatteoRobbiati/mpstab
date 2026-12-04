@@ -940,3 +940,122 @@ def test_causal_cone_drops_unreachable_kraus_locations():
     result = hsmpo.noisy_expectation("ZZII", noise, n_samples=3000, seed=12)
     exact = _model_expectation_exact(noise, circuit, {"ZZII": 1.0})
     assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+
+
+# -- Folding observable-only faults -----------------------------------------------
+
+
+def _noise_models():
+    """One noise model per kind of channel, each strong enough to matter."""
+    line = [(q, q + 1) for q in range(4)]
+    two_qubit = (gates.CZ, gates.CNOT)
+    return {
+        "pauli": NoiseModel().add(PauliError({"X": 0.004, "Y": 0.002, "Z": 0.008})),
+        "depolarizing": NoiseModel().add(DepolarizingError(0.01)),
+        "correlated": NoiseModel()
+        .add(PauliError({"Z": 0.005}))
+        .add(PauliError({"ZZ": 0.01, "XX": 0.003}), two_qubit),
+        "crosstalk": NoiseModel()
+        .add(PauliError({"Z": 0.004}))
+        .add_crosstalk(PauliError({"ZZ": 0.01}), line, two_qubit)
+        .add_crosstalk(CoherentError("ZZ", 0.04), line, two_qubit),
+        "idle": NoiseModel()
+        .add(DepolarizingError(0.005))
+        .add_idle(PauliError({"Z": 0.01}))
+        .add_idle(CoherentError("ZZ", 0.03), coupling=line),
+        "amplitude_damping": NoiseModel()
+        .add(PauliError({"X": 0.003, "Z": 0.005}))
+        .add_idle(AmplitudeDampingError(0.01))
+        .add(AmplitudeDampingError(0.02), two_qubit),
+        "thermal_relaxation": NoiseModel()
+        .add(PauliError({"Z": 0.004}))
+        .add(
+            ThermalRelaxationError(t1=1.0, t2=0.8, time=0.01, excited_population=0.05)
+        ),
+    }
+
+
+def test_fold_observable_faults_by_hand():
+    circuit = Circuit(2)
+    circuit.add(gates.RY(0, theta=0.4))
+    circuit.add(gates.CNOT(0, 1))
+    events = [
+        # After the last gate: it can only flip the observable's signs.
+        PauliChannel(1, (0, 1), {"XI": 0.1, "ZZ": 0.05}),
+        # Before the RY: both faults anticommute with its generator.
+        PauliChannel(-1, (0,), {"X": 0.02, "Z": 0.03}),
+    ]
+    compiled = compile_noise(HSMPO(circuit), events)
+    dressed = [pauli for pauli, _ in compiled.dress_observables(["ZI", "IZ", "XX"])]
+    folded, factors = compiled.fold_observable_faults(dressed)
+
+    # The initial-state location flips the RY and stays; the last one folds.
+    assert list(folded.fault_probs) == [0.02, 0.03]
+    flips = anticommutation(compiled.fault_paulis[2:], dressed, 2)
+    expected = 1 - 2 * (np.array([0.1, 0.05]) @ flips)
+    assert factors == pytest.approx(expected)
+
+
+def test_folding_after_the_last_rotation_is_exact():
+    """Noise after the last magic gate folds away whole: nothing left to sample."""
+    circuit = _hardware_efficient().circuit
+    n_gates = len(circuit.queue)
+    for q in range(5):
+        circuit.add(gates.H(q))
+    for q in range(4):
+        circuit.add(gates.CNOT(q, q + 1))
+    rng = np.random.default_rng(13)
+    events = _correlated(circuit, rng)
+    events = [e for e in events if e.after_gate >= n_gates]
+    events += _depolarizing(circuit, 0.02)[-8:]
+    hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    compiled = compile_noise(hsmpo, events)
+
+    result = noisy_expectation(compiled, OBSERVABLE, fold_observable_faults=True)
+    assert result.stratum_weights == pytest.approx((1.0, 0.0, 0.0))
+    assert result.n_samples == 0
+    exact = _events_exact(circuit, events, OBSERVABLE)
+    assert result.mean == pytest.approx(exact, abs=1e-10)
+    assert noisy_expectation(compiled, OBSERVABLE, seed=0).stratum_weights[2] > 0
+
+
+@pytest.mark.parametrize("ordering", ["fault_first", "damping_first"])
+def test_folding_respects_later_coherences(ordering):
+    """
+    A bit flip anticommutes with the damping's ``(I, Z)`` coherence: before
+    the damping it must stay, after it it folds.
+    """
+    circuit = Circuit(1)
+    circuit.add(gates.RY(0, theta=0.9))
+    flip = PauliChannel(0, (0,), {"X": 0.1})
+    damping = AmplitudeDampingError(0.3)._event(0, (0,), 1)
+    events = [flip, damping] if ordering == "fault_first" else [damping, flip]
+    hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    compiled = compile_noise(hsmpo, events)
+    folded, _ = compiled.fold_observable_faults(["Z"])
+    assert len(folded.location_probs) == (2 if ordering == "fault_first" else 1)
+
+    exact = _events_exact(circuit, events, {"Z": 1.0})
+    result = noisy_expectation(
+        compiled, "Z", n_samples=4000, seed=14, fold_observable_faults=True
+    )
+    if ordering == "damping_first":
+        assert result.n_samples == 0
+        assert result.mean == pytest.approx(exact, abs=1e-10)
+    else:
+        assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+
+
+@pytest.mark.parametrize("kind", list(_noise_models()))
+def test_folding_matches_density_matrix(kind):
+    ansatz = _kicked_ising()
+    noise = _noise_models()[kind]
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
+    old = hsmpo.noisy_expectation(OBSERVABLE, noise, n_samples=2000, seed=15)
+    new = hsmpo.noisy_expectation(
+        OBSERVABLE, noise, n_samples=2000, seed=15, fold_observable_faults=True
+    )
+    assert abs(new.mean - exact) <= 4 * new.stderr + 1e-10
+    assert abs(new.mean - old.mean) <= 4 * np.hypot(new.stderr, old.stderr) + 1e-10
+    assert new.stratum_weights[2] <= old.stratum_weights[2] + 1e-15

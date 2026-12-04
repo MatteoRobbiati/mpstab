@@ -521,6 +521,7 @@ class HSMPO:
         n_samples: int = 1000,
         seed: int | None = None,
         n_workers: int = 1,
+        fold_observable_faults: bool = False,
     ):
         """
         Expectation value of ``observable`` on the circuit with ``noise``.
@@ -545,6 +546,9 @@ class HSMPO:
             n_workers: processes evaluating the fault patterns in parallel. The
                 result does not depend on it; each extra process costs about a
                 second to start, so use it for large runs.
+            fold_observable_faults: integrate out exactly the noise locations
+                whose faults only flip the observable's signs, multiplying its
+                terms instead, which lowers the sampled weight and the error.
 
         Returns:
             :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``
@@ -558,7 +562,12 @@ class HSMPO:
         constant, terms = noise.readout_observable(observable, self.nqubits)
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
         result = noisy_expectation(
-            compiled, terms, n_samples=n_samples, seed=seed, n_workers=n_workers
+            compiled,
+            terms,
+            n_samples=n_samples,
+            seed=seed,
+            n_workers=n_workers,
+            fold_observable_faults=fold_observable_faults,
         )
         return replace(result, mean=result.mean + constant)
 

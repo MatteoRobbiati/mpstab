@@ -42,6 +42,12 @@ REFERENCE_QUBITS = 10
 MAX_BOND = 64
 N_SAMPLES = 1000
 OUTPUT = Path(__file__).with_name("benchmark_noise_methods.npz")
+#: Ways of running noisy_expectation, as keyword arguments; each case runs
+#: every selected variant back to back, so they share the machine load.
+VARIANTS = {
+    "plain": {},
+    "fold": {"fold_observable_faults": True},
+}
 
 
 def kicked_ising(nqubits, n_steps):
@@ -102,23 +108,19 @@ def cases(qubits, steps):
             yield REFERENCE_QUBITS, min(steps), "Zsum", "damping", gamma
 
 
-def run(nqubits, n_steps, kind, noise_kind, strength, n_samples, reference):
+def run(nqubits, n_steps, kind, noise_kind, strength, variants, n_samples, reference):
     ansatz = kicked_ising(nqubits, n_steps)
     hsmpo = HSMPO(ansatz, max_bond_dimension=MAX_BOND)
     noise = noise_model(noise_kind, strength)
     terms = observable(kind, nqubits)
     n_rotations, n_faults, lam, n_coherences = cone_size(hsmpo, noise, terms)
 
-    start = time.perf_counter()
-    result = hsmpo.noisy_expectation(terms, noise, n_samples=n_samples, seed=0)
-    elapsed = time.perf_counter() - start
-
     exact, exact_time = np.nan, np.nan
     if reference and nqubits <= REFERENCE_QUBITS:
         start = time.perf_counter()
         exact = float(exact_value(ansatz.circuit, noise, terms))
         exact_time = time.perf_counter() - start
-    return {
+    case = {
         "nqubits": nqubits,
         "n_steps": n_steps,
         "observable": kind,
@@ -128,16 +130,31 @@ def run(nqubits, n_steps, kind, noise_kind, strength, n_samples, reference):
         "n_faults": n_faults,
         "n_coherences": n_coherences,
         "lam": lam,
-        "mean": result.mean,
-        "stderr": result.stderr,
-        "n_patterns": result.n_patterns,
-        "n_transitions": result.n_transitions,
-        "stratum_weights": np.array(result.stratum_weights),
-        "min_fidelity": float(np.min(result.fidelities)),
-        "time": elapsed,
         "exact": exact,
         "exact_time": exact_time,
     }
+
+    rows = []
+    for variant in variants:
+        start = time.perf_counter()
+        result = hsmpo.noisy_expectation(
+            terms, noise, n_samples=n_samples, seed=0, **VARIANTS[variant]
+        )
+        elapsed = time.perf_counter() - start
+        rows.append(
+            {
+                "variant": variant,
+                **case,
+                "mean": result.mean,
+                "stderr": result.stderr,
+                "n_patterns": result.n_patterns,
+                "n_transitions": result.n_transitions,
+                "stratum_weights": np.array(result.stratum_weights),
+                "min_fidelity": float(np.min(result.fidelities)),
+                "time": elapsed,
+            }
+        )
+    return rows
 
 
 def main():
@@ -145,12 +162,15 @@ def main():
     parser.add_argument("--qubits", type=int, nargs="+", default=[10, 20, 40])
     parser.add_argument("--steps", type=int, nargs="+", default=[4, 6])
     parser.add_argument("--n-samples", type=int, default=N_SAMPLES)
+    parser.add_argument(
+        "--variants", nargs="+", choices=list(VARIANTS), default=["plain"]
+    )
     parser.add_argument("--no-reference", action="store_true")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
 
     header = (
-        f"{'n':>3} {'L':>2} {'obs':>4} {'noise':>5} {'p':>7} | {'R':>4} {'F':>5} "
+        f"{'variant':>7} {'n':>3} {'L':>2} {'obs':>4} {'noise':>5} {'p':>7} | {'R':>4} {'F':>5} "
         f"{'lam':>6} | {'mean':>9} {'stderr':>8} {'exact':>9} | {'patt':>5} "
         f"{'k>=2':>7} | {'time':>7} {'t ref':>7}"
     )
@@ -158,19 +178,25 @@ def main():
     print("-" * len(header))
     rows = []
     for case in cases(args.qubits, args.steps):
-        row = run(*case, args.n_samples, not args.no_reference)
-        rows.append(row)
-        print(
-            f"{row['nqubits']:>3} {row['n_steps']:>2} {row['observable']:>4} "
-            f"{row['noise'][:5]:>5} {row['strength']:>7.0e} | "
-            f"{row['n_rotations']:>4} {row['n_faults']:>5} {row['lam']:>6.3f} | "
-            f"{row['mean']:>+9.5f} {row['stderr']:>8.1e} {row['exact']:>+9.5f} | "
-            f"{row['n_patterns']:>5} {row['stratum_weights'][2]:>7.4f} | "
-            f"{row['time']:>6.2f}s {row['exact_time']:>6.2f}s",
-            flush=True,
-        )
-        np.savez(args.output, **{key: np.array([r[key] for r in rows]) for key in row})
+        for row in run(*case, args.variants, args.n_samples, not args.no_reference):
+            rows.append(row)
+            _print(row)
+            np.savez(
+                args.output, **{key: np.array([r[key] for r in rows]) for key in row}
+            )
     print(f"\nsaved to {args.output}")
+
+
+def _print(row):
+    print(
+        f"{row['variant']:>7} {row['nqubits']:>3} {row['n_steps']:>2} {row['observable']:>4} "
+        f"{row['noise'][:5]:>5} {row['strength']:>7.0e} | "
+        f"{row['n_rotations']:>4} {row['n_faults']:>5} {row['lam']:>6.3f} | "
+        f"{row['mean']:>+9.5f} {row['stderr']:>8.1e} {row['exact']:>+9.5f} | "
+        f"{row['n_patterns']:>5} {row['stratum_weights'][2]:>7.4f} | "
+        f"{row['time']:>6.2f}s {row['exact_time']:>6.2f}s",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

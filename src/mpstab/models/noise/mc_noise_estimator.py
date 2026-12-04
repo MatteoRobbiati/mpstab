@@ -83,6 +83,7 @@ def noisy_expectation(
     seed: int | None = None,
     light_cone: bool = True,
     n_workers: int = 1,
+    fold_observable_faults: bool = False,
 ) -> NoisyExpectation:
     """
     Expectation value of ``observable`` on the noisy circuit.
@@ -108,6 +109,12 @@ def noisy_expectation(
             (:attr:`~mpstab.engines.TensorNetworkEngine.process_start_method`):
             ``"spawn"`` for a GPU engine, which needs the calling script's
             ``if __name__ == "__main__":`` guard.
+        fold_observable_faults: integrate out exactly the locations whose
+            faults only flip observable signs
+            (:meth:`~mpstab.models.noise.CompiledNoise.fold_observable_faults`),
+            before stratifying. This lowers the ``k >= 2`` weight and the
+            standard error; ``stratum_weights`` then count the remaining
+            locations only.
 
     Returns:
         The :class:`NoisyExpectation`.
@@ -133,10 +140,15 @@ def noisy_expectation(
     """
     constant, terms = pauli_terms(observable, compiled.nqubits)
     dressed = compiled.dress_observables(terms)
+    coefficients = np.array(list(terms.values()), dtype=float)
     if light_cone:
         compiled = compiled.restricted_to([pauli for pauli, _ in dressed])
+    if fold_observable_faults:
+        compiled, factors = compiled.fold_observable_faults(
+            [pauli for pauli, _ in dressed]
+        )
+        coefficients = coefficients * factors
     observable_flips = compiled.observable_flips([pauli for pauli, _ in dressed])
-    coefficients = np.array(list(terms.values()), dtype=float)
 
     null = 1.0 - compiled.location_probs
     mass = compiled.location_probs + compiled.coherence_mass
