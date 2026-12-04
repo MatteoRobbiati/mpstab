@@ -82,6 +82,13 @@ class CompiledNoise:
         bra_flips: boolean ``(C, R)`` matrix: the rotations ``B'`` flips.
         location_position: rotations applied before each location, shape
             ``(L,)``, nondecreasing.
+        location_event: index, in the events given to :func:`compile_noise`,
+            of the event each location comes from, shape ``(L,)``.
+        rotation_source: where each rotation comes from, shape ``(R,)``: the
+            index of its gate in ``ansatz.circuit.queue``, or ``-1 - e`` for
+            the coherent-rotation event ``e``.
+        rotation_sign: sign the Clifford frame puts on each rotation's angle,
+            shape ``(R,)``: ``angles = rotation_sign * gate angle``.
     """
 
     hsmpo: HSMPO
@@ -99,6 +106,9 @@ class CompiledNoise:
     ket_flips: np.ndarray | None = None
     bra_flips: np.ndarray | None = None
     location_position: np.ndarray | None = None
+    location_event: np.ndarray | None = None
+    rotation_source: np.ndarray | None = None
+    rotation_sign: np.ndarray | None = None
 
     def __post_init__(self):
         empty = np.zeros((0, len(self.generators)), dtype=bool)
@@ -299,6 +309,17 @@ class CompiledNoise:
                 if self.location_position is None
                 else np.searchsorted(kept, self.location_position[old_locations])
             ),
+            location_event=(
+                None
+                if self.location_event is None
+                else self.location_event[old_locations]
+            ),
+            rotation_source=(
+                None if self.rotation_source is None else self.rotation_source[kept]
+            ),
+            rotation_sign=(
+                None if self.rotation_sign is None else self.rotation_sign[kept]
+            ),
         )
 
     def _causal_cone(self, dressed_paulis: list[str]):
@@ -429,7 +450,7 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
     queue = hsmpo.ansatz.circuit.queue
 
     by_gate = defaultdict(list)
-    for event in events:
+    for event_index, event in enumerate(events):
         if not isinstance(event, (PauliChannel, CoherentRotation, KrausChannel)):
             raise NotImplementedError(
                 f"{type(event).__name__} is not supported: compile_noise handles "
@@ -442,14 +463,14 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
             )
         if isinstance(event, CoherentRotation):
             validate_pauli_string(event.generator, nqubits)
-        by_gate[event.after_gate].append(event)
+        by_gate[event.after_gate].append((event_index, event))
 
     # Everything to dress, as (pauli, number of Clifford gates before it).
     to_dress, breakpoints = [], []
-    rotations = []  # (index into to_dress, angle), in chain order
+    rotations = []  # (index into to_dress, angle, source), in chain order
     faults = []  # (index into to_dress, probability, location, chain position)
     coherences = []  # (ket index, bra index, weight, location, chain position)
-    location_probs, location_position = [], []
+    location_probs, location_position, location_event = [], [], []
     magic_gates = []
     n_cliffords = 0
 
@@ -459,9 +480,11 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
         return len(to_dress) - 1
 
     def add_events(index: int):
-        for event in by_gate.get(index, ()):
+        for event_index, event in by_gate.get(index, ()):
             if isinstance(event, CoherentRotation):
-                rotations.append((dress(event.generator), event.angle))
+                rotations.append(
+                    (dress(event.generator), event.angle, -1 - event_index)
+                )
                 continue
             if isinstance(event, KrausChannel):
                 terms, pairs = _kraus_terms(event, nqubits)
@@ -479,12 +502,15 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
                 )
             location_probs.append(sum(prob for _, prob in terms))
             location_position.append(len(rotations))
+            location_event.append(event_index)
 
     add_events(-1)
     for index, gate in enumerate(queue):
         if not gate.clifford and not isinstance(gate, gates.M):
             magic_gates.append(gate)
-            rotations.append((dress(gate_generator(gate, nqubits)), gate_angle(gate)))
+            rotations.append(
+                (dress(gate_generator(gate, nqubits)), gate_angle(gate), index)
+            )
         else:
             n_cliffords += 1
         add_events(index)
@@ -503,8 +529,8 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
     dressed = hsmpo.stab_engine.backpropagate_at(
         to_dress, breakpoints, hsmpo.clifford_circuit
     )
-    generators = [dressed[i][0] for i, _ in rotations]
-    angles = [dressed[i][1] * angle for i, angle in rotations]
+    generators = [dressed[i][0] for i, _, _ in rotations]
+    angles = [dressed[i][1] * angle for i, angle, _ in rotations]
     fault_paulis = [dressed[i][0] for i, _, _, _ in faults]
     fault_position = [position for _, _, _, position in faults]
     kets = [dressed[k][0] for k, _, _, _, _ in coherences]
@@ -537,6 +563,9 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
         ket_flips=later_flips(kets, coherence_position),
         bra_flips=later_flips(bras, coherence_position),
         location_position=np.array(location_position, dtype=int),
+        location_event=np.array(location_event, dtype=int),
+        rotation_source=np.array([source for _, _, source in rotations], dtype=int),
+        rotation_sign=np.array([dressed[i][1] for i, _, _ in rotations], dtype=float),
     )
 
 

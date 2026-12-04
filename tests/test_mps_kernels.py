@@ -540,3 +540,25 @@ def _dense_operator(operator, n_sites):
         list(range(0, 2 * n_sites, 2)) + list(range(1, 2 * n_sites, 2))
     )
     return dense.reshape(2**n_sites, 2**n_sites)
+
+
+def test_density_sites_and_trace_product():
+    sites = _random_sites(4)
+    psi = _dense(sites)
+    density = kernels.density_sites(sites)
+    np.testing.assert_allclose(
+        _dense_operator(density, 4), np.outer(psi, psi.conj()), atol=1e-12
+    )
+    paulis = _random_paulis(4, 4)
+    operator, _ = kernels.pauli_sum_operator(paulis, RNG.normal(size=4), None, 0.0)
+    expected = np.trace(np.outer(psi, psi.conj()) @ _dense_operator(operator, 4))
+    assert kernels.operator_trace_product(density, operator) == pytest.approx(expected)
+    assert kernels.operator_trace_product(operator, density) == pytest.approx(expected)
+    for left in (True, False):
+        product = kernels.multiply_pauli(operator, "XIYZ", left)
+        dense, pauli = _dense_operator(operator, 4), pauli_matrix("XIYZ")
+        np.testing.assert_allclose(
+            _dense_operator(product, 4),
+            pauli @ dense if left else dense @ pauli,
+            atol=1e-12,
+        )

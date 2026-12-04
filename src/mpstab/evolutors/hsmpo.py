@@ -25,7 +25,7 @@ from mpstab.gates import gate_angle, gate_generator
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
 from mpstab.models.noise.compile import compile_noise
-from mpstab.models.noise.heisenberg import heisenberg_expectation
+from mpstab.models.noise.heisenberg import heisenberg_expectation, noise_budget
 from mpstab.models.noise.mc_noise_estimator import noisy_expectation
 from mpstab.pauli import pauli_light_cone
 
@@ -528,6 +528,7 @@ class HSMPO:
         control_variates: bool = False,
         target_stderr: float | None = None,
         method: str = "sampling",
+        split: float = 0.0,
     ):
         """
         Expectation value of ``observable`` on the circuit with ``noise``.
@@ -575,6 +576,11 @@ class HSMPO:
                 deterministic, all fault orders at once, no quasi-probability,
                 and only truncated to ``operator_bond``. The sampling options
                 are then ignored.
+            split: with ``method="mpo"``, the fraction of the rotation chain
+                the noisy density matrix covers forward before meeting the
+                observable, which covers the rest backward. ``0.5`` halves the
+                depth each one sees, which keeps both bonds smaller on deep
+                circuits.
 
         Returns:
             :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``
@@ -588,7 +594,7 @@ class HSMPO:
         constant, terms = noise.readout_observable(observable, self.nqubits)
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
         if method == "mpo":
-            result = heisenberg_expectation(compiled, terms, operator_bond)
+            result = heisenberg_expectation(compiled, terms, operator_bond, split=split)
             return replace(result, mean=result.mean + constant)
         if method != "sampling":
             raise ValueError(f"method={method!r}: use 'sampling' or 'mpo'.")
@@ -605,6 +611,53 @@ class HSMPO:
             target_stderr=target_stderr,
         )
         return replace(result, mean=result.mean + constant)
+
+    def noise_budget(
+        self, observable: Observable, noise, operator_bond: int | None = None
+    ):
+        """
+        How much each error of ``noise`` moves the noisy value of
+        ``observable``, and its derivative with respect to every gate angle.
+
+        One forward pass of the noisy density matrix and one backward pass of
+        the observable, both as MPOs, give the noisy value, the exact change
+        when any single noise location is removed and the derivative with
+        respect to every magic gate and coherent error
+        (:func:`~mpstab.models.noise.heisenberg.noise_budget`).
+
+        Args:
+            observable: a Pauli string or any other format
+                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            noise: a :class:`~mpstab.models.noise.NoiseModel`.
+            operator_bond: bond cap of the two MPOs; ``None`` uses
+                :attr:`max_bond_dimension`.
+
+        Returns:
+            :class:`~mpstab.models.noise.heisenberg.NoiseBudget`. Its
+            ``location_event`` indexes ``noise.events(ansatz.circuit)``, its
+            ``rotation_source`` the gates of ``ansatz.circuit.queue``.
+
+        Example::
+
+            from mpstab import HSMPO, DepolarizingError, NoiseModel
+            from mpstab.models.ansatze import KickedIsing
+
+            ansatz = KickedIsing(nqubits=4, n_steps=1, theta_h=0.7)
+            noise = NoiseModel().add(DepolarizingError(1e-3))
+            budget = HSMPO(ansatz).noise_budget("ZIIZ", noise)
+            events = noise.events(ansatz.circuit)
+            worst = budget.location_gain.argmax()
+            print(events[budget.location_event[worst]])
+        """
+        if self.frame != "full":
+            raise ValueError(
+                "noise_budget places the noise on the circuit's gates, so it "
+                "needs clifford_frame='full'."
+            )
+        constant, terms = noise.readout_observable(observable, self.nqubits)
+        compiled = compile_noise(self, noise.events(self.ansatz.circuit))
+        budget = noise_budget(compiled, terms, operator_bond)
+        return replace(budget, mean=budget.mean + constant)
 
     def _evaluate_terms(self, terms: dict, backpropagated: list, state_mps) -> float:
         """

@@ -3,6 +3,7 @@
 import inspect
 import itertools
 import textwrap
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -32,7 +33,7 @@ from mpstab.models.noise.events import (
     NoiseEvent,
     PauliChannel,
 )
-from mpstab.models.noise.heisenberg import heisenberg_expectation
+from mpstab.models.noise.heisenberg import heisenberg_expectation, noise_budget
 from mpstab.models.noise.mc_noise_estimator import (
     PILOT_SAMPLES,
     _ControlVariates,
@@ -407,8 +408,10 @@ def _docstring_examples():
         getattr(mpstab.models.noise, name) for name in mpstab.models.noise.__all__
     ]
     objects += [compile_noise, noisy_expectation, heisenberg_expectation]
+    objects += [noise_budget, HSMPO.noise_budget]
     objects += [CompiledNoise.fold_observable_faults]
     objects += [kernels.operator_channel, kernels.operator_sandwiches]
+    objects += [kernels.operator_trace_product]
     objects += [PauliChannel, CoherentRotation, KrausChannel]
     objects += [anticommutation, pauli_light_cone]
     for obj in objects:
@@ -1338,3 +1341,105 @@ def test_heisenberg_mpo_light_cone_and_bond_cap():
     assert abs(capped.mean - cut.mean) < 0.05
     with pytest.raises(ValueError, match="method"):
         hsmpo.noisy_expectation(observable, noise, method="exact")
+
+
+# -- Forward density matrix, meeting in the middle, noise budget ---------------------
+
+
+@pytest.mark.parametrize("kind", list(_noise_models()))
+def test_split_passes_match_density_matrix(kind):
+    ansatz = _kicked_ising()
+    noise = _noise_models()[kind]
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
+    for split in (0.3, 0.5, 1.0):
+        result = hsmpo.noisy_expectation(OBSERVABLE, noise, method="mpo", split=split)
+        # Even at cutoff 0 the backends drop singular values below roundoff,
+        # s / s_max ~ 1e-7 (linalg.base._numerical_rank): harmless for an
+        # operator, but a nearly pure density matrix keeps real weight there.
+        assert result.mean == pytest.approx(exact, abs=1e-7)
+
+
+def _shifted(circuit, gate, shift):
+    """A copy of ``circuit`` with the angle of its ``gate``-th gate shifted."""
+    shifted = circuit.copy(deep=True)
+    shifted.queue[gate].parameters = (shifted.queue[gate].parameters[0] + shift,)
+    return shifted
+
+
+def _mpo_value(circuit, events, observable):
+    hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    return heisenberg_expectation(compile_noise(hsmpo, events), observable).mean
+
+
+@pytest.mark.parametrize("kind", ["depolarizing", "amplitude_damping", "crosstalk"])
+def test_noise_budget_gains_are_exact_removals(kind):
+    ansatz = _kicked_ising()
+    circuit = ansatz.circuit
+    events = _noise_models()[kind].events(circuit)
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    budget = noise_budget(compile_noise(hsmpo, events), OBSERVABLE)
+    assert budget.mean == pytest.approx(
+        _model_expectation_exact(_noise_models()[kind], circuit, OBSERVABLE), abs=1e-8
+    )
+    rng = np.random.default_rng(29)
+    for l in rng.choice(len(budget.location_gain), 5, replace=False):
+        e = budget.location_event[l]
+        without = _mpo_value(circuit, events[:e] + events[e + 1 :], OBSERVABLE)
+        assert budget.location_gain[l] == pytest.approx(without - budget.mean, abs=1e-9)
+    # Locations outside the light cone do not move the value at all.
+    outside = sorted(set(range(len(events))) - set(budget.location_event.tolist()))
+    outside = [e for e in outside if not isinstance(events[e], CoherentRotation)][:3]
+    for e in outside:
+        without = _mpo_value(circuit, events[:e] + events[e + 1 :], OBSERVABLE)
+        assert without == pytest.approx(budget.mean, abs=1e-9)
+
+
+def test_noise_budget_gradients_match_parameter_shift():
+    """The noise does not depend on the angles: the shift rule is exact."""
+    ansatz = _kicked_ising()
+    circuit = ansatz.circuit
+    noise = _noise_models()["crosstalk"].add_idle(AmplitudeDampingError(0.02))
+    events = noise.events(circuit)
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    budget = noise_budget(compile_noise(hsmpo, events), OBSERVABLE)
+    gates_checked = coherent_checked = 0
+    for source, gradient, gain in zip(
+        budget.rotation_source, budget.rotation_gradient, budget.rotation_gain
+    ):
+        if source >= 0 and gates_checked < 4:
+            plus = _mpo_value(_shifted(circuit, source, np.pi / 2), events, OBSERVABLE)
+            minus = _mpo_value(
+                _shifted(circuit, source, -np.pi / 2), events, OBSERVABLE
+            )
+            assert gradient == pytest.approx((plus - minus) / 2, abs=1e-9)
+            gates_checked += 1
+        elif source < 0 and coherent_checked < 3:
+            e = -1 - source
+            shifted = [
+                replace(event, angle=event.angle + shift) if i == e else event
+                for shift in (np.pi / 2, -np.pi / 2)
+                for i, event in [(e, events[e])]
+            ]
+            plus = _mpo_value(
+                circuit, events[:e] + shifted[:1] + events[e + 1 :], OBSERVABLE
+            )
+            minus = _mpo_value(
+                circuit, events[:e] + shifted[1:] + events[e + 1 :], OBSERVABLE
+            )
+            assert gradient == pytest.approx((plus - minus) / 2, abs=1e-9)
+            without = _mpo_value(circuit, events[:e] + events[e + 1 :], OBSERVABLE)
+            assert gain == pytest.approx(without - budget.mean, abs=1e-9)
+            coherent_checked += 1
+    assert gates_checked == 4 and coherent_checked == 3
+
+
+def test_hsmpo_noise_budget_with_readout():
+    ansatz = _hardware_efficient()
+    noise = NoiseModel().add(DepolarizingError(0.01)).add(ReadoutError(0.02, 0.05))
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    budget = hsmpo.noise_budget(OBSERVABLE, noise)
+    value = hsmpo.noisy_expectation(OBSERVABLE, noise, method="mpo")
+    assert budget.mean == pytest.approx(value.mean, abs=1e-12)
+    events = noise.events(ansatz.circuit)
+    assert all(0 <= e < len(events) for e in budget.location_event)

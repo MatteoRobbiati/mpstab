@@ -1268,3 +1268,90 @@ def pauli_sum_operator(
         operator_sites, (0, n_sites - 1), True, max_bond, cutoff, linalg
     )
     return operator_sites, center
+
+
+def density_sites(mps_sites, linalg: Linalg = NUMPY) -> list:
+    """Build ``|psi><psi|`` as MPO site arrays from the MPS of ``|psi>``.
+
+    Each site is ``psi[l, out, r] psi*[l', in, r']`` with the two bonds fused,
+    so a mixed-canonical MPS gives an operator in mixed canonical form for
+    the Frobenius inner product, around the same center.
+
+    Args:
+        mps_sites: state site tensors ``(left_bond, 2, right_bond)``.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        One ``(left_bond**2, 4, right_bond**2)`` array per site, the middle
+        index ``2 * out + in``.
+    """
+    sites = []
+    for site in mps_sites:
+        left_bond, _, right_bond = site.shape
+        sites.append(
+            linalg.xp.einsum("aob,cid->acoibd", site, site.conj()).reshape(
+                left_bond**2, 4, right_bond**2
+            )
+        )
+    return sites
+
+
+def operator_trace_product(a_sites, b_sites, linalg: Linalg = NUMPY) -> complex:
+    """Compute ``Tr(A B)`` for two MPOs, in any gauge.
+
+    Args:
+        a_sites: site tensors ``(left_bond, 4, right_bond)`` of ``A``, the
+            middle index ``2 * out + in``.
+        b_sites: site tensors of ``B``, as many as ``A``'s.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        ``Tr(A B) = sum A[o, i] B[i, o]``.
+
+    Example:
+        ``Tr(Z Z) = 2`` on one qubit::
+
+            import numpy as np
+            from mpstab.engines.tensor_networks._core import kernels
+
+            z = [np.diag([1, -1]).astype(complex).reshape(1, 4, 1)]
+            print(kernels.operator_trace_product(z, z))
+    """
+    array_module = linalg.xp
+    environment = array_module.ones((1, 1), dtype=a_sites[0].dtype)
+    for a_site, b_site in zip(a_sites, b_sites):
+        a_site = a_site.reshape(a_site.shape[0], 2, 2, a_site.shape[-1])
+        b_site = b_site.reshape(b_site.shape[0], 2, 2, b_site.shape[-1])
+        # (b_left, out, in, a_right)
+        partial = array_module.tensordot(environment, a_site, axes=(0, 0))
+        # A's out meets B's in, A's in meets B's out: (a_right, b_right)
+        environment = array_module.tensordot(
+            partial, b_site, axes=([0, 1, 2], [0, 2, 1])
+        )
+    return complex(environment[0, 0])
+
+
+def multiply_pauli(sites, pauli: str, left: bool, linalg: Linalg = NUMPY) -> list:
+    """Return ``P O`` (``left``) or ``O P`` as new MPO site arrays.
+
+    A Pauli string is a product of one-site matrices, so this only changes
+    the physical index of the sites where ``P`` is not the identity: no bond
+    grows and no truncation is needed. ``sites`` is left untouched.
+
+    Args:
+        sites: operator site tensors ``(left_bond, 4, right_bond)``.
+        pauli: Pauli string ``P``, one letter per site.
+        left: multiply on the left if ``True``, on the right otherwise.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        The site arrays of the product, sharing the untouched ones.
+    """
+    matrices = _LEFT_PAULI if left else _RIGHT_PAULI
+    result = list(sites)
+    for site, label in enumerate(pauli):
+        if label != "I":
+            dtype = np.result_type(sites[site].dtype, np.complex64)
+            matrix = linalg.asarray(matrices[label].astype(dtype))
+            result[site] = linalg.xp.einsum("pq,lqr->lpr", matrix, sites[site])
+    return result
