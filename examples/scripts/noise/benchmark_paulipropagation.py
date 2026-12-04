@@ -1,10 +1,12 @@
 """mpstab's noisy estimators against PauliPropagation.jl, as time to a target error.
 
 Model, the same for every method: a kicked Ising chain queued layer by layer
-(RX and RZ kicks, RZZ as CNOT RZ CNOT on even then odd bonds), single-qubit
-depolarizing ``PauliError({X, Y, Z: p/3})`` on every qubit of every RX
-(``p = 1e-3 * scale``) and of every CNOT (``p = 5e-3 * scale``), and a
-readout error on every qubit. Readout acts on the measured bits, so every
+(RX and RZ kicks, RZZ as CNOT RZ CNOT on even then odd bonds), noise on every
+qubit of every RX (strength ``1e-3 * scale``) and of every CNOT
+(``5e-3 * scale``), and a readout error on every qubit. The noise is
+single-qubit depolarizing ``PauliError({X, Y, Z: p/3})`` (``"pauli"``) or
+amplitude damping ``AmplitudeDampingError(gamma)``, which is not unital
+(``"damping"``). Readout acts on the measured bits, so every
 method gets the same readout-folded observable: a constant plus Pauli terms.
 
 Methods, each in its own subprocess, timed after imports and a warm-up run:
@@ -16,7 +18,9 @@ Methods, each in its own subprocess, timed after imports and a warm-up run:
   standard error of ``TARGETS``;
 - ``pp``: PauliPropagation.jl through juliacall, over ``min_abs_coeff`` (loose
   to tight) and ``max_weight`` (Inf, 10, 6); a setting slower than
-  ``--budget`` stops the tighter ones;
+  ``--budget`` stops the tighter ones. Its ``AmplitudeDampingNoise`` is
+  patched: version 0.4.1 sets a damped ``X`` or ``Y`` coefficient to
+  ``sqrt(1 - gamma)`` instead of multiplying it by that;
 - ``dm``: the qibo density matrix, up to ``--dm-max`` qubits.
 
 The time to an error ``eps`` is that of the fastest setting within ``eps`` of
@@ -61,6 +65,13 @@ SCANS = {
         for s in (4, 8)
         for n in (12, 20, 30, 40)
     ],
+    # Width first, so every curve grows together.
+    "qubits": [
+        dict(n=n, steps=6, scale=x, obs="ZZ_mid", noise=family)
+        for n in (4, 6, 8, 10, 12, 16, 20, 30, 40, 60)
+        for family in ("pauli", "damping")
+        for x in (0.1, 1.0, 3.0)
+    ],
 }
 
 
@@ -80,17 +91,19 @@ def kicked_ising_layered(nqubits, n_steps, theta_h=0.7, theta_z=0.3, theta_j=-1.
     return circuit
 
 
-def build(n, steps, scale, obs, p1q=1e-3, p2q=5e-3, p0=0.01, p1=0.03):
+def build(n, steps, scale, obs, noise="pauli", p1q=1e-3, p2q=5e-3, p0=0.01, p1=0.03):
     """The circuit, noise model, observable and readout-folded terms of a case."""
     from qibo import gates
 
-    from mpstab import NoiseModel, PauliError, ReadoutError
+    from mpstab import AmplitudeDampingError, NoiseModel, PauliError, ReadoutError
 
     def local(p):
+        if noise == "damping":
+            return AmplitudeDampingError(p)
         return PauliError({"X": p / 3, "Y": p / 3, "Z": p / 3})
 
     circuit = kicked_ising_layered(n, steps)
-    noise = (
+    model = (
         NoiseModel()
         .add(local(p1q * scale), gates.RX)
         .add(local(p2q * scale), gates.CNOT)
@@ -102,8 +115,8 @@ def build(n, steps, scale, obs, p1q=1e-3, p2q=5e-3, p0=0.01, p1=0.03):
         observable = "".join(labels)
     else:
         observable = {"I" * q + "Z" + "I" * (n - q - 1): 1 / n for q in range(n)}
-    constant, terms = noise.readout_observable(observable, n)
-    return circuit, noise, observable, constant, terms
+    constant, terms = model.readout_observable(observable, n)
+    return circuit, model, observable, constant, terms
 
 
 def peak_mib():
@@ -185,10 +198,37 @@ def _pp_gate(gate):
     raise NotImplementedError(name)
 
 
+#: PauliPropagation 0.4.1's amplitude damping with the damped X and Y
+#: coefficients multiplied by ``sqrt(1 - gamma)``, as they should be.
+_AMPLITUDE_DAMPING_FIX = """
+function PauliPropagation.applytoall!(gate::AmplitudeDampingNoise, gamma, psum, aux_psum; kwargs...)
+    PauliPropagation._check_noise_strength(AmplitudeDampingNoise, gamma)
+    for (pstr, coeff) in psum
+        pauli = getpauli(pstr, gate.qind)
+        if pauli == 0
+            continue
+        elseif pauli == 1 || pauli == 2
+            set!(psum, pstr, coeff * sqrt(1 - gamma))
+        else
+            set!(psum, pstr, (1 - gamma) * coeff)
+            add!(aux_psum, setpauli(pstr, 0, gate.qind), gamma * coeff)
+        end
+    end
+    return
+end
+"""
+
+
 def _pp_noise(event):
+    from mpstab.models.noise.events import KrausChannel
+
+    (q,) = event.qubits
+    if isinstance(event, KrausChannel):
+        # Amplitude damping: K1 = sqrt(gamma) |0><1|.
+        gamma = float(abs(event.kraus[1][0, 1]) ** 2)
+        return [f"AmplitudeDampingNoise({q + 1}, {gamma!r})"]
     # Single-qubit depolarizing {X, Y, Z: p/3} has Pauli eigenvalue 1 - 4p/3,
     # which is PauliPropagation's DepolarizingNoise(q, 4p/3).
-    (q,) = event.qubits
     probs = [event.probs.get(k, 0.0) for k in "XYZ"]
     if not np.allclose(probs, probs[0]):
         raise NotImplementedError("only symmetric single-qubit depolarizing")
@@ -199,6 +239,7 @@ def run_pp(cfg, args):
     from juliacall import Main as jl
 
     jl.seval("using PauliPropagation")
+    jl.seval(_AMPLITUDE_DAMPING_FIX)
     circuit, noise, _, constant, terms = build(**cfg)
     by_gate = {}
     for event in noise.events(circuit):
@@ -280,7 +321,16 @@ def drive(args):
     if args.output.exists():
         for line in args.output.read_text().splitlines():
             r = json.loads(line)
-            done.add((r["method"], r["n"], r["steps"], r["scale"], r["obs"]))
+            done.add(
+                (
+                    r["method"],
+                    r["n"],
+                    r["steps"],
+                    r["scale"],
+                    r["obs"],
+                    r.get("noise", "pauli"),
+                )
+            )
     configs = []
     for scan in args.scans:
         configs += [cfg for cfg in SCANS[scan] if cfg not in configs]
@@ -288,7 +338,14 @@ def drive(args):
         for method in args.methods:
             if method == "dm" and cfg["n"] > args.dm_max:
                 continue
-            key = (method, cfg["n"], cfg["steps"], cfg["scale"], cfg["obs"])
+            key = (
+                method,
+                cfg["n"],
+                cfg["steps"],
+                cfg["scale"],
+                cfg["obs"],
+                cfg.get("noise", "pauli"),
+            )
             if key in done:
                 continue
             if free_memory_percent() < 25:
@@ -331,6 +388,8 @@ def drive(args):
                 + (f" ERROR {payload['error'][-200:]}" if "error" in payload else ""),
                 flush=True,
             )
+        if args.plot_command:
+            subprocess.run(args.plot_command, shell=True)
 
 
 def main():
@@ -344,6 +403,9 @@ def main():
     parser.add_argument("--dm-max", type=int, default=12)
     parser.add_argument("--timeout", type=float, default=1200)
     parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument(
+        "--plot-command", help="shell command run after every case, e.g. a plot"
+    )
     parser.add_argument("--worker")
     parser.add_argument("--cfg")
     args = parser.parse_args()

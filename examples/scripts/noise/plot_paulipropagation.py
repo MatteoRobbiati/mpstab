@@ -10,7 +10,9 @@ reference (for sampling, whose error is statistical, of its fastest run with
 a standard error within ``eps``).
 
 The figure has one panel per scan: time to ``--eps`` against circuit depth,
-and against noise strength. The table prints every case.
+and against noise strength; with ``--scaling``, against the number of
+qubits instead, one panel per noise family and one color per noise
+strength. The table prints every case.
 
 Run with::
 
@@ -39,7 +41,13 @@ def load(path):
     cases = {}
     for line in Path(path).read_text().splitlines():
         record = json.loads(line)
-        key = (record["n"], record["steps"], record["scale"], record["obs"])
+        key = (
+            record["n"],
+            record["steps"],
+            record["scale"],
+            record["obs"],
+            record.get("noise", "pauli"),
+        )
         cases.setdefault(key, {})[record["method"]] = record
     return cases
 
@@ -76,26 +84,269 @@ def time_to(methods, method, ref, eps):
     return min((r["wall_s"] for r in grid), default=np.nan)
 
 
+#: Line colors: darker shades of the palette's blue and red, so a line reads
+#: on white; markers keep the pastel fill.
+LINES = {
+    "mpo": dict(color="#5b78d6", fill=BLUE, marker="s", label="mpstab (noisy MPO)"),
+    "pp": dict(color="#d0606b", fill=RED, marker="o", label="PauliPropagation.jl"),
+    "dm": dict(color="#8c8b86", fill=GRAY, marker="v", label="density matrix"),
+}
+FAMILIES = {"pauli": "depolarizing (Pauli)", "damping": "amplitude damping"}
+SCALES = (0.1, 1.0, 3.0)
+
+
+#: Floor of the error axis: smaller errors, exact zeros included, sit on it.
+ERROR_FLOOR = 1e-12
+
+
+def errors(methods, ref, source):
+    """
+    The accuracy of a case: the MPO's error against the reference at bond 64,
+    split halfway, and ``sqrt(1 - fidelity)``, which needs no reference: the
+    truncations discard that relative norm, so an expectation value moves by
+    about that much; the best error PauliPropagation reached within its
+    budget.
+    """
+    grid = methods.get("mpo", {}).get("grid", [])
+    standard = [r for r in grid if r["bond"] == 64 and r["split"] == 0.5]
+    out = dict(mpo=np.nan, truncation=np.nan, pp=np.nan, dm_reference=source == "dm")
+    if standard:
+        out["mpo"] = abs(standard[0]["value"] - ref)
+        out["truncation"] = np.sqrt(max(1.0 - standard[0]["fidelity"], 0.0))
+    pp = methods.get("pp", {}).get("grid", [])
+    if pp:
+        out["pp"] = min(abs(r["value"] - ref) for r in pp)
+    return out
+
+
+def _decorate(ax, widths):
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xticks(widths, [str(w) for w in widths])
+    ax.minorticks_off()
+    ax.grid(True, which="major", color="#ecebe7", linewidth=0.8)
+    ax.set_axisbelow(True)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.tick_params(labelsize=9)
+
+
+def _line(ax, points, method, **overrides):
+    if not points:
+        return
+    line = LINES[method]
+    n, y = zip(*points)
+    style = dict(
+        color=line["color"],
+        linestyle="-",
+        linewidth=2.0,
+        marker=line["marker"],
+        markersize=7,
+        markerfacecolor=line["fill"],
+        markeredgecolor=line["color"],
+        zorder=3,
+    )
+    style.update(overrides)
+    ax.plot(n, y, **style)
+
+
+def plot_scaling(rows, accuracy, eps, output):
+    """
+    Time to ``eps`` and accuracy against width, one framed box per case: a
+    noise family (row) at a noise strength (column). In each box the times
+    are on top and, below them on the same widths, the errors: the MPO's
+    against the reference, its truncation estimate ``sqrt(1 - fidelity)``,
+    and the best PauliPropagation reached.
+    """
+    widths = sorted({k[0] for k, _ in rows})
+    times = [t[m] for _, t in rows for m in LINES if np.isfinite(t[m])]
+    fig = plt.figure(figsize=(13, 9.6), layout="constrained")
+    boxes = fig.subfigures(
+        len(FAMILIES),
+        len(SCALES),
+        wspace=0.03,
+        hspace=0.04,
+        edgecolor="#cfcdc6",
+        linewidth=1.2,
+        facecolor="#fcfbf8",
+    )
+    for i, (family, family_title) in enumerate(FAMILIES.items()):
+        for j, scale in enumerate(SCALES):
+            box = boxes[i, j]
+            box.suptitle(
+                f"{family_title}, noise \u00d7{scale:g}", fontsize=11, fontweight="bold"
+            )
+            ax, low = box.subplots(
+                2, 1, sharex=True, gridspec_kw=dict(height_ratios=[3, 2], hspace=0.05)
+            )
+            chosen = sorted(
+                (k[0], t, accuracy[k])
+                for k, t in rows
+                if k[4] == family and k[2] == scale
+            )
+
+            # Times.
+            for method in LINES:
+                points = [
+                    (n, t[method]) for n, t, _ in chosen if np.isfinite(t[method])
+                ]
+                if method == "dm":
+                    _line(
+                        ax,
+                        points,
+                        method,
+                        linestyle="--",
+                        linewidth=1.2,
+                        markersize=5,
+                        zorder=2,
+                    )
+                else:
+                    _line(ax, points, method)
+            both = [
+                (n, t)
+                for n, t, _ in chosen
+                if np.isfinite(t["mpo"]) and np.isfinite(t["pp"])
+            ]
+            if both:
+                n, t = both[-1]
+                ratio = t["pp"] / t["mpo"]
+                winner = "mpstab" if ratio > 1 else "PP"
+                factor = ratio if ratio > 1 else 1 / ratio
+                ax.text(
+                    0.03,
+                    0.95,
+                    f"{n} qubits: {winner} {factor:.0f}\u00d7 faster",
+                    transform=ax.transAxes,
+                    ha="left",
+                    va="top",
+                    fontsize=9,
+                    color=INK,
+                    bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="#d9d8d3"),
+                )
+            if times:
+                ax.set_ylim(min(times) / 2, max(times) * 2)
+            _decorate(ax, widths)
+            ax.set_ylabel(rf"time to $\varepsilon$ (s)", fontsize=9)
+            ax.tick_params(labelbottom=False)
+
+            # Errors.
+            def series(key):
+                return [
+                    (n, max(a[key], ERROR_FLOOR))
+                    for n, _, a in chosen
+                    if np.isfinite(a[key])
+                ]
+
+            beyond = [n for n, _, a in chosen if not a["dm_reference"]]
+            if beyond:
+                low.axvspan(
+                    min(beyond) * 0.97, max(widths) * 1.1, color="#efede7", zorder=0
+                )
+            low.axhline(eps, color="#8c8b86", linewidth=1, linestyle="--", zorder=1)
+            _line(low, series("mpo"), "mpo", markersize=6)
+            _line(
+                low,
+                series("truncation"),
+                "mpo",
+                linestyle=":",
+                linewidth=1.6,
+                markersize=6,
+                markerfacecolor="white",
+            )
+            _line(low, series("pp"), "pp", markersize=6)
+            low.set_ylim(ERROR_FLOOR / 3, 1)
+            _decorate(low, widths)
+            low.set_yticks([1e-12, 1e-8, 1e-4, 1])
+            low.set_ylabel("|error|", fontsize=9)
+            low.set_xlabel("qubits", fontsize=9)
+
+    handles = [
+        plt.Line2D(
+            [],
+            [],
+            color=LINES["mpo"]["color"],
+            marker="s",
+            markerfacecolor=BLUE,
+            label=r"mpstab, noisy MPO (errors: $\chi=64$)",
+        ),
+        plt.Line2D(
+            [],
+            [],
+            color=LINES["mpo"]["color"],
+            marker="s",
+            linestyle=":",
+            markerfacecolor="white",
+            label=r"mpstab truncation estimate, $\sqrt{1-\mathrm{fidelity}}$",
+        ),
+        plt.Line2D(
+            [],
+            [],
+            color=LINES["pp"]["color"],
+            marker="o",
+            markerfacecolor=RED,
+            label="PauliPropagation.jl (errors: tightest setting run)",
+        ),
+        plt.Line2D(
+            [],
+            [],
+            color=LINES["dm"]["color"],
+            marker="v",
+            linestyle="--",
+            markerfacecolor=GRAY,
+            label="density matrix (check)",
+        ),
+        plt.Line2D(
+            [],
+            [],
+            color="#8c8b86",
+            linestyle="--",
+            label=rf"target $\varepsilon = {eps:g}$",
+        ),
+        plt.matplotlib.patches.Patch(
+            color="#efede7",
+            label=r"no density matrix: reference is the MPO at $\chi=128$",
+        ),
+    ]
+    fig.legend(
+        handles=handles, loc="outside lower center", ncol=3, frameon=False, fontsize=9.5
+    )
+    fig.suptitle(
+        rf"mpstab vs PauliPropagation.jl, kicked Ising, 6 steps, $ZZ$ in the middle:"
+        rf" time to |error| $\leq$ {eps:g} and accuracy",
+        fontsize=13,
+    )
+    fig.savefig(output, dpi=140)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("results", type=Path)
     parser.add_argument("--eps", type=float, default=1e-4)
+    parser.add_argument("--scaling", action="store_true")
     args = parser.parse_args()
     cases = load(args.results)
 
-    rows = []
-    print(f"{'case':>28} | {'reference':>18} | " + " ".join(f"{m:>9}" for m in STYLES))
+    rows, accuracy = [], {}
+    print(f"{'case':>38} | {'reference':>18} | " + " ".join(f"{m:>9}" for m in STYLES))
     for key in sorted(cases):
         ref, source = reference(cases[key])
         if ref is None:
-            print(f"{str(key):>28} | skipped: {source}")
+            print(f"{str(key):>38} | skipped: {source}")
             continue
         times = {m: time_to(cases[key], m, ref, args.eps) for m in STYLES}
         rows.append((key, times))
+        accuracy[key] = errors(cases[key], ref, source)
         print(
-            f"{str(key):>28} | {source:>18} | "
+            f"{str(key):>38} | {source:>18} | "
             + " ".join(f"{times[m]:9.3g}" for m in STYLES)
         )
+
+    if args.scaling:
+        output = args.results.with_name(
+            args.results.stem + f"_scaling_eps{args.eps:g}.png"
+        )
+        plot_scaling(rows, accuracy, args.eps, output)
+        print(f"saved to {output}")
+        return
 
     scans = [
         (
