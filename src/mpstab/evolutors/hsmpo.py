@@ -25,6 +25,7 @@ from mpstab.gates import gate_angle, gate_generator
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
 from mpstab.models.noise.compile import compile_noise
+from mpstab.models.noise.heisenberg import heisenberg_expectation
 from mpstab.models.noise.mc_noise_estimator import noisy_expectation
 from mpstab.pauli import pauli_light_cone
 
@@ -526,6 +527,7 @@ class HSMPO:
         operator_bond: int | None = None,
         control_variates: bool = False,
         target_stderr: float | None = None,
+        method: str = "sampling",
     ):
         """
         Expectation value of ``observable`` on the circuit with ``noise``.
@@ -566,6 +568,13 @@ class HSMPO:
                 standard error, often by a large factor.
             target_stderr: draw only as many samples as this standard error
                 needs, estimated on a first small batch, up to ``n_samples``.
+            method: ``"sampling"`` averages over fault patterns as above;
+                ``"mpo"`` instead evolves the observable backward as an MPO
+                through every rotation and every noise channel
+                (:func:`~mpstab.models.noise.heisenberg.heisenberg_expectation`):
+                deterministic, all fault orders at once, no quasi-probability,
+                and only truncated to ``operator_bond``. The sampling options
+                are then ignored.
 
         Returns:
             :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``
@@ -578,6 +587,11 @@ class HSMPO:
             )
         constant, terms = noise.readout_observable(observable, self.nqubits)
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
+        if method == "mpo":
+            result = heisenberg_expectation(compiled, terms, operator_bond)
+            return replace(result, mean=result.mean + constant)
+        if method != "sampling":
+            raise ValueError(f"method={method!r}: use 'sampling' or 'mpo'.")
         result = noisy_expectation(
             compiled,
             terms,

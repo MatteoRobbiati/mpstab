@@ -191,19 +191,7 @@ def noisy_expectation(
         coefficients = coefficients * factors
     observable_flips = compiled.observable_flips([pauli for pauli, _ in dressed])
 
-    null = 1.0 - compiled.location_probs
-    mass = compiled.location_probs + compiled.coherence_mass
-    leave_one_out = _leave_one_out_products(null)
-    order_one = compiled.fault_probs * leave_one_out[compiled.fault_location]
-    coherence_one = (
-        2 * compiled.coherence_weights * leave_one_out[compiled.coherence_location]
-    )
-    tails = _tail_weights(mass, null)
-    weights = (
-        float(np.prod(null)),
-        float(order_one.sum() + np.abs(coherence_one).sum()),
-        float(tails[0, 2]),
-    )
+    null, order_one, coherence_one, tails, weights = _strata(compiled)
 
     if first_order not in ("replay", "adjoint"):
         raise ValueError(f"first_order={first_order!r}: use 'replay' or 'adjoint'.")
@@ -327,6 +315,29 @@ def noisy_expectation(
         variance_reduction=float(reduction),
         **backward,
     )
+
+
+def _strata(compiled: CompiledNoise):
+    """
+    ``(null, order_one, coherence_one, tails, weights)``: each location's
+    no-fault weight, the ``k = 1`` weight of each fault and of each coherence
+    (both orientations), the tail weights of :func:`_tail_weights` and the
+    three stratum weights of :class:`NoisyExpectation`.
+    """
+    null = 1.0 - compiled.location_probs
+    mass = compiled.location_probs + compiled.coherence_mass
+    leave_one_out = _leave_one_out_products(null)
+    order_one = compiled.fault_probs * leave_one_out[compiled.fault_location]
+    coherence_one = (
+        2 * compiled.coherence_weights * leave_one_out[compiled.coherence_location]
+    )
+    tails = _tail_weights(mass, null)
+    weights = (
+        float(np.prod(null)),
+        float(order_one.sum() + np.abs(coherence_one).sum()),
+        float(tails[0, 2]),
+    )
+    return null, order_one, coherence_one, tails, weights
 
 
 def _sample_rows(samples: _Samples):

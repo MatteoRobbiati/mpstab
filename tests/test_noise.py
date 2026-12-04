@@ -12,6 +12,7 @@ from qibo import Circuit, gates
 import mpstab.models.noise
 from mpstab import HSMPO
 from mpstab.engines import NativeTensorNetworkEngine, QuimbEngine
+from mpstab.engines.tensor_networks._core import kernels
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
 from mpstab.models.noise import (
     AmplitudeDampingError,
@@ -24,13 +25,14 @@ from mpstab.models.noise import (
     StatePreparationError,
     ThermalRelaxationError,
 )
-from mpstab.models.noise.compile import compile_noise
+from mpstab.models.noise.compile import CompiledNoise, compile_noise
 from mpstab.models.noise.events import (
     CoherentRotation,
     KrausChannel,
     NoiseEvent,
     PauliChannel,
 )
+from mpstab.models.noise.heisenberg import heisenberg_expectation
 from mpstab.models.noise.mc_noise_estimator import (
     PILOT_SAMPLES,
     _ControlVariates,
@@ -404,7 +406,9 @@ def _docstring_examples():
     objects = [
         getattr(mpstab.models.noise, name) for name in mpstab.models.noise.__all__
     ]
-    objects += [compile_noise, noisy_expectation]
+    objects += [compile_noise, noisy_expectation, heisenberg_expectation]
+    objects += [CompiledNoise.fold_observable_faults]
+    objects += [kernels.operator_channel, kernels.operator_sandwiches]
     objects += [PauliChannel, CoherentRotation, KrausChannel]
     objects += [anticommutation, pauli_light_cone]
     for obj in objects:
@@ -1261,3 +1265,76 @@ def test_target_stderr_draws_what_it_needs():
         compiled, "ZZ", n_samples=2000, seed=25, target_stderr=2e-3
     )
     assert result.n_samples > PILOT_SAMPLES
+
+
+# -- Deterministic noisy Heisenberg MPO ---------------------------------------------
+
+
+@pytest.mark.parametrize("make_ansatz", ANSATZE)
+@pytest.mark.parametrize("kind", list(_noise_models()))
+def test_heisenberg_mpo_matches_density_matrix(make_ansatz, kind):
+    ansatz = make_ansatz()
+    noise = _noise_models()[kind]
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    result = hsmpo.noisy_expectation(OBSERVABLE, noise, method="mpo")
+    exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
+    assert result.mean == pytest.approx(exact, abs=1e-8)
+    assert result.stderr == 0 and result.n_samples == 0
+    assert result.operator_fidelity == pytest.approx(1.0, abs=1e-10)
+
+
+def test_heisenberg_mpo_matches_sampling():
+    """Where sampling is exact (one location), the two agree to rounding."""
+    _, events, compiled = _small_kraus_compiled()
+    for event in events:
+        single = compile_noise(compiled.hsmpo, [event])
+        sampled = noisy_expectation(single, {"ZZ": 0.6, "XI": 0.3, "II": 0.1})
+        mpo = heisenberg_expectation(single, {"ZZ": 0.6, "XI": 0.3, "II": 0.1})
+        assert mpo.mean == pytest.approx(sampled.mean, abs=1e-12)
+    ansatz = _hardware_efficient()
+    events = _correlated(ansatz.circuit, np.random.default_rng(26))
+    events += _coherent(ansatz.circuit, np.random.default_rng(27))
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    compiled = compile_noise(hsmpo, events)
+    sampled = noisy_expectation(compiled, OBSERVABLE, n_samples=4000, seed=28)
+    mpo = heisenberg_expectation(compiled, OBSERVABLE)
+    assert abs(mpo.mean - sampled.mean) <= 4 * sampled.stderr + 1e-10
+    exact = _exact_expectation(ansatz.circuit, events, OBSERVABLE)
+    assert mpo.mean == pytest.approx(exact, abs=1e-8)
+
+
+@pytest.mark.parametrize("ordering", ["fault_first", "damping_first"])
+def test_heisenberg_mpo_keeps_the_order_at_one_position(ordering):
+    """Two channels after the same gate do not commute; their order is kept."""
+    circuit = Circuit(1)
+    circuit.add(gates.RY(0, theta=0.9))
+    flip = PauliChannel(0, (0,), {"X": 0.1})
+    damping = AmplitudeDampingError(0.3)._event(0, (0,), 1)
+    events = [flip, damping] if ordering == "fault_first" else [damping, flip]
+    hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    for observable in ("Z", "X", {"Z": 0.5, "Y": 0.4, "I": 0.1}):
+        result = heisenberg_expectation(compile_noise(hsmpo, events), observable)
+        terms = {observable: 1.0} if isinstance(observable, str) else observable
+        assert result.mean == pytest.approx(
+            _events_exact(circuit, events, terms), abs=1e-12
+        )
+
+
+def test_heisenberg_mpo_light_cone_and_bond_cap():
+    ansatz = KickedIsing(nqubits=6, n_steps=3, theta_h=0.8, theta_z=0.3, theta_j=0.4)
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    noise = (
+        NoiseModel().add(DepolarizingError(0.005)).add_idle(AmplitudeDampingError(0.01))
+    )
+    compiled = compile_noise(hsmpo, noise.events(ansatz.circuit))
+    observable = {"I" * q + "Z" + "I" * (5 - q): 1 / 6 for q in range(6)}
+    full = heisenberg_expectation(compiled, observable, light_cone=False)
+    cut = heisenberg_expectation(compiled, observable)
+    assert cut.mean == pytest.approx(full.mean, abs=1e-10)
+
+    capped = heisenberg_expectation(compiled, observable, operator_bond=4)
+    assert capped.operator_bond <= 4 < cut.operator_bond
+    assert capped.operator_fidelity < 1.0
+    assert abs(capped.mean - cut.mean) < 0.05
+    with pytest.raises(ValueError, match="method"):
+        hsmpo.noisy_expectation(observable, noise, method="exact")

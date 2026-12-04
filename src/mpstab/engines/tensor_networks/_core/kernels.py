@@ -192,6 +192,7 @@ def operator_conjugation(
     max_bond: int | None,
     cutoff: float,
     linalg: Linalg = NUMPY,
+    kept=None,
 ) -> int:
     """Replace the MPO ``O`` by ``R^dag O R``, ``R = exp(-i angle/2 generator)``.
 
@@ -228,6 +229,8 @@ def operator_conjugation(
         max_bond: largest bond dimension kept, or ``None`` for no cap.
         cutoff: ``"rsum2"`` truncation cutoff.
         linalg: array module and factorizations to run on.
+        kept: a list to append the kept squared-norm fraction of the
+            truncation to (:func:`_truncate_window`); ``None`` to skip.
 
     Returns:
         The new orthogonality center.
@@ -307,7 +310,120 @@ def operator_conjugation(
                 ] = term
             mps_sites[site] = block
 
-    return _truncate_window(mps_sites, window, from_left, max_bond, cutoff, linalg)
+    return _truncate_window(
+        mps_sites, window, from_left, max_bond, cutoff, linalg, kept
+    )
+
+
+def operator_channel(
+    mps_sites,
+    center: int,
+    terms,
+    max_bond: int | None,
+    cutoff: float,
+    linalg: Linalg = NUMPY,
+    kept=None,
+) -> int:
+    """Replace the MPO ``O`` by ``sum_k w_k L_k O R_k``, for Pauli strings.
+
+    This is the Heisenberg picture of a noise channel: a Pauli channel is
+    ``q O + sum_P p_P P O P``, a general one ``sum_{A, B} chi[A, B] B O A``.
+    As in :func:`operator_conjugation`, left and right multiplication are
+    one-site matrices on the vectorized index ``2 * out + in``, so each term
+    is a bond-1 MPO on the window spanned by all the strings, and the ``K``
+    terms are written into it as ``K`` branches, block-diagonal in the bonds,
+    then truncated once. A window of one site is a ``4 x 4`` map on that
+    site's physical index and needs no truncation.
+
+    Args:
+        mps_sites: operator site tensors ``(left_bond, 4, right_bond)`` in
+            mixed canonical form around ``center``; overwritten in place.
+        center: current orthogonality center.
+        terms: ``(weight, L, R)`` triples, ``L`` and ``R`` Pauli strings.
+        max_bond: largest bond dimension kept, or ``None`` for no cap.
+        cutoff: ``"rsum2"`` truncation cutoff.
+        linalg: array module and factorizations to run on.
+        kept: a list to append the kept squared-norm fraction of the
+            truncation to; ``None`` to skip.
+
+    Returns:
+        The new orthogonality center.
+
+    Example:
+        A bit flip with probability ``0.1`` shrinks ``Z`` to ``0.8 Z``::
+
+            import numpy as np
+            from mpstab.engines.tensor_networks._core import kernels
+
+            z = [np.diag([1, -1]).astype(complex).reshape(1, 4, 1)]
+            terms = [(0.9, "I", "I"), (0.1, "X", "X")]
+            kernels.operator_channel(z, 0, terms, None, 0.0)
+            print(z[0].reshape(2, 2).real)
+    """
+    array_module = linalg.xp
+    weights = [complex(weight) for weight, _, _ in terms]
+    windows = [w for _, a, b in terms for w in (bounds(a), bounds(b)) if w]
+    if not windows:  # every term is a multiple of the identity map
+        mps_sites[center] = mps_sites[center] * sum(weights)
+        return center
+    window_start = min(start for start, _ in windows)
+    window_end = max(end for _, end in windows)
+    dtype = np.result_type(mps_sites[window_start].dtype, np.complex64)
+    letters = {p for _, a, b in terms for p in a + b} - {"I"}
+    left = {p: linalg.asarray(_LEFT_PAULI[p].astype(dtype)) for p in letters}
+    right = {p: linalg.asarray(_RIGHT_PAULI[p].astype(dtype)) for p in letters}
+
+    def branch(site, left_string, right_string):
+        tensor = mps_sites[site]
+        for matrices, label in ((left, left_string[site]), (right, right_string[site])):
+            if label != "I":
+                tensor = array_module.einsum("pq,lqr->lpr", matrices[label], tensor)
+        return tensor
+
+    if window_start == window_end:
+        # A physical-index map that is not unitary: apply it at the center.
+        center = move_center(mps_sites, center, window_start, linalg)
+        mps_sites[window_start] = sum(
+            weight * branch(window_start, a, b)
+            for weight, (_, a, b) in zip(weights, terms)
+        )
+        return center
+
+    from_left = abs(center - window_start) <= abs(center - window_end)
+    center = move_center(
+        mps_sites, center, window_start if from_left else window_end, linalg
+    )
+    n_terms = len(terms)
+    for site in range(window_start, window_end + 1):
+        branches = [branch(site, a, b) for _, a, b in terms]
+        if site == window_start:
+            mps_sites[site] = array_module.concatenate(branches, axis=2)
+        elif site == window_end:
+            mps_sites[site] = array_module.concatenate(
+                [weight * term for weight, term in zip(weights, branches)], axis=0
+            )
+        else:
+            left_bond, physical_dim, right_bond = branches[0].shape
+            block = array_module.zeros(
+                (n_terms * left_bond, physical_dim, n_terms * right_bond),
+                dtype=branches[0].dtype,
+            )
+            for k, term in enumerate(branches):
+                block[
+                    k * left_bond : (k + 1) * left_bond,
+                    :,
+                    k * right_bond : (k + 1) * right_bond,
+                ] = term
+            mps_sites[site] = block
+    return _truncate_window(
+        mps_sites,
+        (window_start, window_end),
+        from_left,
+        max_bond,
+        cutoff,
+        linalg,
+        kept,
+    )
 
 
 def _windowed_rotation(
@@ -392,7 +508,7 @@ def _windowed_rotation(
 
 
 def _truncate_window(
-    mps_sites, window, from_left, max_bond, cutoff, linalg: Linalg = NUMPY
+    mps_sites, window, from_left, max_bond, cutoff, linalg: Linalg = NUMPY, kept=None
 ) -> int:
     """Re-canonicalize a window whose bonds grew, then truncate it.
 
@@ -410,15 +526,25 @@ def _truncate_window(
         max_bond: largest bond dimension kept, or ``None`` for no cap.
         cutoff: ``"rsum2"`` truncation cutoff.
         linalg: array module and factorizations to run on.
+        kept: a list to append the squared norm kept by the truncation to, as
+            a fraction of the squared norm before it; ``None`` to skip.
 
     Returns:
         The new orthogonality center.
     """
     array_module = linalg.xp
     window_start, window_end = window
+
+    def record(before_site, after_site):
+        if kept is not None:
+            before = float(array_module.vdot(before_site, before_site).real)
+            after = squared_norm(mps_sites, after_site, linalg)
+            kept.append(after / before if before > 0 else 1.0)
+
     if from_left:
         # QR the window into left-isometries, then truncate sweeping back.
         move_center(mps_sites, window_start, window_end, linalg)
+        before = mps_sites[window_end]
         for site in range(window_end, window_start, -1):
             left_bond, physical_dim, right_bond = mps_sites[site].shape
             remainder, isometry = linalg.split_right_isometry(
@@ -430,10 +556,12 @@ def _truncate_window(
             mps_sites[site - 1] = array_module.tensordot(
                 mps_sites[site - 1], remainder, axes=(2, 0)
             )
+        record(before, window_start)
         return window_start
 
     # Mirror image: QR into right-isometries, then truncate sweeping right.
     move_center(mps_sites, window_end, window_start, linalg)
+    before = mps_sites[window_start]
     for site in range(window_start, window_end):
         left_bond, physical_dim, right_bond = mps_sites[site].shape
         isometry, remainder = linalg.split_left_isometry(
@@ -445,6 +573,7 @@ def _truncate_window(
         mps_sites[site + 1] = array_module.tensordot(
             remainder, mps_sites[site + 1], axes=(1, 0)
         )
+    record(before, window_end)
     return window_end
 
 

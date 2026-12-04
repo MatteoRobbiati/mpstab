@@ -469,16 +469,7 @@ def test_pauli_sum_operator_matches_dense(n_sites):
     weights = RNG.normal(size=len(paulis))
     operator, center = kernels.pauli_sum_operator(paulis, weights, None, 0.0)
     expected = sum(w * pauli_matrix(p) for p, w in zip(paulis, weights))
-    # Read the MPO back as a matrix: the physical index is 2 * out + in.
-    dense = operator[0]
-    for site in operator[1:]:
-        dense = np.tensordot(dense, site, axes=(-1, 0))
-    dense = dense.reshape([2, 2] * n_sites).transpose(
-        list(range(0, 2 * n_sites, 2)) + list(range(1, 2 * n_sites, 2))
-    )
-    np.testing.assert_allclose(
-        dense.reshape(2**n_sites, 2**n_sites), expected, atol=1e-12
-    )
+    np.testing.assert_allclose(_dense_operator(operator, n_sites), expected, atol=1e-12)
     norm = kernels.squared_norm(operator, center)
     assert norm == pytest.approx(np.vdot(expected, expected).real)
 
@@ -510,3 +501,42 @@ def test_operator_sandwiches_match_dense(n_sites):
     assert kernels.operator_expectation(sites, operator) == pytest.approx(
         psi.conj() @ hamiltonian @ psi
     )
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [
+        [(0.7, "IIIII", "IIIII"), (0.3, "IIXII", "IIXII")],
+        [(0.6, "IIIII", "IIIII"), (0.2, "XIZII", "XIZII"), (0.2j, "IIIIY", "ZIIII")],
+        "random",
+    ],
+)
+def test_operator_channel_matches_dense(terms):
+    n_sites = 5
+    if terms == "random":
+        lefts, rights = _random_paulis(5, n_sites), _random_paulis(5, n_sites)
+        weights = RNG.normal(size=5) + 1j * RNG.normal(size=5)
+        terms = list(zip(weights, lefts, rights))
+    paulis = _random_paulis(6, n_sites)
+    operator, center = kernels.pauli_sum_operator(paulis, RNG.normal(size=6), None, 0.0)
+    before = _dense_operator(operator, n_sites)
+    kept = []
+    center = kernels.operator_channel(operator, center, terms, None, 0.0, kept=kept)
+    expected = sum(w * pauli_matrix(a) @ before @ pauli_matrix(b) for w, a, b in terms)
+    np.testing.assert_allclose(_dense_operator(operator, n_sites), expected, atol=1e-12)
+    assert all(k == pytest.approx(1.0) for k in kept)
+    # Still canonical around the returned center.
+    assert kernels.squared_norm(operator, center) == pytest.approx(
+        np.vdot(expected, expected).real
+    )
+
+
+def _dense_operator(operator, n_sites):
+    """An MPO as a matrix; the physical index of its sites is 2 * out + in."""
+    dense = operator[0]
+    for site in operator[1:]:
+        dense = np.tensordot(dense, site, axes=(-1, 0))
+    dense = dense.reshape([2, 2] * n_sites).transpose(
+        list(range(0, 2 * n_sites, 2)) + list(range(1, 2 * n_sites, 2))
+    )
+    return dense.reshape(2**n_sites, 2**n_sites)
