@@ -34,6 +34,9 @@ STYLES = {
     "sampling": dict(marker="D", markerfacecolor=YELLOW, label="mpstab, sampling + CV"),
     "pp": dict(marker="o", markerfacecolor=RED, label="PauliPropagation.jl"),
     "dm": dict(marker="v", markerfacecolor=GRAY, label="density matrix"),
+    "qulacs_dm": dict(marker="v", markerfacecolor=GRAY, label="qulacs density matrix"),
+    "dmpo": dict(marker="P", markerfacecolor=YELLOW, label="density MPO, no frame"),
+    "aer_mps": dict(marker="X", markerfacecolor=YELLOW, label="Aer MPS trajectories"),
 }
 
 
@@ -55,8 +58,9 @@ def load(path):
 
 def reference(methods):
     """``(value, source)`` of a case, or ``(None, reason)``."""
-    if "value" in methods.get("dm", {}):
-        return methods["dm"]["value"], "dm"
+    for exact in ("dm", "qulacs_dm"):
+        if "value" in methods.get(exact, {}):
+            return methods[exact]["value"], "dm"
     if "grid" not in methods.get("mpo", {}):
         return None, "no mpo"
     split = max(r["split"] for r in methods["mpo"]["grid"])
@@ -76,12 +80,17 @@ def reference(methods):
 
 def time_to(methods, method, ref, eps):
     record = methods.get(method, {})
-    if method == "dm":
+    if method.endswith("dm"):
         return record.get("wall_s", np.nan)
     if method == "sampling":
         runs = [r for r in record.get("runs", []) if r["stderr"] <= eps]
         return min((r["wall_s"] for r in runs), default=np.nan)
-    grid = [r for r in record.get("grid", []) if abs(r["value"] - ref) <= eps]
+    # Trajectories also need their standard error within eps.
+    grid = [
+        r
+        for r in record.get("grid", [])
+        if abs(r["value"] - ref) <= eps and r.get("stderr", 0.0) <= eps
+    ]
     return min((r["wall_s"] for r in grid), default=np.nan)
 
 
