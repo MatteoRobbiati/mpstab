@@ -135,3 +135,83 @@ On a device, run the stages yourself:
 Noise on the device biases the head. The circuits that correct it can be added
 to the same plan: see :class:`~mpstab.models.error_mitigation.VnCDRMitigation`
 and the :doc:`../../tutorials/error_mitigation` tutorial.
+
+Where to cut
+------------
+
+Before running anything, :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe` tells
+whether an observable is best computed on a laptop, on a device, or split
+between the two, and which cuts to use. It needs a classical budget
+:math:`\chi_{\max}` (``max_bond_dimension``), the error rate :math:`\gamma` of
+the device per two-qubit gate, in the model where noise damps the signal by
+:math:`e^{-\gamma N_{2q}}`, and a target accuracy :math:`\varepsilon`. All its
+steps run classically, on the rotations in the light cone of the observable:
+
+1. **Bounds.** Two upper bounds on the bond dimension at every cut :math:`k`,
+   computed from the dressed generators alone, whatever the angles: one for
+   the head, as an MPS grown from :math:`|0\rangle`, and one for the tail, as
+   an MPO (:func:`~mpstab.evolutors.recipe.cut_bounds`). A generator acting on
+   both sides of a bond can at most double the state's Schmidt rank there and
+   quadruple the operator's, and the rank never exceeds the number of
+   independent Pauli directions, over GF(2), on either side. The head bound
+   grows with :math:`k` and the tail bound shrinks: if both fit in
+   :math:`\chi_{\max}` at some cut, the verdict is **classical**.
+2. **Backward fold.** The tail rotations are folded into the observable one
+   at a time, from the last, at :math:`\chi_{\max}`. The first cut
+   :math:`k^\ast` whose tail folds without truncation is usually much earlier
+   than the bound predicts; if the fold reaches :math:`k=0`, the verdict is
+   again **classical**. The fold also gives the single-shot variance
+   :math:`\mathrm{Var}(k)` of every tail with :math:`k \ge k^\ast`.
+3. **Shots.** The heads of the cuts :math:`k \ge k^\ast` are resynthesised
+   with ``head_synthesis``, and each cut needs about
+   :math:`N(k) = \mathrm{Var}(k)\, e^{2\gamma N_{2q}(k)} / \varepsilon^2`
+   shots, against :math:`e^{2\gamma N_{2q}^{\rm orig}} / \varepsilon^2` for the
+   original circuit. If the cut with the fewest shots beats the original
+   circuit, the verdict is **hybrid** at that cut; otherwise it is
+   **quantum**: run the original circuit.
+
+.. code-block:: python
+
+    import numpy as np
+    from qibo import Circuit, gates
+
+    from mpstab import HQSMPO
+
+    # A hard head (T-like rotations, CNOT bricks), then two small-angle
+    # Trotter steps of the transverse-field Ising model.
+    rng = np.random.default_rng(0)
+    circuit = Circuit(6)
+    for q in range(6):
+        circuit.add(gates.H(q))
+    for layer in range(4):
+        for q in range(6):
+            circuit.add(gates.RZ(q, np.pi / 4 * rng.choice([-1, 1])))
+        for q in range(layer % 2, 5, 2):
+            circuit.add(gates.CNOT(q, q + 1))
+    for _ in range(2):
+        for q in range(5):
+            circuit.add(gates.CNOT(q, q + 1))
+            circuit.add(gates.RZ(q + 1, 0.04))
+            circuit.add(gates.CNOT(q, q + 1))
+        for q in range(6):
+            circuit.add(gates.RX(q, 0.036))
+
+    hs = HQSMPO(circuit, max_bond_dimension=2, head_synthesis="extraction",
+                light_cone=True)
+    recipe = hs.recipe("IIZIII", gamma=0.018, epsilon=1e-2)
+    print(recipe.verdict, recipe.cut, recipe.optimal_cuts)
+    print(recipe.summary())
+
+    if recipe.verdict == "hybrid":
+        result = hs.expectation_at_cut("IIZIII", recipe.cut, method="pauli",
+                                       epsilon=1e-2, seed=0)
+
+``recipe.cut`` is the cut to use, and ``recipe.optimal_cuts`` the ranges of
+cuts that support the verdict: for a hybrid verdict, the cuts whose shots are
+within ``shot_tolerance`` (2 by default) of the fewest; for a classical one,
+the cuts both bounds certify. ``recipe.scores`` lists every priced cut with
+its variance, head gates and shots. Cuts with the same light-cone rotations in
+their head are equivalent, so each score covers a range of cuts, and
+``n_cuts`` caps how many of these ranges are resynthesised. The recipe prices
+the light-cone head, which is the one ``HQSMPO(..., light_cone=True)`` runs. It
+takes a single Pauli string: for a Hamiltonian, run it on each term.

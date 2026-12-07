@@ -1,0 +1,636 @@
+"""
+Where to cut a circuit between a device and a laptop: the HQSMPO recipe.
+
+Given a circuit, a Pauli observable, a classical bond budget ``chi_max``, an
+error rate ``gamma`` per two-qubit gate and a target accuracy ``epsilon``, the
+recipe returns one of three verdicts and the cuts that support it:
+
+- ``"classical"``: a classical computation at ``chi_max`` is certified exact,
+  so no device is needed;
+- ``"hybrid"``: the head of the chain runs on the device and the tail is
+  folded classically, exactly, with fewer shots than the original circuit;
+- ``"quantum"``: no certified cut needs fewer shots than running the original
+  circuit on the device.
+
+It runs five steps, all classical:
+
+1. Clifford frame and light cone: the dressed rotations the observable can see.
+2. A priori bounds on the bond dimension of the head MPS and of the tail MPO
+   at every cut (:func:`cut_bounds`). If the best classical cut fits in
+   ``chi_max``, the verdict is classical.
+3. One backward fold of the tail at ``chi_max``: the first cut ``k*`` whose
+   tail folds without truncation, and the single-shot variance of every later
+   cut. If the fold reaches ``k = 0`` untruncated, the verdict is classical.
+4. Resynthesis of the heads of the cuts ``k >= k*``: their two-qubit gates.
+5. Shots of each cut, ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against
+   the original circuit's ``exp(2 gamma N_2q^orig) / epsilon**2``: hybrid at
+   the cut with the fewest shots if it beats the original, quantum otherwise.
+
+Run it through :meth:`mpstab.evolutors.hqsmpo.HQSMPO.recipe`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Sequence
+
+import numpy as np
+from qibo import gates
+
+from mpstab.hamiltonians import Observable, pauli_terms
+from mpstab.qpu.measurement.pauli_expansion import (
+    fold_fidelity,
+    shadow_variance_from_mpo,
+)
+
+if TYPE_CHECKING:
+    from mpstab.evolutors.hqsmpo import HQSMPO
+
+__all__ = ["CutRecipe", "CutScore", "cut_bounds", "run_recipe"]
+
+#: Weight a backward fold step may lose, relative to the operator's norm, and
+#: still count as untruncated: the SVD cutoff drops roundoff-level values.
+_LOST_WEIGHT_TOLERANCE = 1e-10
+
+#: Variance proxies the recipe can price shots with.
+_VARIANCES = ("pauli", "shadows")
+
+
+@dataclass(frozen=True)
+class CutScore:
+    """
+    The price of one cut ``k >= k*`` on the device (steps 4 and 5).
+
+    Every cut from ``cut`` to ``last_equivalent_cut`` has the same rotations of
+    the light cone in its head, hence the same head and tail.
+
+    Attributes:
+        cut: the cut ``k``.
+        last_equivalent_cut: the last cut equivalent to ``cut``.
+        tail_variance: the single-shot variance ``Var(k)`` of the tail.
+        n_two_qubit_gates: two-qubit gates of the resynthesised head,
+            ``N_2q(k)``.
+        log_shots: ``ln N_shots(k)``, kept in logarithms since the shots
+            overflow a float for long heads.
+        shot_ratio: ``N_shots(k) / N_shots^orig``; below 1 the cut needs fewer
+            shots than the original circuit.
+    """
+
+    cut: int
+    last_equivalent_cut: int
+    tail_variance: float
+    n_two_qubit_gates: int
+    log_shots: float
+    shot_ratio: float
+
+    @property
+    def shots(self) -> float:
+        """``N_shots(k)``, ``inf`` when it overflows a float."""
+        return _exp(self.log_shots)
+
+
+@dataclass(frozen=True)
+class CutRecipe:
+    """
+    The verdict of the recipe, with the numbers behind it. Returned by
+    :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`.
+
+    Cuts follow ``cut_index`` of :class:`~mpstab.evolutors.hqsmpo.HQSMPO`: the
+    head of cut ``k`` holds the dressed rotations ``[0, k)`` and the tail the
+    rotations ``[k, n_rotations)``. Ranges of cuts are ``(first, last)``
+    pairs, both included.
+
+    Attributes:
+        verdict: ``"classical"``, ``"hybrid"`` or ``"quantum"``.
+        cut: the cut to use: for ``"hybrid"`` the cut with the fewest shots,
+            for ``"classical"`` the cut with the smallest certified bond
+            dimension; ``None`` for ``"quantum"``.
+        optimal_cuts: the ranges of cuts that support the verdict. For
+            ``"classical"``, the cuts certified exact at ``max_bond_dimension``;
+            for ``"hybrid"``, the cuts whose shots are within ``shot_tolerance``
+            of the fewest and below the original circuit's; empty for
+            ``"quantum"``.
+        profitable_cuts: the ranges of cuts with an exact tail and fewer shots
+            than the original circuit (conditions G2 and G3 of the paper).
+        reason: one sentence explaining the verdict.
+        max_bond_dimension: the classical budget ``chi_max``.
+        gamma: the error rate per two-qubit gate.
+        epsilon: the target accuracy.
+        n_rotations: the dressed rotations of the chain, ``K``.
+        light_cone: indices of the rotations the observable can see.
+        head_log2_bound: ``log2`` of the head bond-dimension bound at every
+            cut ``k = 0..K`` (bounds A and B).
+        tail_log2_bound: ``log2`` of the tail bond-dimension bound at every
+            cut (bounds A and B_op).
+        classical_log2_bond: ``log2 chi_cl``, the smallest bound of a
+            classical cut, ``min_k max(head, tail)``.
+        first_exact_cut_bound: the first cut whose tail bound fits in
+            ``chi_max``.
+        first_exact_cut: ``k*``, the first cut whose tail folds without
+            truncation at ``chi_max`` (step 3); ``None`` if step 3 did not run.
+        original_two_qubit_gates: two-qubit gates of the original circuit.
+        original_log_shots: ``ln N_shots^orig``.
+        scores: the priced cuts, in increasing order (steps 4 and 5).
+        within_shot_budget: whether the chosen cut fits in ``max_shots``;
+            ``None`` if no budget was given or the verdict is classical.
+    """
+
+    verdict: str
+    cut: int | None
+    optimal_cuts: tuple[tuple[int, int], ...]
+    profitable_cuts: tuple[tuple[int, int], ...]
+    reason: str
+    max_bond_dimension: int
+    gamma: float
+    epsilon: float
+    n_rotations: int
+    light_cone: tuple[int, ...]
+    head_log2_bound: np.ndarray
+    tail_log2_bound: np.ndarray
+    classical_log2_bond: int
+    first_exact_cut_bound: int
+    first_exact_cut: int | None
+    original_two_qubit_gates: int
+    original_log_shots: float
+    scores: tuple[CutScore, ...]
+    within_shot_budget: bool | None
+
+    @property
+    def original_shots(self) -> float:
+        """``N_shots^orig`` of the original circuit, ``inf`` on overflow."""
+        return _exp(self.original_log_shots)
+
+    def summary(self) -> str:
+        """A short human-readable report of the verdict."""
+        lines = [
+            f"Verdict: {self.verdict}",
+            self.reason,
+            f"Chain: {self.n_rotations} dressed rotations, "
+            f"{len(self.light_cone)} in the light cone of the observable.",
+            f"Budget chi_max = {self.max_bond_dimension}; best classical cut "
+            f"needs chi <= 2^{self.classical_log2_bond} "
+            f"(bound, {_ranges_text(self._classical_cuts())}).",
+        ]
+        if self.first_exact_cut is not None:
+            lines.append(
+                f"First exact tail: k* = {self.first_exact_cut} "
+                f"(bound: {self.first_exact_cut_bound})."
+            )
+        if self.scores:
+            lines.append(
+                f"Original circuit: {self.original_two_qubit_gates} two-qubit "
+                f"gates, {self.original_shots:.3g} shots at epsilon = "
+                f"{self.epsilon:g}, gamma = {self.gamma:g}."
+            )
+            lines.append("  cut      Var(k)  N_2q(k)      shots  shots/orig")
+            for score in self.scores:
+                span = (
+                    f"{score.cut}"
+                    if score.cut == score.last_equivalent_cut
+                    else f"{score.cut}-{score.last_equivalent_cut}"
+                )
+                lines.append(
+                    f"  {span:<8} {score.tail_variance:6.3g} "
+                    f"{score.n_two_qubit_gates:8d} {score.shots:10.3g} "
+                    f"{score.shot_ratio:10.3g}"
+                )
+        if self.cut is not None:
+            lines.append(
+                f"Cut to use: {self.cut}; optimal cuts: "
+                f"{_ranges_text(self.optimal_cuts)}."
+            )
+        if self.within_shot_budget is False:
+            lines.append("Warning: the chosen cut needs more shots than max_shots.")
+        return "\n".join(lines)
+
+    def _classical_cuts(self) -> tuple[tuple[int, int], ...]:
+        """The cuts both bounds certify at ``chi_max``."""
+        budget = np.log2(self.max_bond_dimension)
+        fits = np.maximum(self.head_log2_bound, self.tail_log2_bound) <= budget
+        return _ranges(np.flatnonzero(fits))
+
+
+def cut_bounds(
+    generators: Sequence[str], nqubits: int, zero_state: bool = True
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    A priori ``log2`` bounds on the bond dimension of the head MPS and of the
+    tail MPO at every cut of a chain of Pauli rotations, whatever the angles.
+
+    For a spatial cut ``b`` between qubits ``b`` and ``b + 1`` (left block
+    ``L``, right block ``R``):
+
+    - bound A: each generator acting on both sides at most doubles the state's
+      Schmidt rank, and at most quadruples the operator's;
+    - bound B (head, from ``|0...0>`` only): the state's rank is at most
+      ``2**min(r_L, r_R)``, with ``r_L``, ``r_R`` the ranks over GF(2) of the
+      X parts of the generators restricted to ``L`` and ``R``;
+    - bound B_op (tail): the same with the full symplectic vectors (X and Z
+      parts), since an operator has no ``|0>`` to absorb the Z parts;
+    - a block of ``m`` qubits caps the state's ``log2`` rank at ``m`` and the
+      operator's at ``2 m``.
+
+    The head at cut ``k`` holds generators ``[0, k)`` and the tail
+    ``[k, len(generators))``; the bound at ``k`` is the maximum over ``b`` of
+    the smallest of these numbers. Both are monotone in ``k``.
+
+    Args:
+        generators: the Pauli strings of the rotations, in the order applied.
+            Pass only the rotations that matter, e.g. those in the light cone
+            of the observable, at their positions: use ``"I" * nqubits`` for a
+            rotation to ignore.
+        nqubits: the width of every string.
+        zero_state: whether the head starts from ``|0...0>``. If not, bound B
+            does not apply and the head uses bound A only.
+
+    Returns:
+        ``(head, tail)``: integer arrays of length ``len(generators) + 1``,
+        the ``log2`` bounds at cuts ``k = 0..len(generators)``.
+
+    Example::
+
+        from mpstab.evolutors.recipe import cut_bounds
+
+        head, tail = cut_bounds(["XXI", "IXX", "ZZZ"], 3)
+        print(head, tail)
+        # [0 1 1 1] [2 2 1 0]
+    """
+    n_rotations, nqubits = len(generators), int(nqubits)
+    head = np.zeros(n_rotations + 1, dtype=int)
+    tail = np.zeros(n_rotations + 1, dtype=int)
+    if nqubits < 2:
+        return head, tail
+    x_bits, z_bits = _bit_masks(generators)
+    n_cuts = nqubits - 1
+    left_masks = [(1 << (b + 1)) - 1 for b in range(n_cuts)]
+    left_size = np.arange(1, nqubits)
+    smaller_side = np.minimum(left_size, nqubits - left_size)
+    crosses = np.array(
+        [
+            [bool(support & mask) and bool(support & ~mask) for mask in left_masks]
+            for support in (x | z for x, z in zip(x_bits, z_bits))
+        ],
+        dtype=int,
+    ).reshape(n_rotations, n_cuts)
+
+    # Head: prefixes, one generator added at a time.
+    crossings = np.zeros(n_cuts, dtype=int)
+    spans = [(_Span(), _Span()) for _ in range(n_cuts)]
+    ranks = np.zeros((n_cuts, 2), dtype=int)
+    for k in range(n_rotations):
+        crossings += crosses[k]
+        if zero_state:
+            for b, mask in enumerate(left_masks):
+                ranks[b, 0] += spans[b][0].add(x_bits[k] & mask)
+                ranks[b, 1] += spans[b][1].add(x_bits[k] & ~mask)
+            per_cut = np.minimum(crossings, ranks.min(axis=1))
+        else:
+            per_cut = crossings
+        head[k + 1] = np.minimum(per_cut, smaller_side).max()
+
+    # Tail: suffixes, one generator added at a time from the end.
+    crossings = np.zeros(n_cuts, dtype=int)
+    spans = [(_Span(), _Span()) for _ in range(n_cuts)]
+    ranks = np.zeros((n_cuts, 2), dtype=int)
+    for k in reversed(range(n_rotations)):
+        crossings += crosses[k]
+        vector = x_bits[k] | (z_bits[k] << nqubits)
+        for b, mask in enumerate(left_masks):
+            both = mask | (mask << nqubits)
+            ranks[b, 0] += spans[b][0].add(vector & both)
+            ranks[b, 1] += spans[b][1].add(vector & ~both)
+        per_cut = np.minimum(2 * crossings, ranks.min(axis=1))
+        tail[k] = np.minimum(per_cut, 2 * smaller_side).max()
+    return head, tail
+
+
+def run_recipe(
+    model: HQSMPO,
+    observable: Observable,
+    max_bond_dimension: int,
+    gamma: float,
+    epsilon: float,
+    variance: str,
+    n_cuts: int | None,
+    shot_tolerance: float,
+    max_shots: float | None,
+) -> CutRecipe:
+    """
+    The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`
+    for the arguments.
+    """
+    if max_bond_dimension is None or max_bond_dimension < 1:
+        raise ValueError(
+            "The recipe needs a finite classical budget: pass max_bond_dimension "
+            f">= 1, got {max_bond_dimension!r}."
+        )
+    if variance not in _VARIANCES:
+        raise ValueError(
+            f"Unknown variance {variance!r}, expected one of {_VARIANCES}."
+        )
+    if gamma < 0 or epsilon <= 0 or shot_tolerance < 1:
+        raise ValueError("Needs gamma >= 0, epsilon > 0 and shot_tolerance >= 1.")
+    pauli = _single_pauli(observable, model.nqubits)
+
+    # Step 1: Clifford frame and light cone.
+    rotations = model._dressed_rotations()
+    n_rotations = len(rotations)
+    backpropagated, _ = model.stab_engine.backpropagate(
+        observable=pauli, clifford_circuit=model.clifford_circuit
+    )
+    light_cone = model._light_cone([backpropagated])
+    in_cone = set(light_cone)
+    identity = "I" * model.nqubits
+    generators = [
+        generator if index in in_cone else identity
+        for index, (generator, _) in enumerate(rotations)
+    ]
+
+    # Step 2: bounds and the best classical cut.
+    head_bound, tail_bound = cut_bounds(
+        generators, model.nqubits, zero_state=not model.initial_state.queue
+    )
+    budget = np.log2(max_bond_dimension)
+    classical = np.maximum(head_bound, tail_bound)
+    classical_log2_bond = int(classical.min())
+    first_exact_cut_bound = int(np.flatnonzero(tail_bound <= budget)[0])
+    original_gates = _two_qubit_gates(model.ansatz.circuit)
+    original_log_shots = _log_shots(1.0, original_gates, gamma, epsilon)
+    common = dict(
+        max_bond_dimension=max_bond_dimension,
+        gamma=gamma,
+        epsilon=epsilon,
+        n_rotations=n_rotations,
+        light_cone=light_cone,
+        head_log2_bound=head_bound,
+        tail_log2_bound=tail_bound,
+        classical_log2_bond=classical_log2_bond,
+        first_exact_cut_bound=first_exact_cut_bound,
+        original_two_qubit_gates=original_gates,
+        original_log_shots=original_log_shots,
+    )
+    if classical_log2_bond <= budget:
+        certified = _ranges(np.flatnonzero(classical <= budget))
+        return CutRecipe(
+            verdict="classical",
+            cut=int(np.argmin(classical)),
+            optimal_cuts=certified,
+            profitable_cuts=(),
+            reason=(
+                f"The bounds certify a classical cut exact at chi <= "
+                f"2^{classical_log2_bond} <= chi_max: no device is needed."
+            ),
+            first_exact_cut=None,
+            scores=(),
+            within_shot_budget=None,
+            **common,
+        )
+
+    # Step 3: one backward fold at chi_max, for k* and Var(k).
+    first_exact_cut, variances = _backward_sweep(
+        model, backpropagated, rotations, light_cone, max_bond_dimension, variance
+    )
+    common["first_exact_cut"] = first_exact_cut
+    if first_exact_cut == 0:
+        head_fits = np.flatnonzero(head_bound <= budget)
+        return CutRecipe(
+            verdict="classical",
+            cut=0,
+            optimal_cuts=_ranges(head_fits),
+            profitable_cuts=(),
+            reason=(
+                "The whole chain folds into the observable without truncation "
+                "at chi_max: the expectation is computed exactly on a laptop."
+            ),
+            scores=(),
+            within_shot_budget=None,
+            **common,
+        )
+
+    # Steps 4 and 5: price the heads of the cuts k >= k*, and decide.
+    scores = tuple(
+        _score(
+            model,
+            pauli,
+            (cut, last),
+            variances[sum(1 for index in light_cone if index >= cut)],
+            gamma,
+            epsilon,
+            original_log_shots,
+        )
+        for cut, last in _candidate_cuts(
+            first_exact_cut, light_cone, n_rotations, n_cuts
+        )
+    )
+    best = min(scores, key=lambda score: score.log_shots)
+    profitable = [score for score in scores if score.shot_ratio < 1]
+    profitable_cuts = _score_ranges(profitable)
+    within_budget = None
+    if best.shot_ratio < 1:
+        optimal = [
+            score
+            for score in profitable
+            if score.log_shots <= best.log_shots + np.log(shot_tolerance)
+        ]
+        if max_shots is not None:
+            within_budget = bool(best.log_shots <= np.log(max_shots))
+        return CutRecipe(
+            verdict="hybrid",
+            cut=best.cut,
+            optimal_cuts=_score_ranges(optimal),
+            profitable_cuts=profitable_cuts,
+            reason=(
+                f"No classical cut is certified at chi_max, the tail is exact "
+                f"from k* = {first_exact_cut}, and the head at k = {best.cut} "
+                f"needs {best.shot_ratio:.3g} times the shots of the original "
+                "circuit."
+            ),
+            scores=scores,
+            within_shot_budget=within_budget,
+            **common,
+        )
+    if max_shots is not None:
+        within_budget = bool(original_log_shots <= np.log(max_shots))
+    return CutRecipe(
+        verdict="quantum",
+        cut=None,
+        optimal_cuts=(),
+        profitable_cuts=(),
+        reason=(
+            "No classical cut is certified at chi_max, and no cut with an exact "
+            f"tail (k >= k* = {first_exact_cut}) needs fewer shots than the "
+            f"original circuit (best ratio {best.shot_ratio:.3g} at "
+            f"k = {best.cut}): run the original circuit."
+        ),
+        scores=scores,
+        within_shot_budget=within_budget,
+        **common,
+    )
+
+
+def _backward_sweep(
+    model, backpropagated, rotations, light_cone, max_bond_dimension, variance
+):
+    """
+    Step 3: fold the light-cone tail rotations into the observable one at a
+    time, from the last, at ``max_bond_dimension``, until one loses weight.
+
+    Returns:
+        ``(k*, variances)``: the first cut whose tail folds untruncated (0 if
+        the whole chain does), and ``{m: Var}``, the single-shot variance of
+        the tail made of the last ``m`` light-cone rotations, for every
+        untruncated ``m``.
+    """
+    engine = model.tn_engine
+    operator = engine.pauli_mpo(backpropagated)
+    variances = {0: 1.0}
+    for position, index in enumerate(reversed(light_cone), start=1):
+        generator, angle = rotations[index]
+        operator = engine.conjugate_operator_many(
+            operator, [(generator, angle)], max_bond_dimension
+        )
+        sites = engine.operator_site_arrays(operator)
+        if 1.0 - fold_fidelity(sites, model.nqubits) > _LOST_WEIGHT_TOLERANCE:
+            return index + 1, variances
+        if variance == "pauli":
+            angle = float(angle)
+            spread = (abs(np.cos(angle)) + abs(np.sin(angle))) ** 2
+            variances[position] = variances[position - 1] * spread
+        else:
+            variances[position] = shadow_variance_from_mpo(sites)
+    return 0, variances
+
+
+def _candidate_cuts(first_exact_cut, light_cone, n_rotations, n_cuts):
+    """
+    ``(cut, last_equivalent_cut)`` of each class of equivalent cuts ``>= k*``,
+    subsampled evenly to at most ``n_cuts`` classes, the first and last kept.
+
+    Cuts with the same light-cone rotations in their head are equivalent; a new
+    class starts right after each light-cone rotation.
+    """
+    starts = [first_exact_cut] + [
+        index + 1 for index in light_cone if index + 1 > first_exact_cut
+    ]
+    starts = sorted(set(starts))
+    classes = [
+        (start, (starts[i + 1] - 1) if i + 1 < len(starts) else n_rotations)
+        for i, start in enumerate(starts)
+    ]
+    if n_cuts is not None and len(classes) > n_cuts:
+        picks = np.unique(np.linspace(0, len(classes) - 1, max(n_cuts, 2)).round())
+        classes = [classes[int(i)] for i in picks]
+    return classes
+
+
+def _score(model, pauli, cuts, tail_variance, gamma, epsilon, original_log_shots):
+    """
+    Steps 4 and 5 at one class ``cuts = (cut, last_equivalent_cut)``:
+    resynthesise the head of ``cut`` and price its shots.
+    """
+    cut, last = cuts
+    n_two_qubit_gates = model.resynthesize_head(cut, observable=pauli).n_two_qubit_gates
+    log_shots = _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon)
+    return CutScore(
+        cut=cut,
+        last_equivalent_cut=last,
+        tail_variance=float(tail_variance),
+        n_two_qubit_gates=n_two_qubit_gates,
+        log_shots=log_shots,
+        shot_ratio=_exp(log_shots - original_log_shots),
+    )
+
+
+def _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon) -> float:
+    """``ln(Var exp(2 gamma N_2q) / epsilon**2)``, the shots of Eq. (N)."""
+    return float(
+        np.log(tail_variance) + 2 * gamma * n_two_qubit_gates - 2 * np.log(epsilon)
+    )
+
+
+class _Span:
+    """
+    A subspace of GF(2)**m grown one vector at a time, the vectors as Python
+    ints, kept in echelon form keyed by leading bit.
+    """
+
+    def __init__(self):
+        self.basis = {}
+
+    def add(self, vector: int) -> int:
+        """Add ``vector``; return 1 if it raised the dimension, else 0."""
+        while vector:
+            lead = vector.bit_length() - 1
+            pivot = self.basis.get(lead)
+            if pivot is None:
+                self.basis[lead] = vector
+                return 1
+            vector ^= pivot
+        return 0
+
+
+def _bit_masks(generators: Sequence[str]):
+    """The X and Z parts of each Pauli string as ints, qubit ``q`` at bit ``q``."""
+    x_bits, z_bits = [], []
+    for generator in generators:
+        x = z = 0
+        for qubit, letter in enumerate(generator.upper()):
+            if letter in "XY":
+                x |= 1 << qubit
+            if letter in "ZY":
+                z |= 1 << qubit
+        x_bits.append(x)
+        z_bits.append(z)
+    return x_bits, z_bits
+
+
+def _single_pauli(observable: Observable, nqubits: int) -> str:
+    """The observable as one Pauli string; the recipe prices a single string."""
+    constant, terms = pauli_terms(observable, nqubits)
+    if constant != 0 or len(terms) != 1:
+        raise ValueError(
+            "The recipe takes a single Pauli string; run it on each term of a "
+            "Hamiltonian separately."
+        )
+    return next(iter(terms))
+
+
+def _two_qubit_gates(circuit) -> int:
+    """Gates acting on two or more qubits in a qibo circuit, measurements aside."""
+    return sum(
+        1
+        for gate in circuit.queue
+        if len(gate.qubits) >= 2 and not isinstance(gate, gates.M)
+    )
+
+
+def _ranges(cuts) -> tuple[tuple[int, int], ...]:
+    """Integers merged into sorted ``(first, last)`` runs of consecutive ones."""
+    runs = []
+    for cut in sorted(int(value) for value in cuts):
+        if runs and cut == runs[-1][1] + 1:
+            runs[-1][1] = cut
+        else:
+            runs.append([cut, cut])
+    return tuple((first, last) for first, last in runs)
+
+
+def _score_ranges(scores) -> tuple[tuple[int, int], ...]:
+    """The cuts of the equivalence classes of ``scores``, merged into runs."""
+    return _ranges(
+        cut
+        for score in scores
+        for cut in range(score.cut, score.last_equivalent_cut + 1)
+    )
+
+
+def _ranges_text(ranges) -> str:
+    """``(first, last)`` runs as text, e.g. ``"k in [3, 7] U [9, 9]"``."""
+    if not ranges:
+        return "no cut"
+    return "k in " + " U ".join(f"[{first}, {last}]" for first, last in ranges)
+
+
+def _exp(log_value: float) -> float:
+    """``exp`` that returns ``inf`` instead of overflowing."""
+    return float(np.exp(log_value)) if log_value < 709 else float("inf")

@@ -58,6 +58,7 @@ import numpy as np
 from qibo import Circuit
 
 from mpstab.evolutors.hsmpo import HSMPO
+from mpstab.evolutors.recipe import CutRecipe, run_recipe
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.pauli import pauli_light_cone, validate_pauli_string
 from mpstab.qibo_tools.utilized_backends.statevector_exact_simulator import (
@@ -85,7 +86,13 @@ from mpstab.qpu.synthesis import (
     resolve_synthesis,
 )
 
-__all__ = ["HQSMPO", "ExpectationResult", "ResynthesizedHead", "TailTruncation"]
+__all__ = [
+    "HQSMPO",
+    "CutRecipe",
+    "ExpectationResult",
+    "ResynthesizedHead",
+    "TailTruncation",
+]
 
 
 @dataclass(frozen=True)
@@ -198,6 +205,91 @@ class HQSMPO(HSMPO):
         return tuple(
             int(k)
             for k in pauli_light_cone(generators, backpropagated_paulis, self.nqubits)
+        )
+
+    def recipe(
+        self,
+        observable: Observable,
+        max_bond_dimension: Union[int, None] = -1,
+        gamma: float = 0.018,
+        epsilon: float = 1e-2,
+        variance: str = "pauli",
+        n_cuts: Union[int, None] = 32,
+        shot_tolerance: float = 2.0,
+        max_shots: Union[float, None] = None,
+    ) -> CutRecipe:
+        """
+        Decide whether ``observable`` on this circuit is best computed
+        classically, on a device, or split between the two, and at which cuts.
+
+        Runs the five steps of :mod:`mpstab.evolutors.recipe`, all classical:
+        the light cone of the observable; a priori bounds on the bond
+        dimension of the head MPS and of the tail MPO at every cut
+        (:func:`~mpstab.evolutors.recipe.cut_bounds`), which give a
+        ``"classical"`` verdict if a classical cut fits in the budget; one
+        backward fold of the tail at the budget, which gives the first cut
+        ``k*`` whose tail is exact and the single-shot variance ``Var(k)`` of
+        every later cut; the resynthesis of the heads of the cuts ``k >= k*``
+        with ``head_synthesis``; and the shots of each cut,
+        ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against the
+        ``exp(2 gamma N_2q^orig) / epsilon**2`` of the original circuit.
+        The verdict is ``"hybrid"`` at the cut with the fewest shots if it
+        beats the original circuit, and ``"quantum"`` otherwise.
+
+        Everything is computed on the rotations in the light cone of the
+        observable, so the head the recipe prices is the one
+        ``HQSMPO(..., light_cone=True)`` runs.
+
+        Args:
+            observable: a single Pauli string (qubit-0-leftmost).
+            max_bond_dimension: the classical budget ``chi_max``; ``-1`` means
+                ``self.max_bond_dimension``. Must be finite.
+            gamma: error rate per two-qubit gate of the device, in the model
+                where noise damps the signal by ``exp(-gamma N_2q)``.
+            epsilon: the target accuracy; it scales every shot count by
+                ``1 / epsilon**2`` and does not change the verdict.
+            variance: the single-shot variance of a tail: ``"pauli"`` (Pauli
+                sampling, the bound ``prod_j (|cos theta_j| +
+                |sin theta_j|)**2`` over the tail rotations) or ``"shadows"``
+                (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO).
+            n_cuts: at most this many classes of equivalent cuts ``>= k*`` are
+                resynthesised, evenly spread, the first and last always kept;
+                ``None`` prices them all.
+            shot_tolerance: a hybrid cut is optimal when its shots are within
+                this factor of the fewest.
+            max_shots: an optional shot budget; the result says whether the
+                chosen run fits in it.
+
+        Returns:
+            A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
+            ``cut`` and ``optimal_cuts`` answer the question, and ``summary()``
+            prints them with the numbers behind them.
+
+        Raises:
+            ValueError: for an observable that is not a single Pauli string, a
+                missing budget, or an invalid ``gamma``, ``epsilon``,
+                ``variance`` or ``shot_tolerance``.
+
+        Example::
+
+            from mpstab.evolutors.hqsmpo import HQSMPO
+
+            result = HQSMPO(circuit, head_synthesis="extraction").recipe(
+                "IIZII", max_bond_dimension=16
+            )
+            print(result.verdict, result.cut, result.optimal_cuts)
+            print(result.summary())
+        """
+        return run_recipe(
+            self,
+            observable,
+            max_bond_dimension=self._bond(max_bond_dimension),
+            gamma=gamma,
+            epsilon=epsilon,
+            variance=variance,
+            n_cuts=n_cuts,
+            shot_tolerance=shot_tolerance,
+            max_shots=max_shots,
         )
 
     def build_post_head_mpo(

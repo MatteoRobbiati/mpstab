@@ -1,0 +1,183 @@
+import numpy as np
+import pytest
+from qibo import Circuit, gates
+from scipy.linalg import expm
+
+from mpstab.evolutors import recipe as recipe_module
+from mpstab.evolutors.hqsmpo import HQSMPO
+from mpstab.evolutors.recipe import cut_bounds
+from mpstab.pauli import pauli_matrix
+
+OBSERVABLE = "IIZIII"
+
+
+@pytest.fixture
+def hard_head_easy_tail():
+    """
+    The circuit family of the paper, on six qubits: T-like rotations and CNOT
+    bricks (the hard head), then two small-angle Trotter steps (the tail).
+    """
+    rng = np.random.default_rng(0)
+    nqubits = 6
+    circuit = Circuit(nqubits)
+    for qubit in range(nqubits):
+        circuit.add(gates.H(qubit))
+    for layer in range(4):
+        for qubit in range(nqubits):
+            circuit.add(gates.RZ(qubit, np.pi / 4 * rng.choice([-1, 1])))
+        for qubit in range(layer % 2, nqubits - 1, 2):
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+    for _ in range(2):
+        for qubit in range(nqubits - 1):
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+            circuit.add(gates.RZ(qubit + 1, 0.04))
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+        for qubit in range(nqubits):
+            circuit.add(gates.RX(qubit, 0.036))
+    return circuit
+
+
+def _model(circuit, max_bond_dimension):
+    return HQSMPO(
+        circuit,
+        max_bond_dimension=max_bond_dimension,
+        progress=False,
+        head_synthesis="extraction",
+    )
+
+
+def _full(pauli):
+    matrix = np.ones((1, 1))
+    for letter in pauli:
+        matrix = np.kron(matrix, pauli_matrix(letter))
+    return matrix
+
+
+def _rank(matrix):
+    singular_values = np.linalg.svd(matrix, compute_uv=False)
+    return int(np.sum(singular_values > 1e-9 * singular_values[0]))
+
+
+def test_cut_bounds_example():
+    head, tail = cut_bounds(["XXI", "IXX", "ZZZ"], 3)
+    assert head.tolist() == [0, 1, 1, 1]
+    assert tail.tolist() == [2, 2, 1, 0]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_cut_bounds_bound_exact_ranks(seed):
+    rng = np.random.default_rng(seed)
+    for _ in range(20):
+        nqubits, n_rotations = int(rng.integers(2, 5)), int(rng.integers(1, 6))
+        generators = [
+            (
+                "X" + "".join(rng.choice(list("IXYZ"), nqubits - 1))
+                if rng.random() < 0.3
+                else "".join(rng.choice(list("IXYZ"), nqubits))
+            )
+            for _ in range(n_rotations)
+        ]
+        generators = [g if set(g) != {"I"} else "Z" + g[1:] for g in generators]
+        rotations = [
+            expm(-0.5j * rng.uniform(-np.pi, np.pi) * _full(g)) for g in generators
+        ]
+        observable = _full("".join(rng.choice(list("XYZ"), nqubits)))
+        head, tail = cut_bounds(generators, nqubits)
+        for k in range(n_rotations + 1):
+            state = np.zeros(2**nqubits, dtype=complex)
+            state[0] = 1
+            for rotation in rotations[:k]:
+                state = rotation @ state
+            operator = observable
+            for rotation in reversed(rotations[k:]):
+                operator = rotation.conj().T @ operator @ rotation
+            for b in range(nqubits - 1):
+                left, right = 2 ** (b + 1), 2 ** (nqubits - b - 1)
+                assert _rank(state.reshape(left, right)) <= 2 ** head[k]
+                reshaped = (
+                    operator.reshape(left, right, left, right)
+                    .transpose(0, 2, 1, 3)
+                    .reshape(left**2, right**2)
+                )
+                assert _rank(reshaped) <= 2 ** tail[k]
+
+
+def test_cut_bounds_monotone(hard_head_easy_tail):
+    model = _model(hard_head_easy_tail, 4)
+    generators = [generator for generator, _ in model._dressed_rotations()]
+    head, tail = cut_bounds(generators, model.nqubits)
+    assert np.all(np.diff(head) >= 0) and np.all(np.diff(tail) <= 0)
+    assert head[0] == 0 and tail[-1] == 0
+
+
+def test_recipe_classical_when_bounds_fit(hard_head_easy_tail):
+    result = _model(hard_head_easy_tail, 16).recipe(OBSERVABLE)
+    assert result.verdict == "classical"
+    assert result.classical_log2_bond <= 4
+    assert any(first <= result.cut <= last for first, last in result.optimal_cuts)
+    assert result.scores == () and result.first_exact_cut is None
+
+
+@pytest.mark.parametrize("variance", ["pauli", "shadows"])
+def test_recipe_hybrid(hard_head_easy_tail, variance):
+    model = _model(hard_head_easy_tail, 2)
+    result = model.recipe(OBSERVABLE, variance=variance)
+    assert result.verdict == "hybrid"
+    first_exact = result.first_exact_cut
+    assert 0 < first_exact <= result.cut <= result.n_rotations
+    assert any(first <= result.cut <= last for first, last in result.optimal_cuts)
+    profitable = {
+        cut for first, last in result.profitable_cuts for cut in range(first, last + 1)
+    }
+    for first, last in result.optimal_cuts:
+        assert set(range(first, last + 1)) <= profitable
+    best = min(score.shot_ratio for score in result.scores)
+    assert best < 1 and result.scores[-1].tail_variance == 1.0
+    assert result.scores[0].cut == first_exact
+    assert result.scores[-1].last_equivalent_cut == result.n_rotations
+    # k* is the first cut whose tail folds exactly at the budget.
+    exact = model.tail_truncation(OBSERVABLE, first_exact, max_bond_dimension=2)
+    before = model.tail_truncation(OBSERVABLE, first_exact - 1, max_bond_dimension=2)
+    assert exact.relative_frobenius_error < 1e-10
+    assert before.relative_frobenius_error > 1e-10
+    assert "Verdict: hybrid" in result.summary()
+
+
+def test_recipe_quantum_without_noise(hard_head_easy_tail):
+    # With gamma = 0 a shorter head saves nothing, and a tail never needs fewer
+    # shots than the single string of the original circuit.
+    result = _model(hard_head_easy_tail, 2).recipe(OBSERVABLE, gamma=0.0)
+    assert result.verdict == "quantum"
+    assert result.cut is None and result.optimal_cuts == ()
+    assert min(score.shot_ratio for score in result.scores) >= 1
+
+
+def test_recipe_classical_from_sweep(hard_head_easy_tail, monkeypatch):
+    # Bounds that certify no classical cut; at chi = 64 every operator on six
+    # qubits fits, so the backward fold reaches k = 0 untruncated.
+    def loose_bounds(generators, nqubits, zero_state=True):
+        head = np.full(len(generators) + 1, 2 * nqubits)
+        head[0] = 0
+        return head, head[::-1].copy()
+
+    monkeypatch.setattr(recipe_module, "cut_bounds", loose_bounds)
+    result = _model(hard_head_easy_tail, 64).recipe(OBSERVABLE)
+    assert result.verdict == "classical"
+    assert result.first_exact_cut == 0 and result.cut == 0
+
+
+def test_recipe_shot_budget(hard_head_easy_tail):
+    model = _model(hard_head_easy_tail, 2)
+    assert model.recipe(OBSERVABLE, max_shots=1e12).within_shot_budget is True
+    assert model.recipe(OBSERVABLE, max_shots=10).within_shot_budget is False
+    assert model.recipe(OBSERVABLE).within_shot_budget is None
+
+
+def test_recipe_rejects_bad_inputs(hard_head_easy_tail):
+    model = _model(hard_head_easy_tail, 2)
+    with pytest.raises(ValueError, match="single Pauli string"):
+        model.recipe({"IIZIII": 1.0, "IIIZII": 1.0})
+    with pytest.raises(ValueError, match="finite classical budget"):
+        model.recipe(OBSERVABLE, max_bond_dimension=None)
+    with pytest.raises(ValueError, match="Unknown variance"):
+        model.recipe(OBSERVABLE, variance="exact")
