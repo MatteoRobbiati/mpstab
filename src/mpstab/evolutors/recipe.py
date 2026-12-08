@@ -81,6 +81,11 @@ _LOST_WEIGHT_TOLERANCE = 1e-10
 #: must keep for its variance to price the cut: below it the plan is biased.
 _MIN_RETAINED_WEIGHT = 0.99
 
+#: Most Pauli strings the recipe samples per tail to reach
+#: ``_MIN_RETAINED_WEIGHT``, from PauliSampling's default up, four times more at
+#: each attempt.
+_MAX_STRING_SAMPLES = 12800
+
 #: Variance proxies the recipe can price shots with.
 _VARIANCES = ("best", "pauli", "shadows", "biased_shadows")
 
@@ -110,6 +115,10 @@ class CutScore:
             overflow a float for long heads.
         shot_ratio: ``N_shots(k) / N_shots^orig``; below 1 the cut needs fewer
             shots than the original circuit.
+        string_samples: for a cut priced with the Pauli-sampling plan, the
+            strings sampled per term to build it: measure with
+            ``PauliSampling(n_string_samples=string_samples)``; ``None``
+            otherwise.
     """
 
     cut: int
@@ -119,6 +128,7 @@ class CutScore:
     n_two_qubit_gates: int
     log_shots: float
     shot_ratio: float
+    string_samples: int | None = None
 
     @property
     def shots(self) -> float:
@@ -768,20 +778,32 @@ def _score(
     :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at this cut,
     ``(sum_G sqrt(V_G))**2`` over its qubit-wise-commuting groups after the
     residual fold, when its sampled strings keep at least
-    ``_MIN_RETAINED_WEIGHT`` of the tail; otherwise the sampled plan would be
-    biased, and the bound of the sweep stays.
+    ``_MIN_RETAINED_WEIGHT`` of the tail, with as few samples as do so, up to
+    ``_MAX_STRING_SAMPLES``; otherwise the sampled plan would be biased, and
+    the bound of the sweep stays.
     """
     cut, last = cuts
     resynthesis = model.resynthesize_head(cut, observable=pauli)
     variances = dict(variances)
+    string_samples = None
     if variances.get("pauli", 1.0) > 1.0:
-        planned, retained = PauliSampling().tail_variance(
-            model, {pauli: 1.0}, cut, resynthesis, max_bond_dimension, seed=0
+        planned, retained, samples = PauliSampling().tail_variance(
+            model,
+            {pauli: 1.0},
+            cut,
+            resynthesis,
+            max_bond_dimension,
+            seed=0,
+            min_retained_weight=_MIN_RETAINED_WEIGHT,
+            max_string_samples=_MAX_STRING_SAMPLES,
         )
-        if retained >= _MIN_RETAINED_WEIGHT:
-            variances["pauli"] = min(variances["pauli"], planned)
+        if retained >= _MIN_RETAINED_WEIGHT and planned < variances["pauli"]:
+            variances["pauli"] = planned
+            string_samples = samples
     # Ties go to the simpler measurement, first in this order.
     measurement = min(variances, key=variances.get)
+    if measurement != "pauli":
+        string_samples = None
     tail_variance = variances[measurement]
     n_two_qubit_gates = resynthesis.n_two_qubit_gates
     log_shots = _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon)
@@ -793,6 +815,7 @@ def _score(
         n_two_qubit_gates=n_two_qubit_gates,
         log_shots=log_shots,
         shot_ratio=_exp(log_shots - original_log_shots),
+        string_samples=string_samples,
     )
 
 

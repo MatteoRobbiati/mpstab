@@ -237,8 +237,11 @@ classically, on the rotations in the light cone of the observable:
    :math:`\lVert c\rVert_1^2 \le \prod_j (|\cos\theta_j| + |\sin\theta_j|)^2`
    over the tail rotations, a bound that doubles with every large-angle
    rotation; at each priced cut the recipe builds the plan and takes its
-   variance instead, unless the kept strings carry less than 99% of the
-   tail's weight, where the plan would be biased and the bound stays. Classical shadows
+   variance instead. If the sampled strings carry less than 99% of the
+   tail's weight the plan would be biased, so the recipe samples four times
+   as many, up to 12800, and keeps the bound only if that is still not
+   enough; ``recipe.scores[i].string_samples`` gives the number to pass as
+   ``PauliSampling(n_string_samples=...)`` to build the priced plan. Classical shadows
    measure every qubit in a random Pauli basis, with variance
    :math:`\sum_P c_P^2\, 3^{|P|}`, computed exactly from the folded MPO: it
    grows with the weight of the strings rather than with their number, so it

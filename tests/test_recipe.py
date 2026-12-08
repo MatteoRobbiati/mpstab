@@ -9,6 +9,7 @@ from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.evolutors.recipe import cut_bounds
 from mpstab.models.ansatze import HardwareEfficientBrickwork, RampedKickedIsing
 from mpstab.pauli import pauli_matrix
+from mpstab.qpu import PauliSampling
 
 OBSERVABLE = "IIZIII"
 
@@ -233,6 +234,38 @@ def test_recipe_prices_pauli_sampling_with_its_plan():
                 sum(plan.shots) * 1e-6, rel=1e-4
             )
     assert below > 0
+
+
+def test_recipe_samples_pauli_strings_until_the_plan_is_unbiased():
+    # PauliSampling's default 200 strings keep less than 99% of the first tails
+    # of this brickwork; the recipe samples more instead of falling back on
+    # the bound, and says how many, so the plan it priced can be built.
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=8, nlayers=4).circuit
+    observable = "IIIIZIII"
+    model = HQSMPO(
+        circuit,
+        max_bond_dimension=4,
+        progress=False,
+        head_synthesis="extraction",
+        light_cone=True,
+    )
+    result = model.recipe(
+        observable, variance="pauli", classical_check="bounds", max_shots=None
+    )
+    resampled = [score for score in result.scores if (score.string_samples or 0) > 200]
+    assert resampled
+    for score in resampled:
+        plan = model.plan(
+            observable,
+            score.cut,
+            method=PauliSampling(n_string_samples=score.string_samples),
+            epsilon=1e-3,
+            seed=0,
+            out_folder=False,
+        )
+        assert plan.retained_weight >= 0.99
+        assert score.tail_variance == pytest.approx(sum(plan.shots) * 1e-6, rel=1e-4)
 
 
 def test_recipe_quantum_without_noise(hard_head_easy_tail):

@@ -5,6 +5,7 @@ observable, grouped into qubit-wise-commuting settings.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -226,7 +227,11 @@ class PauliSampling(MeasurementMethod):
         coefficients, projected out by :func:`_real_coefficients`.
         """
         grouping, pooled, diagnostics, bond_truncation_l2 = self._grouping(
-            model, terms, cut_index, resynthesis, max_bond_dimension, seed
+            model,
+            self._fold(model, terms, cut_index, max_bond_dimension),
+            resynthesis,
+            max_bond_dimension,
+            seed,
         )
         truncation_l1, truncation_l2, retained_weight = _aggregate_truncation(
             diagnostics
@@ -251,7 +256,15 @@ class PauliSampling(MeasurementMethod):
         )
 
     def tail_variance(
-        self, model, terms, cut_index, resynthesis, max_bond_dimension, seed
+        self,
+        model,
+        terms,
+        cut_index,
+        resynthesis,
+        max_bond_dimension,
+        seed,
+        min_retained_weight=None,
+        max_string_samples=None,
     ) -> tuple:
         """
         The single-shot variance this method pays at ``cut_index``, without
@@ -259,32 +272,60 @@ class PauliSampling(MeasurementMethod):
         qubit-wise-commuting groups :meth:`build_plan` would measure, the same
         strings, residual fold and grouping for the same ``seed``.
 
-        Returns:
-            ``(variance, retained_weight)``: the variance, and the fraction of
-            the folded tail's Frobenius weight the sampled strings keep. The
-            strings left out are a bias the variance does not see.
-        """
-        grouping, _, diagnostics, _ = self._grouping(
-            model, terms, cut_index, resynthesis, max_bond_dimension, seed
-        )
-        _, _, retained_weight = _aggregate_truncation(diagnostics)
-        return grouping.shots_for_precision(1.0), retained_weight
+        Args:
+            min_retained_weight: if given, sample four times as many strings
+                until they keep at least this fraction of each tail's
+                Frobenius weight, starting from ``n_string_samples``. The
+                tails are folded once for all the attempts.
+            max_string_samples: the most strings to sample per term when
+                ``min_retained_weight`` asks for more; ``n_string_samples``
+                by default.
 
-    def _grouping(
-        self, model, terms, cut_index, resynthesis, max_bond_dimension, seed
-    ) -> tuple:
+        Returns:
+            ``(variance, retained_weight, n_string_samples)``: the variance,
+            the fraction of the folded tail's Frobenius weight the sampled
+            strings keep (the strings left out are a bias the variance does
+            not see), and the samples per term that gave them: build the plan
+            with ``PauliSampling(n_string_samples=...)`` to measure as priced.
         """
-        Sample each term's tail MPO, pool the strings, fold the residual, and
+        folded = self._fold(model, terms, cut_index, max_bond_dimension)
+        samples = self.n_string_samples
+        limit = samples if max_string_samples is None else max_string_samples
+        while True:
+            method = dataclasses.replace(self, n_string_samples=samples)
+            grouping, _, diagnostics, _ = method._grouping(
+                model, folded, resynthesis, max_bond_dimension, seed
+            )
+            _, _, retained_weight = _aggregate_truncation(diagnostics)
+            if (
+                min_retained_weight is None
+                or retained_weight >= min_retained_weight
+                or 4 * samples > limit
+            ):
+                return grouping.shots_for_precision(1.0), retained_weight, samples
+            samples *= 4
+
+    def _fold(self, model, terms, cut_index, max_bond_dimension) -> list:
+        """Each term's tail MPO: ``[(coefficient, sign, site arrays)]``."""
+        folded = []
+        for pauli, coefficient in terms.items():
+            operator, sign = model.build_post_head_mpo(
+                pauli, cut_index, max_bond_dimension
+            )
+            folded.append(
+                (coefficient, sign, model.tn_engine.operator_site_arrays(operator))
+            )
+        return folded
+
+    def _grouping(self, model, folded, resynthesis, max_bond_dimension, seed) -> tuple:
+        """
+        Sample each folded term, pool the strings, fold the residual, and
         group them: ``(grouping, pooled, diagnostics, bond_truncation_l2)``.
         """
         rng = np.random.default_rng(seed)
         ensembles, diagnostics = [], []
         bond_truncation_l2 = 0.0
-        for pauli, coefficient in terms.items():
-            operator, sign = model.build_post_head_mpo(
-                pauli, cut_index, max_bond_dimension
-            )
-            operator = model.tn_engine.operator_site_arrays(operator)
+        for coefficient, sign, operator in folded:
             # Measured whatever the bond cap: the SVD cutoff truncates too.
             bond_truncation_l2 += fold_truncation_l2(
                 coefficient, operator, model.nqubits
