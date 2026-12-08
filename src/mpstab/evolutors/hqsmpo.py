@@ -234,7 +234,7 @@ class HQSMPO(HSMPO):
         variance: str = "pauli",
         n_cuts: Union[int, None] = 32,
         shot_tolerance: float = 2.0,
-        max_shots: Union[float, None] = None,
+        max_shots: Union[float, None] = 1e8,
         classical_check: str = "forward",
         classical_safety: float = 0.5,
     ) -> CutRecipe:
@@ -277,8 +277,8 @@ class HQSMPO(HSMPO):
                 ``None`` prices them all.
             shot_tolerance: a hybrid cut is optimal when its shots are within
                 this factor of the fewest.
-            max_shots: an optional shot budget; the result says whether the
-                chosen run fits in it.
+            max_shots: the shot budget; above it the verdict is
+                ``"infeasible"``. ``None`` sets no budget.
             classical_check: ``"forward"`` (default) runs the forward HSMPO
                 check and the exact split; ``"bounds"`` relies on the bounds
                 and the backward fold alone.

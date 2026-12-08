@@ -151,7 +151,8 @@ def test_recipe_hybrid(hard_head_easy_tail, variance):
     # check would call classical: the bounds alone exercise the split.
     model = _model(hard_head_easy_tail, 2)
     result = model.recipe(OBSERVABLE, variance=variance, classical_check="bounds")
-    assert result.verdict == "hybrid"
+    # The fewest shots compile the whole chain in the frame, nothing folded.
+    assert result.verdict == "frame"
     first_exact = result.first_exact_cut
     assert 0 < first_exact <= result.cut <= result.n_rotations
     assert any(first <= result.cut <= last for first, last in result.optimal_cuts)
@@ -169,7 +170,7 @@ def test_recipe_hybrid(hard_head_easy_tail, variance):
     before = model.tail_truncation(OBSERVABLE, first_exact - 1, max_bond_dimension=2)
     assert exact.relative_frobenius_error < 1e-10
     assert before.relative_frobenius_error > 1e-10
-    assert "Verdict: hybrid" in result.summary()
+    assert "Verdict: frame" in result.summary()
 
 
 def test_recipe_quantum_without_noise(hard_head_easy_tail):
@@ -207,7 +208,8 @@ def test_recipe_shot_budget(hard_head_easy_tail):
 
     assert recipe(max_shots=1e12).within_shot_budget is True
     assert recipe(max_shots=10).within_shot_budget is False
-    assert recipe().within_shot_budget is None
+    assert recipe(max_shots=10).verdict == "infeasible"
+    assert recipe(max_shots=None).within_shot_budget is None
 
 
 def test_recipe_rejects_bad_inputs(hard_head_easy_tail):
@@ -241,6 +243,26 @@ def test_recipe_hard_head_stays_hybrid():
     assert result.classical_error > 0.5 * result.epsilon
     assert result.verdict == "hybrid"
     assert result.first_exact_cut <= result.cut < result.n_rotations
+    assert result.within_shot_budget is True
+
+
+def test_recipe_frame():
+    circuit, observable = _twelve_qubits(tail_angle=0.02)
+    result = _model(circuit, 2).recipe(observable)
+    assert result.verdict == "frame"
+    best = min(result.scores, key=lambda score: score.log_shots)
+    assert best.last_equivalent_cut == result.n_rotations
+    assert best.shot_ratio < 1
+
+
+def test_recipe_infeasible():
+    circuit, observable = _twelve_qubits(tail_angle=0.01)
+    model = _model(circuit, 4)
+    result = model.recipe(observable, gamma=2.0)
+    assert result.verdict == "infeasible"
+    assert result.within_shot_budget is False
+    assert min(score.log_shots for score in result.scores) > np.log(1e8)
+    assert model.recipe(observable, gamma=2.0, max_shots=None).verdict == "hybrid"
 
 
 def test_recipe_prices_the_causal_cone():

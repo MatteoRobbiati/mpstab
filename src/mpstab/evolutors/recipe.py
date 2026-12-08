@@ -137,8 +137,9 @@ class CutRecipe:
             the backward causal cone of the observable, ``N_2q^orig``.
         original_log_shots: ``ln N_shots^orig``.
         scores: the priced cuts, in increasing order (steps 4 and 5).
-        within_shot_budget: whether the chosen cut fits in ``max_shots``;
-            ``None`` if no budget was given or the verdict is classical.
+        within_shot_budget: whether the best device option fits in
+            ``max_shots``; ``None`` if no budget was given or the verdict is
+            classical.
         original_two_qubit_gates_total: all the two-qubit gates of the
             original circuit.
         classical_expectation: ``<O>`` of HSMPO at ``chi_max`` (step 2b);
@@ -230,7 +231,7 @@ class CutRecipe:
                 f"{_ranges_text(self.optimal_cuts)}."
             )
         if self.within_shot_budget is False:
-            lines.append("Warning: the chosen cut needs more shots than max_shots.")
+            lines.append("The best option needs more shots than max_shots.")
         return "\n".join(lines)
 
     def _classical_cuts(self) -> tuple[tuple[int, int], ...]:
@@ -370,6 +371,8 @@ def run_recipe(
             "Needs gamma >= 0, epsilon > 0, shot_tolerance >= 1 and "
             "classical_safety > 0."
         )
+    if max_shots is not None and max_shots <= 0:
+        raise ValueError(f"Needs max_shots > 0 or None, got {max_shots!r}.")
     pauli = _single_pauli(observable, model.nqubits)
 
     # Step 1: Clifford frame and light cone.
@@ -524,43 +527,53 @@ def run_recipe(
     best = min(scores, key=lambda score: score.log_shots)
     profitable = [score for score in scores if score.shot_ratio < 1]
     profitable_cuts = _score_ranges(profitable)
-    within_budget = None
     if best.shot_ratio < 1:
         optimal = [
             score
             for score in profitable
             if score.log_shots <= best.log_shots + np.log(shot_tolerance)
         ]
-        if max_shots is not None:
-            within_budget = bool(best.log_shots <= np.log(max_shots))
-        return CutRecipe(
-            verdict="hybrid",
-            cut=best.cut,
-            optimal_cuts=_score_ranges(optimal),
-            profitable_cuts=profitable_cuts,
-            reason=(
-                f"No classical cut is certified at chi_max, the tail is exact "
-                f"from k* = {first_exact_cut}, and the head at k = {best.cut} "
-                f"needs {best.shot_ratio:.3g} times the shots of the original "
-                "circuit."
-            ),
-            scores=scores,
-            within_shot_budget=within_budget,
-            **common,
+        frame = best.last_equivalent_cut == n_rotations
+        verdict = "frame" if frame else "hybrid"
+        cut, log_shots = best.cut, best.log_shots
+        optimal_cuts = _score_ranges(optimal)
+        reason = (
+            f"No classical computation reaches epsilon at chi_max, the tail is "
+            f"exact from k* = {first_exact_cut}, and "
+            + (
+                "the whole chain compiled in the Clifford frame, nothing folded, "
+                if frame
+                else f"the head at k = {best.cut}, the rest folded, "
+            )
+            + f"needs {best.shot_ratio:.3g} times the shots of the original "
+            "circuit."
         )
+    else:
+        verdict, cut, optimal_cuts = "quantum", None, ()
+        log_shots = original_log_shots
+        reason = (
+            "No classical computation reaches epsilon at chi_max, and no cut "
+            f"with an exact tail (k >= k* = {first_exact_cut}) needs fewer "
+            f"shots than the original circuit (best ratio {best.shot_ratio:.3g} "
+            f"at k = {best.cut}): run the original circuit."
+        )
+    within_budget = None
     if max_shots is not None:
-        within_budget = bool(original_log_shots <= np.log(max_shots))
+        within_budget = bool(log_shots <= np.log(max_shots))
+        if not within_budget:
+            reason = (
+                f"Infeasible: the best option ({verdict}) needs "
+                f"{_exp(log_shots):.3g} shots, more than max_shots = "
+                f"{max_shots:.3g}, and no classical computation reaches "
+                "epsilon at chi_max."
+            )
+            verdict = "infeasible"
     return CutRecipe(
-        verdict="quantum",
-        cut=None,
-        optimal_cuts=(),
-        profitable_cuts=(),
-        reason=(
-            "No classical cut is certified at chi_max, and no cut with an exact "
-            f"tail (k >= k* = {first_exact_cut}) needs fewer shots than the "
-            f"original circuit (best ratio {best.shot_ratio:.3g} at "
-            f"k = {best.cut}): run the original circuit."
-        ),
+        verdict=verdict,
+        cut=cut,
+        optimal_cuts=optimal_cuts,
+        profitable_cuts=profitable_cuts,
+        reason=reason,
         scores=scores,
         within_shot_budget=within_budget,
         **common,
