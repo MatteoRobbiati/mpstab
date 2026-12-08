@@ -99,22 +99,159 @@ def fold_truncation_l2(coefficient, mpo, nqubits: int) -> float:
     return abs(coefficient) * float(np.sqrt(lost))
 
 
-def shadow_variance_from_mpo(mpo) -> float:
+#: Smallest probability :func:`optimal_shadow_probabilities` gives a basis, so
+#: every basis stays measurable and every ``1 / beta`` finite.
+_MIN_BASIS_PROBABILITY = 1e-6
+
+
+def _shadow_weights(probabilities, site: int) -> np.ndarray:
+    """
+    ``(1, 1/beta_X, 1/beta_Y, 1/beta_Z)`` at ``site``: the factor a Pauli
+    label there contributes to the shadow variance; ``1/3`` for every basis
+    when ``probabilities`` is ``None``.
+    """
+    if probabilities is None:
+        return np.array([1.0, 3.0, 3.0, 3.0])
+    return np.concatenate([[1.0], 1.0 / np.asarray(probabilities[site], float)])
+
+
+def shadow_variance_from_mpo(mpo, probabilities=None) -> float:
     """
     Exact single-snapshot classical-shadow variance of ``mpo``,
-    ``sum_P |c_P|**2 * 3**w_P``.
+    ``sum_P |c_P|**2 prod_{q in supp P} 1 / beta_q(P_q)``.
 
-    The weight factor ``3**w_P`` factorises site by site, so inserting
-    ``diag(1, 3, 3, 3)`` at every site of the Pauli-basis MPS contracted against
-    itself sums over all ``4**n`` strings at once, in ``O(n chi**3)``.
+    ``beta_q`` is the probability of measuring qubit ``q`` in each of the
+    ``X``, ``Y``, ``Z`` bases: ``1/3`` each by default, which gives
+    ``sum_P |c_P|**2 3**w_P``. The weight factorises site by site, so
+    inserting ``diag(1, 1/beta_X, 1/beta_Y, 1/beta_Z)`` at every site of the
+    Pauli-basis MPS contracted against itself sums over all ``4**n`` strings at
+    once, in ``O(n chi**3)``.
+
+    Args:
+        mpo: the operator, as site arrays.
+        probabilities: ``(n, 3)`` basis probabilities ``beta_q``, ordered
+            ``X, Y, Z``; ``None`` for uniform.
     """
-    weight_table = np.array([1.0, 3.0, 3.0, 3.0])
     env = np.ones((1, 1), dtype=complex)
-    for tensor in mpo_to_pauli_mps(mpo):
+    for site, tensor in enumerate(mpo_to_pauli_mps(mpo)):
         env = np.einsum(
-            "lm,ilr,i,ims->rs", env, tensor, weight_table, tensor.conj(), optimize=True
+            "lm,ilr,i,ims->rs",
+            env,
+            tensor,
+            _shadow_weights(probabilities, site),
+            tensor.conj(),
+            optimize=True,
         )
     return float(env[0, 0].real)
+
+
+def optimal_shadow_probabilities(
+    mpos, weights=None, max_sweeps: int = 50, rtol: float = 1e-8
+) -> np.ndarray:
+    """
+    The basis probabilities of locally biased classical shadows that minimise
+    the shadow variance of ``sum_t weights[t] * Var_t``, one ``Var_t`` per
+    operator (Hadfield et al., arXiv:2006.15788).
+
+    With the other qubits fixed, the variance at qubit ``q`` is
+    ``A_q + sum_s B_qs / beta_q(s)``, with ``B_qs`` the weighted
+    ``|c_P|**2`` of the strings with ``P_q = s``; its minimum over the simplex
+    is ``beta_q(s)`` proportional to ``sqrt(B_qs)``. Sweeping that update back
+    and forth over the chain, with left and right environments of the
+    Pauli-basis MPS contracted against itself, never increases the variance,
+    which is convex in the probabilities; each sweep costs ``O(n chi**3)`` per
+    operator. A qubit no string acts on keeps ``1/3`` per basis, and no basis
+    gets less than ``1e-6``.
+
+    Args:
+        mpos: the operators, each as site arrays, on the same qubits.
+        weights: a non-negative weight per operator, e.g. its squared
+            coefficient in a Hamiltonian; 1 each by default.
+        max_sweeps: at most this many left-right sweep pairs.
+        rtol: stop once a sweep pair lowers the variance by less than this,
+            relatively.
+
+    Returns:
+        ``(n, 3)`` probabilities, ordered ``X, Y, Z``, each row summing to 1.
+    """
+    tensors = [mpo_to_pauli_mps(mpo) for mpo in mpos]
+    weights = np.ones(len(tensors)) if weights is None else np.asarray(weights)
+    n = len(tensors[0])
+    probabilities = np.full((n, 3), 1 / 3)
+
+    def step(env, tensor, site, transfer):
+        return np.einsum(
+            transfer,
+            env,
+            tensor,
+            _shadow_weights(probabilities, site),
+            tensor.conj(),
+            optimize=True,
+        )
+
+    def right_environments(chain):
+        envs = [None] * (n + 1)
+        envs[n] = np.ones((1, 1), dtype=complex)
+        for site in range(n - 1, -1, -1):
+            envs[site] = step(envs[site + 1], chain[site], site, "rs,ilr,i,ims->lm")
+        return envs
+
+    def update(site, lefts, rights):
+        local = np.zeros(4)
+        for weight, chain, left, right in zip(weights, tensors, lefts, rights):
+            tensor = chain[site]
+            local += (
+                weight
+                * np.einsum(
+                    "lm,ilr,ims,rs->i",
+                    left,
+                    tensor,
+                    tensor.conj(),
+                    right,
+                    optimize=True,
+                ).real
+            )
+        amplitude = np.sqrt(np.clip(local[1:], 0.0, None))
+        if amplitude.sum() <= 0:
+            probabilities[site] = 1 / 3
+            return
+        beta = np.maximum(amplitude / amplitude.sum(), _MIN_BASIS_PROBABILITY)
+        probabilities[site] = beta / beta.sum()
+
+    def total():
+        return sum(
+            weight * shadow_variance_from_mpo(mpo, probabilities)
+            for weight, mpo in zip(weights, mpos)
+        )
+
+    previous = total()
+    for _ in range(max_sweeps):
+        rights = [right_environments(chain) for chain in tensors]
+        lefts = [np.ones((1, 1), dtype=complex) for _ in tensors]
+        for site in range(n):
+            update(site, lefts, [envs[site + 1] for envs in rights])
+            lefts = [
+                step(left, chain[site], site, "lm,ilr,i,ims->rs")
+                for left, chain in zip(lefts, tensors)
+            ]
+        rights = [np.ones((1, 1), dtype=complex) for _ in tensors]
+        lefts_at = []
+        for chain in tensors:
+            envs = [np.ones((1, 1), dtype=complex)]
+            for site in range(n - 1):
+                envs.append(step(envs[-1], chain[site], site, "lm,ilr,i,ims->rs"))
+            lefts_at.append(envs)
+        for site in range(n - 1, -1, -1):
+            update(site, [envs[site] for envs in lefts_at], rights)
+            rights = [
+                step(right, chain[site], site, "rs,ilr,i,ims->lm")
+                for right, chain in zip(rights, tensors)
+            ]
+        current = total()
+        if previous - current <= rtol * previous:
+            break
+        previous = current
+    return probabilities
 
 
 @dataclass(frozen=True)

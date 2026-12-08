@@ -101,7 +101,12 @@ which can also be run separately.
      commuting measurement settings;
    - ``"shadows"`` (:class:`~mpstab.qpu.measurement.shadows.ClassicalShadows`)
      measures random single-qubit bases and contracts each snapshot with the
-     MPO.
+     MPO. With ``basis_probabilities="optimal"`` each qubit draws its basis
+     with the probabilities that minimise the variance on this particular
+     tail (locally biased shadows): a qubit where the tail is mostly
+     :math:`Z` is measured mostly in :math:`Z`, and the variance
+     :math:`\sum_P c_P^2 \prod_q 1/\beta_q(P_q)` is never above the uniform
+     :math:`\sum_P c_P^2\, 3^{|P|}`.
 
    Both return an :class:`~mpstab.qpu.measurement.ExpectationResult` with an
    error bar, ``total_error``.
