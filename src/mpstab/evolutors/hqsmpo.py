@@ -237,6 +237,7 @@ class HQSMPO(HSMPO):
         max_shots: Union[float, None] = 1e8,
         classical_check: str = "forward",
         classical_safety: float = 0.5,
+        classical_min_fidelity: float = 0.99,
     ) -> CutRecipe:
         """
         Decide whether ``observable`` on this circuit is best computed
@@ -250,7 +251,8 @@ class HQSMPO(HSMPO):
         ``"classical"`` verdict if a classical cut fits in the budget; a
         forward HSMPO run at the budget and at half of it, which gives a
         ``"classical"`` verdict if they agree within
-        ``classical_safety * epsilon``; one backward fold of the tail at the
+        ``classical_safety * epsilon`` and the run at the budget keeps a
+        truncation fidelity of at least ``classical_min_fidelity``; one backward fold of the tail at the
         budget, which gives the first cut ``k*`` whose tail is exact and the
         single-shot variance ``Var(k)`` of every later cut, and a
         ``"classical"`` verdict if the head of ``k*`` is exact too; the
@@ -292,6 +294,10 @@ class HQSMPO(HSMPO):
                 and the backward fold alone.
             classical_safety: the forward check is classical when
                 ``|<O>_chi - <O>_{chi/2}| <= classical_safety * epsilon``.
+            classical_min_fidelity: and when the truncation fidelity of the
+                run at ``chi_max`` is at least this. Two runs that both lose
+                most of the state can agree on a wrong value; the fidelity
+                says whether their difference measures the error.
 
         Returns:
             A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
@@ -302,7 +308,8 @@ class HQSMPO(HSMPO):
             ValueError: for an observable that is not a single Pauli string, a
                 missing budget, or an invalid ``gamma``, ``epsilon``,
                 ``variance``, ``shot_tolerance``, ``max_shots``,
-                ``classical_check`` or ``classical_safety``.
+                ``classical_check``, ``classical_safety`` or
+                ``classical_min_fidelity``.
 
         Example::
 
@@ -326,6 +333,7 @@ class HQSMPO(HSMPO):
             max_shots=max_shots,
             classical_check=classical_check,
             classical_safety=classical_safety,
+            classical_min_fidelity=classical_min_fidelity,
         )
 
     def build_post_head_mpo(

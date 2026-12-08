@@ -181,12 +181,40 @@ classically, on the rotations in the light cone of the observable:
    picks, and
    :math:`\varepsilon_{\rm cl} = |\langle O\rangle_{\chi_{\max}} -
    \langle O\rangle_{\chi_{\max}/2}|` estimates the error of the first
-   (0 if it is untruncated). If :math:`\varepsilon_{\rm cl} \le
-   s\,\varepsilon`, with the safety factor :math:`s` = ``classical_safety``
-   (0.5 by default), the verdict is **classical**. The truncation fidelity
-   is reported too, but it is not the criterion: it measures the whole state,
-   and a local observable is often far more accurate than it suggests.
-   ``classical_check="bounds"`` skips this step and the exact split of step 3.
+   (0 if it is untruncated). The verdict is **classical** if
+
+   .. math::
+
+      \varepsilon_{\rm cl} \le s\,\varepsilon
+      \quad\text{and}\quad
+      F_{\chi_{\max}} \ge F_{\min},
+
+   with the safety factor :math:`s` = ``classical_safety`` (0.5 by default),
+   :math:`F_{\chi_{\max}}` the truncation fidelity of the run at
+   :math:`\chi_{\max}` (the product of the weights kept at each truncation)
+   and :math:`F_{\min}` = ``classical_min_fidelity`` (0.99 by default).
+
+   The two conditions answer different questions. The fidelity bounds the
+   error of any observable, :math:`|\langle O\rangle_{\chi} - \langle
+   O\rangle| \le 2\lVert O\rVert\sqrt{1-F}`, but that bound is far too loose
+   to be the criterion: at :math:`\varepsilon = 10^{-2}` it asks for
+   :math:`F \ge 0.99998`, while a local observable is usually accurate long
+   before. :math:`\varepsilon_{\rm cl}` is the realistic estimate, but it
+   measures convergence in :math:`\chi`, not distance from the exact value:
+   it is small whenever the two runs agree, and two runs that both lose most
+   of the state can agree on a wrong value. On an 8-qubit kicked Ising chain
+   at :math:`\chi_{\max} = 2`, the runs at 2 and 1 agree to :math:`10^{-5}`
+   and both miss :math:`\langle Z\rangle` by 0.07, with
+   :math:`F_{\chi_{\max}} = 0.93`. So the fidelity is the gate and
+   :math:`\varepsilon_{\rm cl}` the measure: a fidelity close to 1 says the
+   truncation is mild, the regime where the step from
+   :math:`\chi_{\max}/2` to :math:`\chi_{\max}` tracks the remaining error.
+   On kicked-Ising, Trotterised Ising, Floquet, Hamming-weight-preserving
+   and hardware-efficient circuits of 6 to 24 qubits, every run that passed
+   :math:`\varepsilon_{\rm cl} \le s\,\varepsilon` but missed the exact value
+   by more than :math:`\varepsilon` had :math:`F < 0.97`; the default 0.99
+   leaves a margin. ``classical_check="bounds"`` skips this step and the
+   exact split of step 3.
 3. **Backward fold.** The tail rotations are folded into the observable one
    at a time, from the last, at :math:`\chi_{\max}`. The first cut
    :math:`k^\ast` whose tail folds without truncation is usually much earlier

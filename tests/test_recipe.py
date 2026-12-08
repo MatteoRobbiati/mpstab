@@ -7,6 +7,7 @@ from utils import surface_code_trotter
 from mpstab.evolutors import recipe as recipe_module
 from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.evolutors.recipe import cut_bounds
+from mpstab.models.ansatze import RampedKickedIsing
 from mpstab.pauli import pauli_matrix
 
 OBSERVABLE = "IIZIII"
@@ -222,6 +223,8 @@ def test_recipe_rejects_bad_inputs(hard_head_easy_tail):
         model.recipe(OBSERVABLE, variance="exact")
     with pytest.raises(ValueError, match="Unknown classical_check"):
         model.recipe(OBSERVABLE, classical_check="exact")
+    with pytest.raises(ValueError, match="classical_min_fidelity"):
+        model.recipe(OBSERVABLE, classical_min_fidelity=0)
 
 
 def test_recipe_forward_check_beats_loose_bounds():
@@ -235,6 +238,25 @@ def test_recipe_forward_check_beats_loose_bounds():
     assert result.classical_fidelity > 0.999
     assert result.classical_seconds > 0
     assert "classical check" in result.summary()
+
+
+def test_recipe_forward_check_needs_fidelity():
+    # HSMPO at chi = 2 and chi = 1 agree to 1e-5 but both miss <O> by 0.07:
+    # the truncation fidelity 0.93 says the agreement is a coincidence.
+    circuit = RampedKickedIsing(
+        nqubits=8, n_steps=8, delta_h=0.4, delta_h_last=0.02, disorder=0.2, seed=0
+    ).circuit
+    observable = "IIIIZIII"
+    state = circuit().state()
+    exact = np.real(np.conj(state) @ _full(observable) @ state)
+    model = _model(circuit, 2)
+    result = model.recipe(observable, epsilon=0.03)
+    assert result.classical_error <= 0.5 * result.epsilon
+    assert abs(result.classical_expectation - exact) > result.epsilon
+    assert result.classical_fidelity < 0.99
+    assert result.verdict != "classical"
+    loose = model.recipe(observable, epsilon=0.03, classical_min_fidelity=0.9)
+    assert loose.verdict == "classical"
 
 
 def test_recipe_hard_head_stays_hybrid():

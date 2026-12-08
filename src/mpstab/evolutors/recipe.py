@@ -27,7 +27,9 @@ It runs these steps, all classical:
    with ``classical_check="forward"`` (default), HSMPO on the light-cone
    rotations at ``chi_max`` and ``chi_max // 2``, in the frame
    ``clifford_frame="auto"`` picks: if ``eps_cl = |<O>_chi - <O>_{chi/2}|``
-   is within ``classical_safety * epsilon``, the verdict is classical.
+   is within ``classical_safety * epsilon`` and the truncation fidelity at
+   ``chi_max`` is at least ``classical_min_fidelity``, the verdict is
+   classical.
 3. One backward fold of the tail at ``chi_max``: the first cut ``k*`` whose
    tail folds without truncation, and the single-shot variance of every later
    cut. If the fold reaches ``k = 0`` untruncated, or (forward check only) the
@@ -167,9 +169,9 @@ class CutRecipe:
             ``None`` if step 2b did not run.
         classical_error: ``eps_cl = |<O>_chi - <O>_{chi/2}|``, the error
             estimate of step 2b; 0 if the run at ``chi_max`` is untruncated.
-        classical_fidelity: the truncation fidelity of the run at ``chi_max``.
-            Reported, not used: it measures the whole state, and a local
-            observable is often far more accurate than it suggests.
+        classical_fidelity: the truncation fidelity of the run at ``chi_max``:
+            step 2b trusts ``eps_cl`` only when it is at least
+            ``classical_min_fidelity``.
         classical_seconds: wall-clock seconds of step 2b.
     """
 
@@ -368,6 +370,7 @@ def run_recipe(
     max_shots: float | None,
     classical_check: str = "forward",
     classical_safety: float = 0.5,
+    classical_min_fidelity: float = 0.99,
 ) -> CutRecipe:
     """
     The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`
@@ -391,6 +394,10 @@ def run_recipe(
         raise ValueError(
             "Needs gamma >= 0, epsilon > 0, shot_tolerance >= 1 and "
             "classical_safety > 0."
+        )
+    if not 0 < classical_min_fidelity <= 1:
+        raise ValueError(
+            "Needs 0 < classical_min_fidelity <= 1, got " f"{classical_min_fidelity!r}."
         )
     if max_shots is not None and max_shots <= 0:
         raise ValueError(f"Needs max_shots > 0 or None, got {max_shots!r}.")
@@ -455,7 +462,10 @@ def run_recipe(
         )
 
     # Step 2b: the forward HSMPO at chi_max, held to the same accuracy as the
-    # device: <O> within classical_safety * epsilon.
+    # device: <O> within classical_safety * epsilon. The difference between
+    # chi_max and chi_max / 2 estimates the error only while the truncation is
+    # mild: two runs that both lose most of the state can agree on a wrong
+    # value, so the run at chi_max must also keep classical_min_fidelity.
     if classical_check == "forward":
         value, error, fidelity, seconds = _forward_check(
             model, pauli, max_bond_dimension
@@ -466,7 +476,7 @@ def run_recipe(
             classical_fidelity=fidelity,
             classical_seconds=seconds,
         )
-        if error <= classical_safety * epsilon:
+        if error <= classical_safety * epsilon and fidelity >= classical_min_fidelity:
             return CutRecipe(
                 verdict="classical",
                 cut=n_rotations,
@@ -475,7 +485,7 @@ def run_recipe(
                 reason=(
                     f"HSMPO at chi_max gives <O> = {value:.6g}, within "
                     f"{error:.3g} <= {classical_safety:g} * epsilon of HSMPO at "
-                    "chi_max / 2, in "
+                    f"chi_max / 2, with truncation fidelity {fidelity:.4g}, in "
                     f"{seconds:.3g} s: no device is needed."
                 ),
                 first_exact_cut=None,
