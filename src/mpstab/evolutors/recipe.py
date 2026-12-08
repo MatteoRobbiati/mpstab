@@ -133,11 +133,14 @@ class CutRecipe:
             ``chi_max``.
         first_exact_cut: ``k*``, the first cut whose tail folds without
             truncation at ``chi_max`` (step 3); ``None`` if step 3 did not run.
-        original_two_qubit_gates: two-qubit gates of the original circuit.
+        original_two_qubit_gates: two-qubit gates of the original circuit in
+            the backward causal cone of the observable, ``N_2q^orig``.
         original_log_shots: ``ln N_shots^orig``.
         scores: the priced cuts, in increasing order (steps 4 and 5).
         within_shot_budget: whether the chosen cut fits in ``max_shots``;
             ``None`` if no budget was given or the verdict is classical.
+        original_two_qubit_gates_total: all the two-qubit gates of the
+            original circuit.
         classical_expectation: ``<O>`` of HSMPO at ``chi_max`` (step 2b);
             ``None`` if step 2b did not run.
         classical_error: ``eps_cl = |<O>_chi - <O>_{chi/2}|``, the error
@@ -167,6 +170,7 @@ class CutRecipe:
     original_log_shots: float
     scores: tuple[CutScore, ...]
     within_shot_budget: bool | None
+    original_two_qubit_gates_total: int | None = None
     classical_expectation: float | None = None
     classical_error: float | None = None
     classical_fidelity: float | None = None
@@ -203,8 +207,10 @@ class CutRecipe:
         if self.scores:
             lines.append(
                 f"Original circuit: {self.original_two_qubit_gates} two-qubit "
-                f"gates, {self.original_shots:.3g} shots at epsilon = "
-                f"{self.epsilon:g}, gamma = {self.gamma:g}."
+                f"gates in the causal cone of the observable "
+                f"({self.original_two_qubit_gates_total} in all), "
+                f"{self.original_shots:.3g} shots at epsilon = {self.epsilon:g}, "
+                f"gamma = {self.gamma:g}."
             )
             lines.append("  cut      Var(k)  N_2q(k)      shots  shots/orig")
             for score in self.scores:
@@ -388,7 +394,10 @@ def run_recipe(
     classical = np.maximum(head_bound, tail_bound)
     classical_log2_bond = int(classical.min())
     first_exact_cut_bound = int(np.flatnonzero(tail_bound <= budget)[0])
-    original_gates = _two_qubit_gates(model.ansatz.circuit)
+    original_gates = _two_qubit_gates(
+        model.ansatz.circuit,
+        support=[qubit for qubit, letter in enumerate(pauli) if letter != "I"],
+    )
     original_log_shots = _log_shots(1.0, original_gates, gamma, epsilon)
     common = dict(
         max_bond_dimension=max_bond_dimension,
@@ -401,6 +410,7 @@ def run_recipe(
         classical_log2_bond=classical_log2_bond,
         first_exact_cut_bound=first_exact_cut_bound,
         original_two_qubit_gates=original_gates,
+        original_two_qubit_gates_total=_two_qubit_gates(model.ansatz.circuit),
         original_log_shots=original_log_shots,
     )
     if classical_log2_bond <= budget:
@@ -733,13 +743,24 @@ def _single_pauli(observable: Observable, nqubits: int) -> str:
     return next(iter(terms))
 
 
-def _two_qubit_gates(circuit) -> int:
-    """Gates acting on two or more qubits in a qibo circuit, measurements aside."""
-    return sum(
-        1
-        for gate in circuit.queue
-        if len(gate.qubits) >= 2 and not isinstance(gate, gates.M)
-    )
+def _two_qubit_gates(circuit, support: Sequence[int] | None = None) -> int:
+    """
+    Gates acting on two or more qubits in a qibo circuit, measurements aside.
+    With ``support``, only those in the backward causal cone of these qubits:
+    walking the circuit backwards, a gate enters the cone if it touches a qubit
+    of the cone, and its qubits join the cone.
+    """
+    cone = None if support is None else set(support)
+    count = 0
+    for gate in reversed(circuit.queue):
+        if isinstance(gate, gates.M):
+            continue
+        if cone is not None:
+            if cone.isdisjoint(gate.qubits):
+                continue
+            cone.update(gate.qubits)
+        count += len(gate.qubits) >= 2
+    return count
 
 
 def _ranges(cuts) -> tuple[tuple[int, int], ...]:

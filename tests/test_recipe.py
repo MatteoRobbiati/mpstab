@@ -243,6 +243,14 @@ def test_recipe_hard_head_stays_hybrid():
     assert result.first_exact_cut <= result.cut < result.n_rotations
 
 
+def test_recipe_prices_the_causal_cone():
+    # A CNOT on qubits the observable never reaches is not paid for.
+    circuit, observable = _twelve_qubits(tail_angle=0.01)
+    circuit.add(gates.CNOT(0, 1))
+    result = _model(circuit, 4).recipe(observable)
+    assert result.original_two_qubit_gates < result.original_two_qubit_gates_total
+
+
 def _pauli_rotation(circuit, pauli, angle):
     """``exp(-i angle / 2 pauli)`` as a basis change, a CNOT ladder and an RZ."""
     support = [qubit for qubit, letter in enumerate(pauli) if letter != "I"]
