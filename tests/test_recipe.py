@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from qibo import Circuit, gates
 from scipy.linalg import expm
+from utils import surface_code_trotter
 
 from mpstab.evolutors import recipe as recipe_module
 from mpstab.evolutors.hqsmpo import HQSMPO
@@ -35,6 +36,32 @@ def hard_head_easy_tail():
         for qubit in range(nqubits):
             circuit.add(gates.RX(qubit, 0.036))
     return circuit
+
+
+def _twelve_qubits(tail_angle):
+    """
+    A hard head on twelve qubits, four layers of random +-pi/4 RZ and CNOT
+    bricks from ``|+...+>``, then two Trotter steps at a small angle, and an
+    observable with a value far from zero, which truncation changes.
+    """
+    rng = np.random.default_rng(1)
+    nqubits = 12
+    circuit = Circuit(nqubits)
+    for qubit in range(nqubits):
+        circuit.add(gates.H(qubit))
+    for layer in range(4):
+        for qubit in range(nqubits):
+            circuit.add(gates.RZ(qubit, np.pi / 4 * rng.choice([-1, 1])))
+        for qubit in range(layer % 2, nqubits - 1, 2):
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+    for _ in range(2):
+        for qubit in range(nqubits - 1):
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+            circuit.add(gates.RZ(qubit + 1, tail_angle))
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+        for qubit in range(nqubits):
+            circuit.add(gates.RX(qubit, 0.9 * tail_angle))
+    return circuit, "IIIIIXXIIIII"
 
 
 def _model(circuit, max_bond_dimension):
@@ -120,8 +147,10 @@ def test_recipe_classical_when_bounds_fit(hard_head_easy_tail):
 
 @pytest.mark.parametrize("variance", ["pauli", "shadows"])
 def test_recipe_hybrid(hard_head_easy_tail, variance):
+    # HSMPO at chi = 2 is within 1e-4 of the exact value, which the forward
+    # check would call classical: the bounds alone exercise the split.
     model = _model(hard_head_easy_tail, 2)
-    result = model.recipe(OBSERVABLE, variance=variance)
+    result = model.recipe(OBSERVABLE, variance=variance, classical_check="bounds")
     assert result.verdict == "hybrid"
     first_exact = result.first_exact_cut
     assert 0 < first_exact <= result.cut <= result.n_rotations
@@ -146,7 +175,9 @@ def test_recipe_hybrid(hard_head_easy_tail, variance):
 def test_recipe_quantum_without_noise(hard_head_easy_tail):
     # With gamma = 0 a shorter head saves nothing, and a tail never needs fewer
     # shots than the single string of the original circuit.
-    result = _model(hard_head_easy_tail, 2).recipe(OBSERVABLE, gamma=0.0)
+    result = _model(hard_head_easy_tail, 2).recipe(
+        OBSERVABLE, gamma=0.0, classical_check="bounds"
+    )
     assert result.verdict == "quantum"
     assert result.cut is None and result.optimal_cuts == ()
     assert min(score.shot_ratio for score in result.scores) >= 1
@@ -161,16 +192,22 @@ def test_recipe_classical_from_sweep(hard_head_easy_tail, monkeypatch):
         return head, head[::-1].copy()
 
     monkeypatch.setattr(recipe_module, "cut_bounds", loose_bounds)
-    result = _model(hard_head_easy_tail, 64).recipe(OBSERVABLE)
+    result = _model(hard_head_easy_tail, 64).recipe(
+        OBSERVABLE, classical_check="bounds"
+    )
     assert result.verdict == "classical"
     assert result.first_exact_cut == 0 and result.cut == 0
 
 
 def test_recipe_shot_budget(hard_head_easy_tail):
     model = _model(hard_head_easy_tail, 2)
-    assert model.recipe(OBSERVABLE, max_shots=1e12).within_shot_budget is True
-    assert model.recipe(OBSERVABLE, max_shots=10).within_shot_budget is False
-    assert model.recipe(OBSERVABLE).within_shot_budget is None
+
+    def recipe(**kwargs):
+        return model.recipe(OBSERVABLE, classical_check="bounds", **kwargs)
+
+    assert recipe(max_shots=1e12).within_shot_budget is True
+    assert recipe(max_shots=10).within_shot_budget is False
+    assert recipe().within_shot_budget is None
 
 
 def test_recipe_rejects_bad_inputs(hard_head_easy_tail):
@@ -181,3 +218,26 @@ def test_recipe_rejects_bad_inputs(hard_head_easy_tail):
         model.recipe(OBSERVABLE, max_bond_dimension=None)
     with pytest.raises(ValueError, match="Unknown variance"):
         model.recipe(OBSERVABLE, variance="exact")
+    with pytest.raises(ValueError, match="Unknown classical_check"):
+        model.recipe(OBSERVABLE, classical_check="exact")
+
+
+def test_recipe_forward_check_beats_loose_bounds():
+    # The bounds certify no classical cut at chi = 64, but HSMPO at chi = 64
+    # is exact on this observable, so no device is needed.
+    circuit, observable = surface_code_trotter(distance=5, steps=4)
+    result = _model(circuit, 64).recipe(observable)
+    assert result.classical_log2_bond > 6
+    assert result.verdict == "classical"
+    assert result.classical_error <= 0.5 * result.epsilon
+    assert result.classical_fidelity > 0.999
+    assert result.classical_seconds > 0
+    assert "classical check" in result.summary()
+
+
+def test_recipe_hard_head_stays_hybrid():
+    circuit, observable = _twelve_qubits(tail_angle=0.01)
+    result = _model(circuit, 4).recipe(observable)
+    assert result.classical_error > 0.5 * result.epsilon
+    assert result.verdict == "hybrid"
+    assert result.first_exact_cut <= result.cut < result.n_rotations

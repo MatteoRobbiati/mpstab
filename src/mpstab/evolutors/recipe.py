@@ -31,12 +31,14 @@ Run it through :meth:`mpstab.evolutors.hqsmpo.HQSMPO.recipe`.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 from qibo import gates
 
+from mpstab.evolutors.hsmpo import HSMPO
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.qpu.measurement.pauli_expansion import (
     fold_fidelity,
@@ -54,6 +56,9 @@ _LOST_WEIGHT_TOLERANCE = 1e-10
 
 #: Variance proxies the recipe can price shots with.
 _VARIANCES = ("pauli", "shadows")
+
+#: How the recipe decides whether a laptop is enough, besides the bounds.
+_CLASSICAL_CHECKS = ("forward", "bounds")
 
 
 @dataclass(frozen=True)
@@ -133,6 +138,14 @@ class CutRecipe:
         scores: the priced cuts, in increasing order (steps 4 and 5).
         within_shot_budget: whether the chosen cut fits in ``max_shots``;
             ``None`` if no budget was given or the verdict is classical.
+        classical_expectation: ``<O>`` of HSMPO at ``chi_max`` (step 2b);
+            ``None`` if step 2b did not run.
+        classical_error: ``eps_cl = |<O>_chi - <O>_{chi/2}|``, the error
+            estimate of step 2b; 0 if the run at ``chi_max`` is untruncated.
+        classical_fidelity: the truncation fidelity of the run at ``chi_max``.
+            Reported, not used: it measures the whole state, and a local
+            observable is often far more accurate than it suggests.
+        classical_seconds: wall-clock seconds of step 2b.
     """
 
     verdict: str
@@ -154,6 +167,10 @@ class CutRecipe:
     original_log_shots: float
     scores: tuple[CutScore, ...]
     within_shot_budget: bool | None
+    classical_expectation: float | None = None
+    classical_error: float | None = None
+    classical_fidelity: float | None = None
+    classical_seconds: float | None = None
 
     @property
     def original_shots(self) -> float:
@@ -171,6 +188,13 @@ class CutRecipe:
             f"needs chi <= 2^{self.classical_log2_bond} "
             f"(bound, {_ranges_text(self._classical_cuts())}).",
         ]
+        if self.classical_error is not None:
+            lines.append(
+                f"Forward classical check: <O> = {self.classical_expectation:.6g}, "
+                f"|<O>_chi - <O>_chi/2| = {self.classical_error:.3g}, truncation "
+                f"fidelity {self.classical_fidelity:.4g}, "
+                f"{self.classical_seconds:.3g} s."
+            )
         if self.first_exact_cut is not None:
             lines.append(
                 f"First exact tail: k* = {self.first_exact_cut} "
@@ -314,6 +338,8 @@ def run_recipe(
     n_cuts: int | None,
     shot_tolerance: float,
     max_shots: float | None,
+    classical_check: str = "forward",
+    classical_safety: float = 0.5,
 ) -> CutRecipe:
     """
     The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`
@@ -328,8 +354,16 @@ def run_recipe(
         raise ValueError(
             f"Unknown variance {variance!r}, expected one of {_VARIANCES}."
         )
-    if gamma < 0 or epsilon <= 0 or shot_tolerance < 1:
-        raise ValueError("Needs gamma >= 0, epsilon > 0 and shot_tolerance >= 1.")
+    if classical_check not in _CLASSICAL_CHECKS:
+        raise ValueError(
+            f"Unknown classical_check {classical_check!r}, expected one of "
+            f"{_CLASSICAL_CHECKS}."
+        )
+    if gamma < 0 or epsilon <= 0 or shot_tolerance < 1 or classical_safety <= 0:
+        raise ValueError(
+            "Needs gamma >= 0, epsilon > 0, shot_tolerance >= 1 and "
+            "classical_safety > 0."
+        )
     pauli = _single_pauli(observable, model.nqubits)
 
     # Step 1: Clifford frame and light cone.
@@ -385,6 +419,36 @@ def run_recipe(
             within_shot_budget=None,
             **common,
         )
+
+    # Step 2b: the forward HSMPO at chi_max, held to the same accuracy as the
+    # device: <O> within classical_safety * epsilon.
+    if classical_check == "forward":
+        value, error, fidelity, seconds = _forward_check(
+            model, pauli, max_bond_dimension
+        )
+        common.update(
+            classical_expectation=value,
+            classical_error=error,
+            classical_fidelity=fidelity,
+            classical_seconds=seconds,
+        )
+        if error <= classical_safety * epsilon:
+            return CutRecipe(
+                verdict="classical",
+                cut=n_rotations,
+                optimal_cuts=((n_rotations, n_rotations),),
+                profitable_cuts=(),
+                reason=(
+                    f"HSMPO at chi_max gives <O> = {value:.6g}, within "
+                    f"{error:.3g} <= {classical_safety:g} * epsilon of HSMPO at "
+                    "chi_max / 2, in "
+                    f"{seconds:.3g} s: no device is needed."
+                ),
+                first_exact_cut=None,
+                scores=(),
+                within_shot_budget=None,
+                **common,
+            )
 
     # Step 3: one backward fold at chi_max, for k* and Var(k).
     first_exact_cut, variances = _backward_sweep(
@@ -466,6 +530,39 @@ def run_recipe(
         within_shot_budget=within_budget,
         **common,
     )
+
+
+def _forward_check(model, pauli, max_bond_dimension):
+    """
+    Step 2b: ``<O>`` from the light-cone rotations evolved forward with HSMPO
+    at ``max_bond_dimension``, in the Clifford frame ``"auto"`` picks.
+
+    Returns:
+        ``(value, error, fidelity, seconds)``: the expectation, the error
+        estimate ``|<O>_chi - <O>_{chi/2}|`` (0 if the run at ``chi`` is
+        untruncated, ``inf`` if ``chi = 1`` truncates), the truncation fidelity
+        at ``chi``, and the wall-clock seconds of the check.
+    """
+    start = time.perf_counter()
+    forward = HSMPO(
+        model.ansatz,
+        max_bond_dimension=max_bond_dimension,
+        initial_state=model.initial_state,
+        progress=False,
+        stab_engine=model.stab_engine,
+        tn_engine=model.tn_engine,
+        clifford_frame="auto",
+    )
+    value, fidelity = forward.expectation(pauli, return_fidelity=True)
+    value, fidelity = float(np.real(value)), float(np.real(fidelity))
+    if fidelity >= 1 - _LOST_WEIGHT_TOLERANCE:
+        error = 0.0
+    elif max_bond_dimension < 2:
+        error = float("inf")
+    else:
+        forward.max_bond_dimension = max_bond_dimension // 2
+        error = abs(value - float(np.real(forward.expectation(pauli))))
+    return value, error, fidelity, time.perf_counter() - start
 
 
 def _backward_sweep(

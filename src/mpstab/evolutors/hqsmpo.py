@@ -235,6 +235,8 @@ class HQSMPO(HSMPO):
         n_cuts: Union[int, None] = 32,
         shot_tolerance: float = 2.0,
         max_shots: Union[float, None] = None,
+        classical_check: str = "forward",
+        classical_safety: float = 0.5,
     ) -> CutRecipe:
         """
         Decide whether ``observable`` on this circuit is best computed
@@ -277,6 +279,11 @@ class HQSMPO(HSMPO):
                 this factor of the fewest.
             max_shots: an optional shot budget; the result says whether the
                 chosen run fits in it.
+            classical_check: ``"forward"`` (default) runs the forward HSMPO
+                check and the exact split; ``"bounds"`` relies on the bounds
+                and the backward fold alone.
+            classical_safety: the forward check is classical when
+                ``|<O>_chi - <O>_{chi/2}| <= classical_safety * epsilon``.
 
         Returns:
             A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
@@ -308,6 +315,8 @@ class HQSMPO(HSMPO):
             n_cuts=n_cuts,
             shot_tolerance=shot_tolerance,
             max_shots=max_shots,
+            classical_check=classical_check,
+            classical_safety=classical_safety,
         )
 
     def build_post_head_mpo(
