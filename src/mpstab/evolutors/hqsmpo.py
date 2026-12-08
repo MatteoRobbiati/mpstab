@@ -524,6 +524,13 @@ class HQSMPO(HSMPO):
             and getattr(synthesis, "connectivity", None) is None
         ):
             original = self._original_structure(cut_index, values)
+            if original is None:
+                warnings.warn(
+                    "original_prefix is skipped: the circuit has a gate with no "
+                    "gate-list form (e.g. GPI2), so only "
+                    f"the {synthesis.name} head is tried.",
+                    stacklevel=3,
+                )
         cached = _resynthesize(
             tuple(dressed[index][0] for index in indices),
             indices,

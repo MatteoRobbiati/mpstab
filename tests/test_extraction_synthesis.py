@@ -389,3 +389,17 @@ def test_conjugation_tables_cover_every_gate_width():
     assert len(table(gates.H)) == 4
     assert len(table(gates.SWAP)) == 16
     assert table(gates.SWAP)["XZ"] == ("ZX", 1)
+
+
+def test_skipped_original_prefix_warns():
+    from qibo import Circuit, gates
+
+    circuit = Circuit(3)
+    circuit.add(gates.GPI2(0, 0.0))  # Clifford, but with no gate-list form
+    circuit.add(gates.CNOT(0, 1))
+    circuit.add(gates.RZ(1, 0.3))
+    circuit.add(gates.CNOT(1, 2))
+    circuit.add(gates.RX(2, 0.2))
+    hs = HQSMPO(circuit)
+    with pytest.warns(UserWarning, match="original_prefix is skipped"):
+        hs.resynthesize_head(len(hs.magic_gates), synthesis="extraction")
