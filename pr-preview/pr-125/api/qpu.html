@@ -1499,19 +1499,32 @@ members’ full covariance. <code class="docutils literal notranslate"><span cla
 
 <dl class="py method">
 <dt class="sig sig-object py" id="mpstab.qpu.measurement.pauli.PauliSampling.tail_variance">
-<span class="sig-name descname"><span class="pre">tail_variance</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">terms</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cut_index</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">resynthesis</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_bond_dimension</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seed</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span></span></span><a class="reference internal" href="../_modules/mpstab/qpu/measurement/pauli.html#PauliSampling.tail_variance"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.measurement.pauli.PauliSampling.tail_variance" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">tail_variance</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">terms</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cut_index</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">resynthesis</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_bond_dimension</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seed</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_retained_weight</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_string_samples</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span></span></span><a class="reference internal" href="../_modules/mpstab/qpu/measurement/pauli.html#PauliSampling.tail_variance"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.measurement.pauli.PauliSampling.tail_variance" title="Link to this definition">¶</a></dt>
 <dd><p>The single-shot variance this method pays at <code class="docutils literal notranslate"><span class="pre">cut_index</span></code>, without
 building circuits: <code class="docutils literal notranslate"><span class="pre">(sum_G</span> <span class="pre">sqrt(V_G))**2</span></code> over the
 qubit-wise-commuting groups <a class="reference internal" href="#mpstab.qpu.measurement.pauli.PauliSampling.build_plan" title="mpstab.qpu.measurement.pauli.PauliSampling.build_plan"><code class="xref py py-meth docutils literal notranslate"><span class="pre">build_plan()</span></code></a> would measure, the same
 strings, residual fold and grouping for the same <code class="docutils literal notranslate"><span class="pre">seed</span></code>.</p>
 <dl class="field-list simple">
-<dt class="field-odd">Returns<span class="colon">:</span></dt>
-<dd class="field-odd"><p>the variance, and the fraction of
-the folded tail’s Frobenius weight the sampled strings keep. The
-strings left out are a bias the variance does not see.</p>
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>min_retained_weight</strong> – if given, sample four times as many strings
+until they keep at least this fraction of each tail’s
+Frobenius weight, starting from <code class="docutils literal notranslate"><span class="pre">n_string_samples</span></code>. The
+tails are folded once for all the attempts.</p></li>
+<li><p><strong>max_string_samples</strong> – the most strings to sample per term when
+<code class="docutils literal notranslate"><span class="pre">min_retained_weight</span></code> asks for more; <code class="docutils literal notranslate"><span class="pre">n_string_samples</span></code>
+by default.</p></li>
+</ul>
 </dd>
-<dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">(variance,</span> <span class="pre">retained_weight)</span></code></p>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>the variance,
+the fraction of the folded tail’s Frobenius weight the sampled
+strings keep (the strings left out are a bias the variance does
+not see), and the samples per term that gave them: build the plan
+with <code class="docutils literal notranslate"><span class="pre">PauliSampling(n_string_samples=...)</span></code> to measure as priced.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">(variance,</span> <span class="pre">retained_weight,</span> <span class="pre">n_string_samples)</span></code></p>
 </dd>
 </dl>
 </dd></dl>
