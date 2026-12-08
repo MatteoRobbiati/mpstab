@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from mpstab.pauli import PAULI_MATRICES
 from mpstab.qpu.synthesis.utils import CLIFFORD_GATES, gate_matrix
 
 #: How a gate acts on each of its qubits, for a sufficient commutation test:
@@ -159,11 +160,7 @@ def drop_trivial_on_zero(head: list) -> list:
     return kept
 
 
-_PAULIS = {
-    "X": np.array([[0, 1], [1, 0]], dtype=complex),
-    "Y": np.array([[0, -1j], [1j, 0]], dtype=complex),
-    "Z": np.array([[1, 0], [0, -1]], dtype=complex),
-}
+_PAULIS = {label: PAULI_MATRICES[label] for label in "XYZ"}
 _SINGLE = ("H", "S", "Sd", "SqrtX", "SqrtXd", "X", "Y", "Z")
 _MATRIX = {name: gate_matrix(CLIFFORD_GATES[name](0)) for name in _SINGLE}
 

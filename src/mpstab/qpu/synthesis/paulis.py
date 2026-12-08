@@ -2,10 +2,10 @@
 Single- and two-qubit Pauli algebra on small integer codes, shared by the
 synthesisers.
 
-A single-qubit Pauli is a code ``x | z << 1``: ``0`` is ``I``, ``1`` ``X``,
-``2`` ``Z`` and ``3`` ``Y``, so that the product of two Paulis, up to a phase,
-is the XOR of their codes. A Pauli on an ordered pair of qubits ``(a, b)`` is
-the code ``code_a + 4 * code_b``.
+A single-qubit Pauli is its symplectic code
+(:data:`~mpstab.pauli.SYMPLECTIC_CODES`), so that the product of two Paulis,
+up to a phase, is the XOR of their codes. A Pauli on an ordered pair of qubits
+``(a, b)`` is the code ``code_a + 4 * code_b``.
 
 The two-qubit Cliffords the synthesisers place are the controlled Paulis
 ``C(A, B) = (I + A_a) / 2 + (I - A_a) / 2 B_b``, one for every pair of
@@ -17,16 +17,10 @@ from __future__ import annotations
 
 import numpy as np
 
-#: Code of each Pauli label, and back.
-CODE = {"I": 0, "X": 1, "Z": 2, "Y": 3}
-LABEL = "IXZY"
+from mpstab.pauli import PAULI_MATRICES, SYMPLECTIC_LABELS
 
-_MATRICES = (
-    np.eye(2, dtype=complex),
-    np.array([[0, 1], [1, 0]], dtype=complex),
-    np.array([[1, 0], [0, -1]], dtype=complex),
-    np.array([[0, -1j], [1j, 0]], dtype=complex),
-)
+#: The Pauli matrices indexed by symplectic code.
+_MATRICES = tuple(PAULI_MATRICES[label] for label in SYMPLECTIC_LABELS)
 
 #: ``PHASE[p, q]``: ``sigma_p sigma_q = i**PHASE[p, q] sigma_(p ^ q)``.
 PHASE = np.zeros((4, 4), dtype=np.int64)
@@ -111,7 +105,7 @@ def controlled_pauli_gates(a_code: int, b_code: int, qubit_a: int, qubit_b: int)
 def pauli_gates(codes, qubits=None) -> list:
     """The Pauli string of ``codes`` as single-qubit gates."""
     qubits = range(len(codes)) if qubits is None else qubits
-    return [(LABEL[c], [q]) for q, c in zip(qubits, codes) if c]
+    return [(SYMPLECTIC_LABELS[c], [q]) for q, c in zip(qubits, codes) if c]
 
 
 def pauli_rotation_gates(codes, quarter_turns: int) -> list:
