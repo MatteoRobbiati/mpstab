@@ -227,12 +227,18 @@ classically, on the rotations in the light cone of the observable:
    of :math:`k^\ast` also evolves untruncated at :math:`\chi_{\max}` (an exact
    split), the verdict is again **classical**. The fold also gives the
    single-shot variance :math:`\mathrm{Var}(k)` of every tail with
-   :math:`k \ge k^\ast`, for the two ways a device can measure it. Pauli
-   sampling draws the strings of the tail with probability
-   :math:`|c_P|/\lVert c\rVert_1`, and its variance is bounded by
+   :math:`k \ge k^\ast`, for the ways a device can measure it. Pauli
+   sampling keeps the strings of the tail drawn with probability
+   :math:`c_P^2/\sum_Q c_Q^2`, folds the resynthesis residual into them,
+   groups them into qubit-wise-commuting settings and splits the shots
+   across the groups :math:`G` in proportion to :math:`\sqrt{V_G}`, with
+   :math:`V_G = \sum_{P\in G} c_P^2`: its variance is
+   :math:`\big(\sum_G \sqrt{V_G}\big)^2`. The sweep only bounds it, by
    :math:`\lVert c\rVert_1^2 \le \prod_j (|\cos\theta_j| + |\sin\theta_j|)^2`
-   over the tail rotations: cheap while the tail is short or its angles
-   small, but it doubles with every large-angle rotation. Classical shadows
+   over the tail rotations, a bound that doubles with every large-angle
+   rotation; at each priced cut the recipe builds the plan and takes its
+   variance instead, unless the kept strings carry less than 99% of the
+   tail's weight, where the plan would be biased and the bound stays. Classical shadows
    measure every qubit in a random Pauli basis, with variance
    :math:`\sum_P c_P^2\, 3^{|P|}`, computed exactly from the folded MPO: it
    grows with the weight of the strings rather than with their number, so it

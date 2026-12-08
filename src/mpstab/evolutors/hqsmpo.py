@@ -279,8 +279,11 @@ class HQSMPO(HSMPO):
             epsilon: the target accuracy, for the laptop and the device alike;
                 it scales every shot count by ``1 / epsilon**2``.
             variance: the single-shot variance of a tail: ``"pauli"`` (Pauli
-                sampling, the bound ``prod_j (|cos theta_j| +
-                |sin theta_j|)**2`` over the tail rotations), ``"shadows"``
+                sampling, ``(sum_G sqrt(V_G))**2`` over the groups of the plan
+                :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at
+                the cut, or the bound ``prod_j (|cos theta_j| +
+                |sin theta_j|)**2`` where its strings keep less than 99% of the
+                tail's weight), ``"shadows"``
                 (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO),
                 ``"biased_shadows"`` (locally biased shadows,
                 ``sum_P c_P**2 prod_q 1 / beta_q(P_q)`` at the optimal

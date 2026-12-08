@@ -199,6 +199,42 @@ def test_recipe_prices_each_cut_with_the_cheaper_measurement():
     assert model.recipe("IIIZII", max_shots=None).scores == results["best"].scores
 
 
+def test_recipe_prices_pauli_sampling_with_its_plan():
+    # The Pauli-sampling price is the variance of the plan PauliSampling
+    # builds at the cut, (sum_G sqrt(V_G))**2 over its groups, below the bound
+    # prod_j (|cos| + |sin|)**2 the sweep starts from.
+    circuit, observable = _twelve_qubits(tail_angle=0.3)
+    model = HQSMPO(
+        circuit,
+        max_bond_dimension=4,
+        progress=False,
+        head_synthesis="extraction",
+        light_cone=True,
+    )
+    result = model.recipe(
+        observable, variance="pauli", classical_check="bounds", max_shots=None
+    )
+    rotations = model._dressed_rotations()
+    below = 0
+    for score in result.scores:
+        angles = [
+            float(rotations[index][1])
+            for index in result.light_cone
+            if index >= score.cut
+        ]
+        bound = np.prod([(abs(np.cos(a)) + abs(np.sin(a))) ** 2 for a in angles])
+        assert score.tail_variance <= bound * (1 + 1e-12)
+        below += score.tail_variance < 0.9 * bound
+        if angles:
+            plan = model.plan(
+                observable, score.cut, epsilon=1e-3, seed=0, out_folder=False
+            )
+            assert score.tail_variance == pytest.approx(
+                sum(plan.shots) * 1e-6, rel=1e-4
+            )
+    assert below > 0
+
+
 def test_recipe_quantum_without_noise(hard_head_easy_tail):
     # With gamma = 0 a shorter head saves nothing, and a tail never needs fewer
     # shots than the single string of the original circuit.
@@ -294,7 +330,10 @@ def test_recipe_hard_head_stays_hybrid():
 
 
 def test_recipe_frame():
-    circuit, observable = _twelve_qubits(tail_angle=0.02)
+    # At tail angle 0.02 the plan of the last tail measures its two strings
+    # in one group, at variance 1, and one gate fewer makes that cut hybrid;
+    # at 0.05 the tail costs more than the gate it saves.
+    circuit, observable = _twelve_qubits(tail_angle=0.05)
     result = _model(circuit, 2).recipe(observable)
     assert result.verdict == "frame"
     best = min(result.scores, key=lambda score: score.log_shots)

@@ -32,11 +32,14 @@ It runs these steps, all classical:
    classical.
 3. One backward fold of the tail at ``chi_max``: the first cut ``k*`` whose
    tail folds without truncation, and the single-shot variance of every later
-   cut, for Pauli sampling or classical shadows, whichever is smaller
-   (``variance="best"``). If the fold reaches ``k = 0`` untruncated, or
+   cut for classical shadows, uniform and biased, and a bound on it for Pauli
+   sampling. If the fold reaches ``k = 0`` untruncated, or
    (forward check only) the head of ``k*`` also evolves untruncated at
    ``chi_max``, the verdict is classical: an exact split.
-4. Resynthesis of the heads of the cuts ``k >= k*``: their two-qubit gates.
+4. Resynthesis of the heads of the cuts ``k >= k*``: their two-qubit gates,
+   and the variance of the Pauli-sampling plan on each, after the residual
+   fold. Each cut is priced with its cheapest measurement
+   (``variance="best"``).
 5. Shots of each cut, ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against
    the original circuit's ``exp(2 gamma N_2q^orig) / epsilon**2``, with
    ``N_2q^orig`` the two-qubit gates in the backward causal cone of the
@@ -58,6 +61,7 @@ from qibo import gates
 
 from mpstab.evolutors.hsmpo import HSMPO
 from mpstab.hamiltonians import Observable, pauli_terms
+from mpstab.qpu.measurement.pauli import PauliSampling
 from mpstab.qpu.measurement.pauli_expansion import (
     fold_fidelity,
     optimal_shadow_probabilities,
@@ -72,6 +76,10 @@ __all__ = ["CutRecipe", "CutScore", "cut_bounds", "run_recipe"]
 #: Weight a backward fold step may lose, relative to the operator's norm, and
 #: still count as untruncated: the SVD cutoff drops roundoff-level values.
 _LOST_WEIGHT_TOLERANCE = 1e-10
+
+#: Fraction of the folded tail's weight the strings of a Pauli-sampling plan
+#: must keep for its variance to price the cut: below it the plan is biased.
+_MIN_RETAINED_WEIGHT = 0.99
 
 #: Variance proxies the recipe can price shots with.
 _VARIANCES = ("best", "pauli", "shadows", "biased_shadows")
@@ -554,6 +562,7 @@ def run_recipe(
             pauli,
             (cut, last),
             variances[sum(1 for index in light_cone if index >= cut)],
+            max_bond_dimension,
             gamma,
             epsilon,
             original_log_shots,
@@ -676,19 +685,21 @@ def _backward_sweep(
 
     Returns:
         ``(k*, variances)``: the first cut whose tail folds untruncated (0 if
-        the whole chain does), and ``{m: (Var, measurement)}``, the
+        the whole chain does), and ``{m: {measurement: Var}}``, the
         single-shot variance of the tail made of the last ``m`` light-cone
-        rotations and the measurement it is for, for every untruncated ``m``:
-        ``variance="best"`` keeps the smallest of Pauli sampling, shadows and
-        biased shadows. The biased probabilities of each tail start from the
-        previous tail's, one rotation shorter, so a few sweeps reach them.
+        rotations for each measurement ``variance`` asks for, for every
+        untruncated ``m``. For Pauli sampling it is the bound
+        ``prod_j (|cos theta_j| + |sin theta_j|)**2``, which :func:`_score`
+        replaces with the variance of the measurement plan at the cuts it
+        prices. The biased probabilities of each tail start from the previous
+        tail's, one rotation shorter, so a few sweeps reach them.
     """
     engine = model.tn_engine
     operator = engine.pauli_mpo(backpropagated)
     pauli_variance = 1.0
     probabilities = None
     empty = "pauli" if variance in ("best", "pauli") else variance
-    variances = {0: (1.0, empty)}
+    variances = {0: {empty: 1.0}}
     for position, index in enumerate(reversed(light_cone), start=1):
         generator, angle = rotations[index]
         operator = engine.conjugate_operator_many(
@@ -712,9 +723,7 @@ def _backward_sweep(
                 )
                 biased = float(shadow_variance_from_mpo(sites, probabilities))
                 candidates["biased_shadows"] = min(uniform, biased)
-        # Ties go to the simpler measurement, first in this order.
-        measurement = min(candidates, key=candidates.get)
-        variances[position] = (candidates[measurement], measurement)
+        variances[position] = candidates
     return 0, variances
 
 
@@ -740,15 +749,41 @@ def _candidate_cuts(first_exact_cut, light_cone, n_rotations, n_cuts):
     return classes
 
 
-def _score(model, pauli, cuts, variance, gamma, epsilon, original_log_shots):
+def _score(
+    model,
+    pauli,
+    cuts,
+    variances,
+    max_bond_dimension,
+    gamma,
+    epsilon,
+    original_log_shots,
+):
     """
     Steps 4 and 5 at one class ``cuts = (cut, last_equivalent_cut)``:
-    resynthesise the head of ``cut`` and price its shots, for the tail
-    ``variance = (Var, measurement)``.
+    resynthesise the head of ``cut`` and price its shots, with the cheapest of
+    the tail ``variances = {measurement: Var}``.
+
+    The Pauli-sampling variance is that of the plan
+    :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at this cut,
+    ``(sum_G sqrt(V_G))**2`` over its qubit-wise-commuting groups after the
+    residual fold, when its sampled strings keep at least
+    ``_MIN_RETAINED_WEIGHT`` of the tail; otherwise the sampled plan would be
+    biased, and the bound of the sweep stays.
     """
     cut, last = cuts
-    tail_variance, measurement = variance
-    n_two_qubit_gates = model.resynthesize_head(cut, observable=pauli).n_two_qubit_gates
+    resynthesis = model.resynthesize_head(cut, observable=pauli)
+    variances = dict(variances)
+    if variances.get("pauli", 1.0) > 1.0:
+        planned, retained = PauliSampling().tail_variance(
+            model, {pauli: 1.0}, cut, resynthesis, max_bond_dimension, seed=0
+        )
+        if retained >= _MIN_RETAINED_WEIGHT:
+            variances["pauli"] = min(variances["pauli"], planned)
+    # Ties go to the simpler measurement, first in this order.
+    measurement = min(variances, key=variances.get)
+    tail_variance = variances[measurement]
+    n_two_qubit_gates = resynthesis.n_two_qubit_gates
     log_shots = _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon)
     return CutScore(
         cut=cut,

@@ -225,6 +225,58 @@ class PauliSampling(MeasurementMethod):
         size of the anti-Hermitian part that truncation leaves in the pooled
         coefficients, projected out by :func:`_real_coefficients`.
         """
+        grouping, pooled, diagnostics, bond_truncation_l2 = self._grouping(
+            model, terms, cut_index, resynthesis, max_bond_dimension, seed
+        )
+        truncation_l1, truncation_l2, retained_weight = _aggregate_truncation(
+            diagnostics
+        )
+        if epsilon is not None:
+            n_shots = int(np.ceil(grouping.shots_for_precision(epsilon)))
+
+        return MeasurementPlan(
+            method=self.name,
+            circuits=tuple(
+                resynthesis.circuit + basis_measurement(group.setting, model.nqubits)
+                for group in grouping.groups
+            ),
+            shots=allocate_shots_by_variance(grouping, n_shots),
+            recombination=(grouping.groups, grouping.coefficients),
+            constant=constant,
+            truncation_l1=truncation_l1,
+            truncation_l2=truncation_l2,
+            retained_weight=retained_weight,
+            bond_truncation_l2=float(bond_truncation_l2),
+            antihermitian_l2=_antihermitian_norm(pooled),
+        )
+
+    def tail_variance(
+        self, model, terms, cut_index, resynthesis, max_bond_dimension, seed
+    ) -> tuple:
+        """
+        The single-shot variance this method pays at ``cut_index``, without
+        building circuits: ``(sum_G sqrt(V_G))**2`` over the
+        qubit-wise-commuting groups :meth:`build_plan` would measure, the same
+        strings, residual fold and grouping for the same ``seed``.
+
+        Returns:
+            ``(variance, retained_weight)``: the variance, and the fraction of
+            the folded tail's Frobenius weight the sampled strings keep. The
+            strings left out are a bias the variance does not see.
+        """
+        grouping, _, diagnostics, _ = self._grouping(
+            model, terms, cut_index, resynthesis, max_bond_dimension, seed
+        )
+        _, _, retained_weight = _aggregate_truncation(diagnostics)
+        return grouping.shots_for_precision(1.0), retained_weight
+
+    def _grouping(
+        self, model, terms, cut_index, resynthesis, max_bond_dimension, seed
+    ) -> tuple:
+        """
+        Sample each term's tail MPO, pool the strings, fold the residual, and
+        group them: ``(grouping, pooled, diagnostics, bond_truncation_l2)``.
+        """
         rng = np.random.default_rng(seed)
         ensembles, diagnostics = [], []
         bond_truncation_l2 = 0.0
@@ -251,34 +303,13 @@ class PauliSampling(MeasurementMethod):
             pooled = fold_pool_through_residual(
                 pooled, resynthesis.residual_circuit, model.stab_engine
             )
-
-        truncation_l1, truncation_l2, retained_weight = _aggregate_truncation(
-            diagnostics
-        )
         # A fold that lost weight beyond rounding, by bond cap or SVD cutoff,
         # is not Hermitian: project, do not raise.
         truncated = max_bond_dimension is not None or bond_truncation_l2 > 0.0
         grouping = build_measurement_plan(
             _real_coefficients(pooled, check=not truncated)
         )
-        if epsilon is not None:
-            n_shots = int(np.ceil(grouping.shots_for_precision(epsilon)))
-
-        return MeasurementPlan(
-            method=self.name,
-            circuits=tuple(
-                resynthesis.circuit + basis_measurement(group.setting, model.nqubits)
-                for group in grouping.groups
-            ),
-            shots=allocate_shots_by_variance(grouping, n_shots),
-            recombination=(grouping.groups, grouping.coefficients),
-            constant=constant,
-            truncation_l1=truncation_l1,
-            truncation_l2=truncation_l2,
-            retained_weight=retained_weight,
-            bond_truncation_l2=float(bond_truncation_l2),
-            antihermitian_l2=_antihermitian_norm(pooled),
-        )
+        return grouping, pooled, diagnostics, bond_truncation_l2
 
     def estimate(self, plan, frequencies, seed=None) -> ExpectationResult:
         """
