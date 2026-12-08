@@ -66,16 +66,32 @@ which can also be run separately.
    Pauli strings, which a device cannot run as such. A synthesiser
    (``head_synthesis``) turns it into native gates. All of them leave a
    Clifford *residual* at the end, which is never run: like :math:`C`, it is
-   folded into the observable by the tableau. Three synthesisers are available:
+   folded into the observable by the tableau. The head runs on
+   :math:`|0\dots0\rangle` and only the state it prepares matters, which the
+   synthesisers use. Five are available:
 
-   - ``"extraction"`` (:class:`~mpstab.qpu.synthesis.ExtractionSynthesis`):
-     Clifford extraction, dependency-free and aware of the device
-     connectivity; see :doc:`clifford_extraction_synthesis`;
-   - ``"rustiq"`` (:class:`~mpstab.qpu.synthesis.RustiqSynthesis`, the
-     default): rustiq's Pauli-network synthesis, an optional dependency; see
+   - ``"extraction"`` (:class:`~mpstab.qpu.synthesis.ExtractionSynthesis`,
+     the default): Clifford extraction aware of the input state,
+     dependency-free and aware of the device connectivity; see
+     :doc:`clifford_extraction_synthesis`;
+   - ``"best"`` (:class:`~mpstab.qpu.synthesis.BestSynthesis`): runs
+     extraction with more restarts and rustiq, keeps the shortest head;
+   - ``"search"`` (:class:`~mpstab.qpu.synthesis.SearchSynthesis`): spends a
+     time budget (seconds to minutes) on a beam search and on resynthesising
+     suffixes of the best head, then shortens its two-qubit blocks;
+   - ``"rustiq"`` (:class:`~mpstab.qpu.synthesis.RustiqSynthesis`):
+     rustiq's Pauli-network synthesis, an optional dependency; see
      :doc:`rustiq_resynthesis`;
    - ``"cnot_ladder"`` (:class:`~mpstab.qpu.synthesis.CnotLadderSynthesis`):
      the textbook decomposition, with no residual.
+
+   With ``original_prefix=True`` (the default) the heads that run a prefix of
+   the original circuit and synthesise the rest compete too, so the head is
+   never longer than the original circuit up to the cut.
+
+   A head depends on the angles only through which of their combinations are
+   multiples of :math:`\pi/2`: it is synthesised once per structure and
+   evaluated at the current angles, so new parameters cost no new synthesis.
 
 2. **Measurement.** The device cannot measure an MPO directly. Two methods
    turn :math:`O_{\rm tail}` into circuits and shots:
