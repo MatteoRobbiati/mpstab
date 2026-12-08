@@ -37,7 +37,6 @@ from mpstab.qpu.measurement import (
     estimate,
 )
 from mpstab.qpu.synthesis import (
-    BestSynthesis,
     CnotLadderSynthesis,
     ExtractionSynthesis,
     HeadSynthesis,
@@ -46,7 +45,6 @@ from mpstab.qpu.synthesis import (
 )
 
 __all__ = [
-    "BestSynthesis",
     "ClassicalShadows",
     "CnotLadderSynthesis",
     "ExpectationResult",

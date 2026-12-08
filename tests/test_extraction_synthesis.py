@@ -207,6 +207,19 @@ def test_resynthesize_head_method_selection():
         hs.resynthesize_head(cut_index, synthesis="magic")
 
 
+def test_a_list_of_syntheses_keeps_the_cheapest_head():
+    hs = HQSMPO.rotations_only(ParametricKickedIsing(nqubits=8, n_steps=4, delta_h=0.3))
+    cut_index = len(hs.magic_gates)
+    chosen = hs.resynthesize_head(
+        cut_index, synthesis=[CnotLadderSynthesis(), "extraction"]
+    )
+    alone = hs.resynthesize_head(cut_index, synthesis="extraction")
+    assert chosen.method == "extraction"
+    assert chosen.n_two_qubit_gates == alone.n_two_qubit_gates
+    with pytest.raises(ValueError, match="empty list"):
+        hs.resynthesize_head(cut_index, synthesis=[])
+
+
 # ---------------------------------------------------------------------------
 # Expectation values from an extraction head
 # ---------------------------------------------------------------------------
