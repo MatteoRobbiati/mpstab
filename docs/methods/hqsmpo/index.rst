@@ -237,8 +237,13 @@ classically, on the rotations in the light cone of the observable:
    :math:`\sum_P c_P^2\, 3^{|P|}`, computed exactly from the folded MPO: it
    grows with the weight of the strings rather than with their number, so it
    stays small on long tails that remain local, and blows up on tails of
-   heavy strings. Neither wins everywhere; ``variance="best"`` (the default)
-   prices each cut with the smaller, and ``recipe.scores`` records which.
+   heavy strings. Locally biased shadows lower it further, to
+   :math:`\sum_P c_P^2 \prod_q 1/\beta_q(P_q)` at the per-qubit basis
+   probabilities :math:`\beta_q` that minimise it for this tail. None of the
+   three wins everywhere; ``variance="best"`` (the default) prices each cut
+   with the smallest, and ``recipe.scores`` records which, as
+   ``"pauli"``, ``"shadows"`` or ``"biased_shadows"``
+   (``ClassicalShadows(basis_probabilities="optimal")``).
 4. **Shots.** The heads of the cuts :math:`k \ge k^\ast` are resynthesised
    with ``head_synthesis``, and each cut needs about
    :math:`N(k) = \mathrm{Var}(k)\, e^{2\gamma N_{2q}(k)} / \varepsilon^2`

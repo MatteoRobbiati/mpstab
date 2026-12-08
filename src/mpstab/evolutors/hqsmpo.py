@@ -281,9 +281,11 @@ class HQSMPO(HSMPO):
             variance: the single-shot variance of a tail: ``"pauli"`` (Pauli
                 sampling, the bound ``prod_j (|cos theta_j| +
                 |sin theta_j|)**2`` over the tail rotations), ``"shadows"``
-                (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO)
-                or ``"best"`` (default), the smaller of the two at each cut;
-                each score records the measurement it priced.
+                (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO),
+                ``"biased_shadows"`` (locally biased shadows,
+                ``sum_P c_P**2 prod_q 1 / beta_q(P_q)`` at the optimal
+                ``beta``) or ``"best"`` (default), the smallest of the three at
+                each cut; each score records the measurement it priced.
             n_cuts: at most this many classes of equivalent cuts ``>= k*`` are
                 resynthesised, evenly spread, the first and last always kept;
                 ``None`` prices them all.

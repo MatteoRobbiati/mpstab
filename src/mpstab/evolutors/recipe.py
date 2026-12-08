@@ -60,6 +60,7 @@ from mpstab.evolutors.hsmpo import HSMPO
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.qpu.measurement.pauli_expansion import (
     fold_fidelity,
+    optimal_shadow_probabilities,
     shadow_variance_from_mpo,
 )
 
@@ -73,7 +74,7 @@ __all__ = ["CutRecipe", "CutScore", "cut_bounds", "run_recipe"]
 _LOST_WEIGHT_TOLERANCE = 1e-10
 
 #: Variance proxies the recipe can price shots with.
-_VARIANCES = ("best", "pauli", "shadows")
+_VARIANCES = ("best", "pauli", "shadows", "biased_shadows")
 
 #: How the recipe decides whether a laptop is enough, besides the bounds.
 _CLASSICAL_CHECKS = ("forward", "bounds")
@@ -91,9 +92,10 @@ class CutScore:
         cut: the cut ``k``.
         last_equivalent_cut: the last cut equivalent to ``cut``.
         tail_variance: the single-shot variance ``Var(k)`` of the tail.
-        measurement: how the device measures the tail, ``"pauli"`` (Pauli
-            sampling) or ``"shadows"`` (classical shadows): the one the
-            recipe's ``variance`` picked.
+        measurement: how the device measures the tail: ``"pauli"`` (Pauli
+            sampling), ``"shadows"`` (classical shadows) or
+            ``"biased_shadows"`` (``ClassicalShadows(basis_probabilities=
+            "optimal")``), the one the recipe's ``variance`` picked.
         n_two_qubit_gates: two-qubit gates of the resynthesised head,
             ``N_2q(k)``.
         log_shots: ``ln N_shots(k)``, kept in logarithms since the shots
@@ -677,12 +679,16 @@ def _backward_sweep(
         the whole chain does), and ``{m: (Var, measurement)}``, the
         single-shot variance of the tail made of the last ``m`` light-cone
         rotations and the measurement it is for, for every untruncated ``m``:
-        ``variance="best"`` keeps the smaller of Pauli sampling and shadows.
+        ``variance="best"`` keeps the smallest of Pauli sampling, shadows and
+        biased shadows. The biased probabilities of each tail start from the
+        previous tail's, one rotation shorter, so a few sweeps reach them.
     """
     engine = model.tn_engine
     operator = engine.pauli_mpo(backpropagated)
     pauli_variance = 1.0
-    variances = {0: (1.0, "shadows" if variance == "shadows" else "pauli")}
+    probabilities = None
+    empty = "pauli" if variance in ("best", "pauli") else variance
+    variances = {0: (1.0, empty)}
     for position, index in enumerate(reversed(light_cone), start=1):
         generator, angle = rotations[index]
         operator = engine.conjugate_operator_many(
@@ -693,12 +699,22 @@ def _backward_sweep(
             return index + 1, variances
         angle = float(angle)
         pauli_variance *= (abs(np.cos(angle)) + abs(np.sin(angle))) ** 2
-        options = []
-        if variance != "shadows":
-            options.append((pauli_variance, "pauli"))
+        candidates = {}
+        if variance in ("best", "pauli"):
+            candidates["pauli"] = pauli_variance
         if variance != "pauli":
-            options.append((float(shadow_variance_from_mpo(sites)), "shadows"))
-        variances[position] = min(options)
+            uniform = float(shadow_variance_from_mpo(sites))
+            if variance in ("best", "shadows"):
+                candidates["shadows"] = uniform
+            if variance in ("best", "biased_shadows"):
+                probabilities = optimal_shadow_probabilities(
+                    [sites], initial=probabilities
+                )
+                biased = float(shadow_variance_from_mpo(sites, probabilities))
+                candidates["biased_shadows"] = min(uniform, biased)
+        # Ties go to the simpler measurement, first in this order.
+        measurement = min(candidates, key=candidates.get)
+        variances[position] = (candidates[measurement], measurement)
     return 0, variances
 
 

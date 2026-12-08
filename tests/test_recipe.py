@@ -176,22 +176,26 @@ def test_recipe_hybrid(hard_head_easy_tail, variance):
 
 def test_recipe_prices_each_cut_with_the_cheaper_measurement():
     # On this brickwork, shadows measure some tails with less variance than
-    # Pauli sampling and Pauli sampling others: "best" takes the cheaper one.
+    # Pauli sampling and Pauli sampling others; biased shadows never lose to
+    # uniform ones. "best" takes the cheapest.
     np.random.seed(0)
     circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
     model = _model(circuit, 2)
     options = dict(classical_check="bounds", max_shots=None)
+    single = ("pauli", "shadows", "biased_shadows")
     results = {
         variance: model.recipe("IIIZII", variance=variance, **options)
-        for variance in ("pauli", "shadows", "best")
+        for variance in single + ("best",)
     }
     measurements = set()
-    for pauli, shadows, best in zip(*(r.scores for r in results.values())):
-        cheaper = min((pauli, shadows), key=lambda score: score.tail_variance)
-        assert best.tail_variance == cheaper.tail_variance
-        assert best.measurement == cheaper.measurement
+    for *each, best in zip(*(r.scores for r in results.values())):
+        assert [score.measurement for score in each] == list(single)
+        assert each[2].tail_variance <= each[1].tail_variance
+        cheapest = min(each, key=lambda score: score.tail_variance)
+        assert best.tail_variance == cheapest.tail_variance
+        assert best.measurement == cheapest.measurement
         measurements.add(best.measurement)
-    assert measurements == {"pauli", "shadows"}
+    assert measurements == {"pauli", "biased_shadows"}
     assert model.recipe("IIIZII", max_shots=None).scores == results["best"].scores
 
 

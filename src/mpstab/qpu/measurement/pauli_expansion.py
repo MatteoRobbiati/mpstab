@@ -146,7 +146,7 @@ def shadow_variance_from_mpo(mpo, probabilities=None) -> float:
 
 
 def optimal_shadow_probabilities(
-    mpos, weights=None, max_sweeps: int = 50, rtol: float = 1e-8
+    mpos, weights=None, max_sweeps: int = 50, rtol: float = 1e-8, initial=None
 ) -> np.ndarray:
     """
     The basis probabilities of locally biased classical shadows that minimise
@@ -170,6 +170,8 @@ def optimal_shadow_probabilities(
         max_sweeps: at most this many left-right sweep pairs.
         rtol: stop once a sweep pair lowers the variance by less than this,
             relatively.
+        initial: ``(n, 3)`` probabilities to start the sweeps from, e.g. the
+            optimum of a nearby operator; uniform by default.
 
     Returns:
         ``(n, 3)`` probabilities, ordered ``X, Y, Z``, each row summing to 1.
@@ -177,7 +179,9 @@ def optimal_shadow_probabilities(
     tensors = [mpo_to_pauli_mps(mpo) for mpo in mpos]
     weights = np.ones(len(tensors)) if weights is None else np.asarray(weights)
     n = len(tensors[0])
-    probabilities = np.full((n, 3), 1 / 3)
+    probabilities = (
+        np.full((n, 3), 1 / 3) if initial is None else np.array(initial, float)
+    )
 
     def step(env, tensor, site, transfer):
         return np.einsum(
