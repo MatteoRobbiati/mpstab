@@ -571,7 +571,8 @@ def _beam(root, width, branch, heuristic):
             if signature in seen:
                 continue
             seen.add(signature)
-            scored.append((value, id(child), child))
+            # ties go to the earlier child, so that the search is reproducible
+            scored.append((value, len(scored), child))
         scored.sort(key=lambda item: item[:2])
         beam = [child for _, _, child in scored[:width]]
     return best
