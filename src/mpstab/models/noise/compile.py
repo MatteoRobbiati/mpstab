@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Sequence
 import numpy as np
 from qibo import gates
 
-from mpstab.gates import gate_angle, gate_generator
+from mpstab.gates import PHASE_GATES, gate_angle, gate_generator
 from mpstab.models.noise.events import (
     CoherentRotation,
     KrausChannel,
@@ -403,7 +403,9 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
 
     add_events(-1)
     for index, gate in enumerate(queue):
-        if not gate.clifford and not isinstance(gate, gates.M):
+        if gate.name in PHASE_GATES:
+            pass  # neither Clifford nor magic: the partition drops it
+        elif not gate.clifford and not isinstance(gate, gates.M):
             magic_gates.append(gate)
             rotations.append((dress(gate_generator(gate, nqubits)), gate_angle(gate)))
         else:

@@ -9,6 +9,8 @@ from __future__ import annotations
 import numpy as np
 from qibo import gates
 
+from mpstab.gates import PHASE_GATES
+
 #: The gates of the original OpenQASM 2 ``qelib1.inc`` (Cross et al., 2017),
 #: the set every OpenQASM 2 parser knows. Later additions such as ``sx`` are
 #: missing from some parsers' default include (qiskit's needs
@@ -60,6 +62,8 @@ def circuit_to_qasm(circuit) -> str:
         f"creg c[{circuit.nqubits}];",
     ]
     for gate in circuit.queue:
+        if gate.name in PHASE_GATES:
+            continue
         if isinstance(gate, gates.M):
             lines += [f"measure q[{q}] -> c[{q}];" for q in gate.target_qubits]
             continue
