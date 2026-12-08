@@ -241,3 +241,41 @@ def test_recipe_hard_head_stays_hybrid():
     assert result.classical_error > 0.5 * result.epsilon
     assert result.verdict == "hybrid"
     assert result.first_exact_cut <= result.cut < result.n_rotations
+
+
+def _pauli_rotation(circuit, pauli, angle):
+    """``exp(-i angle / 2 pauli)`` as a basis change, a CNOT ladder and an RZ."""
+    support = [qubit for qubit, letter in enumerate(pauli) if letter != "I"]
+    basis = []
+    for qubit in support:
+        if pauli[qubit] == "X":
+            basis.append(gates.H(qubit))
+        elif pauli[qubit] == "Y":
+            basis += [gates.SDG(qubit), gates.H(qubit)]
+    ladder = list(zip(support, support[1:]))
+    circuit.add(basis)
+    circuit.add([gates.CNOT(a, b) for a, b in ladder])
+    circuit.add(gates.RZ(support[-1], angle))
+    circuit.add([gates.CNOT(a, b) for a, b in reversed(ladder)])
+    circuit.add([gate.dagger() for gate in reversed(basis)])
+
+
+def test_recipe_classical_exact_split():
+    # HSMPO at chi = 2 is off by more than epsilon, but at k* = 3 both the head
+    # MPS and the tail MPO fit in chi = 2: the split is exact on a laptop.
+    circuit = Circuit(4)
+    circuit.add(gates.H(qubit) for qubit in range(4))
+    for pauli in ("IXXZ", "ZYII", "IYYY", "YIXY"):
+        _pauli_rotation(circuit, pauli, 1.0)
+    observable = "YZXZ"
+    model = _model(circuit, 2)
+    result = model.recipe(observable)
+    assert result.classical_error > 0.5 * result.epsilon
+    assert result.verdict == "classical"
+    assert result.cut == result.first_exact_cut == 3
+    exact = np.real(np.vdot(circuit().state(), _full(observable) @ circuit().state()))
+    split = model.expectation_at_cut(
+        observable, result.cut, method="simulation", max_bond_dimension=2
+    )
+    assert split.value == pytest.approx(exact, abs=1e-12)
+    assert abs(result.classical_expectation - exact) > 0.5 * result.epsilon

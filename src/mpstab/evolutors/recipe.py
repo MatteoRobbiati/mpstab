@@ -471,6 +471,31 @@ def run_recipe(
             **common,
         )
 
+    # Step 3b: the head of k* on the laptop too. With the tail exact, an
+    # untruncated head makes the split exact.
+    if classical_check == "forward":
+        head_fidelity = _head_fidelity(
+            model, rotations, light_cone, first_exact_cut, max_bond_dimension
+        )
+        if head_fidelity >= 1 - _LOST_WEIGHT_TOLERANCE:
+            equivalent = _candidate_cuts(
+                first_exact_cut, light_cone, n_rotations, None
+            )[0]
+            return CutRecipe(
+                verdict="classical",
+                cut=first_exact_cut,
+                optimal_cuts=(equivalent,),
+                profitable_cuts=(),
+                reason=(
+                    f"At k* = {first_exact_cut} both the head MPS and the tail "
+                    "MPO fit in chi_max untruncated: the split computes the "
+                    "expectation exactly on a laptop."
+                ),
+                scores=(),
+                within_shot_budget=None,
+                **common,
+            )
+
     # Steps 4 and 5: price the heads of the cuts k >= k*, and decide.
     scores = tuple(
         _score(
@@ -563,6 +588,22 @@ def _forward_check(model, pauli, max_bond_dimension):
         forward.max_bond_dimension = max_bond_dimension // 2
         error = abs(value - float(np.real(forward.expectation(pauli))))
     return value, error, fidelity, time.perf_counter() - start
+
+
+def _head_fidelity(model, rotations, light_cone, cut, max_bond_dimension) -> float:
+    """
+    Step 3b: the squared norm of the head MPS of ``cut``, its light-cone
+    rotations evolved at ``max_bond_dimension``.
+    """
+    engine = model.tn_engine
+    state = engine.build_circuit_mps(
+        n=model.nqubits,
+        initial_state_circuit=model.initial_state,
+        max_bond_dimension=max_bond_dimension,
+    )
+    head = [rotations[index] for index in light_cone if index < cut]
+    engine.pauli_rots(state, head, max_bond_dimension)
+    return float(np.real(engine.squared_norm(state)))
 
 
 def _backward_sweep(
