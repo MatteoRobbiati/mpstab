@@ -872,7 +872,8 @@
             <span class="k">if</span> <span class="n">signature</span> <span class="ow">in</span> <span class="n">seen</span><span class="p">:</span>
                 <span class="k">continue</span>
             <span class="n">seen</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">signature</span><span class="p">)</span>
-            <span class="n">scored</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">value</span><span class="p">,</span> <span class="nb">id</span><span class="p">(</span><span class="n">child</span><span class="p">),</span> <span class="n">child</span><span class="p">))</span>
+            <span class="c1"># ties go to the earlier child, so that the search is reproducible</span>
+            <span class="n">scored</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">value</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">scored</span><span class="p">),</span> <span class="n">child</span><span class="p">))</span>
         <span class="n">scored</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">item</span><span class="p">:</span> <span class="n">item</span><span class="p">[:</span><span class="mi">2</span><span class="p">])</span>
         <span class="n">beam</span> <span class="o">=</span> <span class="p">[</span><span class="n">child</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">scored</span><span class="p">[:</span><span class="n">width</span><span class="p">]]</span>
     <span class="k">return</span> <span class="n">best</span>
