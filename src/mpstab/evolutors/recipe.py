@@ -3,28 +3,43 @@ Where to cut a circuit between a device and a laptop: the HQSMPO recipe.
 
 Given a circuit, a Pauli observable, a classical bond budget ``chi_max``, an
 error rate ``gamma`` per two-qubit gate and a target accuracy ``epsilon``, the
-recipe returns one of three verdicts and the cuts that support it:
+recipe returns one of five verdicts and the cuts that support it. Every option
+is held to the same standard, an error within ``epsilon``:
 
-- ``"classical"``: a classical computation at ``chi_max`` is certified exact,
-  so no device is needed;
-- ``"hybrid"``: the head of the chain runs on the device and the tail is
-  folded classically, exactly, with fewer shots than the original circuit;
-- ``"quantum"``: no certified cut needs fewer shots than running the original
-  circuit on the device.
+- ``"classical"``: a laptop at ``chi_max`` reaches ``epsilon``, so no device is
+  needed;
+- ``"frame"``: the whole chain of dressed rotations, compiled in the Clifford
+  frame and run on the device with nothing folded (cut ``K``), needs the
+  fewest shots, and fewer than the original circuit;
+- ``"hybrid"``: the head of a cut ``k < K`` runs on the device and the tail is
+  folded classically, exactly, with the fewest shots, and fewer than the
+  original circuit;
+- ``"quantum"``: no cut needs fewer shots than running the original circuit;
+- ``"infeasible"``: the best of these device options needs more than
+  ``max_shots`` shots.
 
-It runs five steps, all classical:
+It runs these steps, all classical:
 
 1. Clifford frame and light cone: the dressed rotations the observable can see.
 2. A priori bounds on the bond dimension of the head MPS and of the tail MPO
    at every cut (:func:`cut_bounds`). If the best classical cut fits in
-   ``chi_max``, the verdict is classical.
+   ``chi_max``, the verdict is classical: the cheap exit. Then (step 2b),
+   with ``classical_check="forward"`` (default), HSMPO on the light-cone
+   rotations at ``chi_max`` and ``chi_max // 2``, in the frame
+   ``clifford_frame="auto"`` picks: if ``eps_cl = |<O>_chi - <O>_{chi/2}|``
+   is within ``classical_safety * epsilon``, the verdict is classical.
 3. One backward fold of the tail at ``chi_max``: the first cut ``k*`` whose
    tail folds without truncation, and the single-shot variance of every later
-   cut. If the fold reaches ``k = 0`` untruncated, the verdict is classical.
+   cut. If the fold reaches ``k = 0`` untruncated, or (forward check only) the
+   head of ``k*`` also evolves untruncated at ``chi_max``, the verdict is
+   classical: an exact split.
 4. Resynthesis of the heads of the cuts ``k >= k*``: their two-qubit gates.
 5. Shots of each cut, ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against
-   the original circuit's ``exp(2 gamma N_2q^orig) / epsilon**2``: hybrid at
-   the cut with the fewest shots if it beats the original, quantum otherwise.
+   the original circuit's ``exp(2 gamma N_2q^orig) / epsilon**2``, with
+   ``N_2q^orig`` the two-qubit gates in the backward causal cone of the
+   observable: frame or hybrid at the cut with the fewest shots if it beats
+   the original, quantum otherwise, and infeasible if the winner exceeds
+   ``max_shots``.
 
 Run it through :meth:`mpstab.evolutors.hqsmpo.HQSMPO.recipe`.
 """
@@ -106,15 +121,21 @@ class CutRecipe:
     pairs, both included.
 
     Attributes:
-        verdict: ``"classical"``, ``"hybrid"`` or ``"quantum"``.
-        cut: the cut to use: for ``"hybrid"`` the cut with the fewest shots,
-            for ``"classical"`` the cut with the smallest certified bond
-            dimension; ``None`` for ``"quantum"``.
+        verdict: ``"classical"``, ``"frame"``, ``"hybrid"``, ``"quantum"`` or
+            ``"infeasible"``.
+        cut: the cut to use: for ``"frame"`` and ``"hybrid"`` the cut with the
+            fewest shots; for ``"classical"`` the cut with the smallest
+            certified bond dimension, ``n_rotations`` from the forward check,
+            or ``k*`` for an exact split; ``None`` for ``"quantum"``. For
+            ``"infeasible"``, the cut of the best option, ``None`` if that is
+            the original circuit.
         optimal_cuts: the ranges of cuts that support the verdict. For
-            ``"classical"``, the cuts certified exact at ``max_bond_dimension``;
-            for ``"hybrid"``, the cuts whose shots are within ``shot_tolerance``
-            of the fewest and below the original circuit's; empty for
-            ``"quantum"``.
+            ``"classical"``, the cuts certified exact at ``max_bond_dimension``,
+            ``(K, K)`` from the forward check, or the cuts equivalent to
+            ``k*`` for an exact split; for ``"frame"`` and ``"hybrid"`` (and an
+            ``"infeasible"`` one), the cuts whose shots are within
+            ``shot_tolerance`` of the fewest and below the original circuit's;
+            empty for ``"quantum"``.
         profitable_cuts: the ranges of cuts with an exact tail and fewer shots
             than the original circuit (conditions G2 and G3 of the paper).
         reason: one sentence explaining the verdict.

@@ -242,19 +242,27 @@ class HQSMPO(HSMPO):
         Decide whether ``observable`` on this circuit is best computed
         classically, on a device, or split between the two, and at which cuts.
 
-        Runs the five steps of :mod:`mpstab.evolutors.recipe`, all classical:
-        the light cone of the observable; a priori bounds on the bond
-        dimension of the head MPS and of the tail MPO at every cut
+        Runs the steps of :mod:`mpstab.evolutors.recipe`, all classical, and
+        holds every option to the same standard, an error within
+        ``epsilon``: the light cone of the observable; a priori bounds on the
+        bond dimension of the head MPS and of the tail MPO at every cut
         (:func:`~mpstab.evolutors.recipe.cut_bounds`), which give a
-        ``"classical"`` verdict if a classical cut fits in the budget; one
-        backward fold of the tail at the budget, which gives the first cut
-        ``k*`` whose tail is exact and the single-shot variance ``Var(k)`` of
-        every later cut; the resynthesis of the heads of the cuts ``k >= k*``
-        with ``head_synthesis``; and the shots of each cut,
+        ``"classical"`` verdict if a classical cut fits in the budget; a
+        forward HSMPO run at the budget and at half of it, which gives a
+        ``"classical"`` verdict if they agree within
+        ``classical_safety * epsilon``; one backward fold of the tail at the
+        budget, which gives the first cut ``k*`` whose tail is exact and the
+        single-shot variance ``Var(k)`` of every later cut, and a
+        ``"classical"`` verdict if the head of ``k*`` is exact too; the
+        resynthesis of the heads of the cuts ``k >= k*`` with
+        ``head_synthesis``; and the shots of each cut,
         ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against the
-        ``exp(2 gamma N_2q^orig) / epsilon**2`` of the original circuit.
-        The verdict is ``"hybrid"`` at the cut with the fewest shots if it
-        beats the original circuit, and ``"quantum"`` otherwise.
+        ``exp(2 gamma N_2q^orig) / epsilon**2`` of the original circuit, on
+        the two-qubit gates in the causal cone of the observable. The verdict
+        is ``"frame"`` (the whole chain, cut ``K``) or ``"hybrid"`` (a split,
+        ``k < K``) at the cut with the fewest shots if it beats the original
+        circuit, and ``"quantum"`` otherwise; ``"infeasible"`` if that best
+        option needs more than ``max_shots``.
 
         Everything is computed on the rotations in the light cone of the
         observable, so the head the recipe prices is the one
@@ -266,8 +274,8 @@ class HQSMPO(HSMPO):
                 ``self.max_bond_dimension``. Must be finite.
             gamma: error rate per two-qubit gate of the device, in the model
                 where noise damps the signal by ``exp(-gamma N_2q)``.
-            epsilon: the target accuracy; it scales every shot count by
-                ``1 / epsilon**2`` and does not change the verdict.
+            epsilon: the target accuracy, for the laptop and the device alike;
+                it scales every shot count by ``1 / epsilon**2``.
             variance: the single-shot variance of a tail: ``"pauli"`` (Pauli
                 sampling, the bound ``prod_j (|cos theta_j| +
                 |sin theta_j|)**2`` over the tail rotations) or ``"shadows"``
@@ -293,7 +301,8 @@ class HQSMPO(HSMPO):
         Raises:
             ValueError: for an observable that is not a single Pauli string, a
                 missing budget, or an invalid ``gamma``, ``epsilon``,
-                ``variance`` or ``shot_tolerance``.
+                ``variance``, ``shot_tolerance``, ``max_shots``,
+                ``classical_check`` or ``classical_safety``.
 
         Example::
 
