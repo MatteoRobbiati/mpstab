@@ -222,7 +222,18 @@ classically, on the rotations in the light cone of the observable:
    of :math:`k^\ast` also evolves untruncated at :math:`\chi_{\max}` (an exact
    split), the verdict is again **classical**. The fold also gives the
    single-shot variance :math:`\mathrm{Var}(k)` of every tail with
-   :math:`k \ge k^\ast`.
+   :math:`k \ge k^\ast`, for the two ways a device can measure it. Pauli
+   sampling draws the strings of the tail with probability
+   :math:`|c_P|/\lVert c\rVert_1`, and its variance is bounded by
+   :math:`\lVert c\rVert_1^2 \le \prod_j (|\cos\theta_j| + |\sin\theta_j|)^2`
+   over the tail rotations: cheap while the tail is short or its angles
+   small, but it doubles with every large-angle rotation. Classical shadows
+   measure every qubit in a random Pauli basis, with variance
+   :math:`\sum_P c_P^2\, 3^{|P|}`, computed exactly from the folded MPO: it
+   grows with the weight of the strings rather than with their number, so it
+   stays small on long tails that remain local, and blows up on tails of
+   heavy strings. Neither wins everywhere; ``variance="best"`` (the default)
+   prices each cut with the smaller, and ``recipe.scores`` records which.
 4. **Shots.** The heads of the cuts :math:`k \ge k^\ast` are resynthesised
    with ``head_synthesis``, and each cut needs about
    :math:`N(k) = \mathrm{Var}(k)\, e^{2\gamma N_{2q}(k)} / \varepsilon^2`

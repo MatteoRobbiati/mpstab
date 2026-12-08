@@ -7,7 +7,7 @@ from utils import surface_code_trotter
 from mpstab.evolutors import recipe as recipe_module
 from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.evolutors.recipe import cut_bounds
-from mpstab.models.ansatze import RampedKickedIsing
+from mpstab.models.ansatze import HardwareEfficientBrickwork, RampedKickedIsing
 from mpstab.pauli import pauli_matrix
 
 OBSERVABLE = "IIZIII"
@@ -172,6 +172,27 @@ def test_recipe_hybrid(hard_head_easy_tail, variance):
     assert exact.relative_frobenius_error < 1e-10
     assert before.relative_frobenius_error > 1e-10
     assert "Verdict: frame" in result.summary()
+
+
+def test_recipe_prices_each_cut_with_the_cheaper_measurement():
+    # On this brickwork, shadows measure some tails with less variance than
+    # Pauli sampling and Pauli sampling others: "best" takes the cheaper one.
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
+    model = _model(circuit, 2)
+    options = dict(classical_check="bounds", max_shots=None)
+    results = {
+        variance: model.recipe("IIIZII", variance=variance, **options)
+        for variance in ("pauli", "shadows", "best")
+    }
+    measurements = set()
+    for pauli, shadows, best in zip(*(r.scores for r in results.values())):
+        cheaper = min((pauli, shadows), key=lambda score: score.tail_variance)
+        assert best.tail_variance == cheaper.tail_variance
+        assert best.measurement == cheaper.measurement
+        measurements.add(best.measurement)
+    assert measurements == {"pauli", "shadows"}
+    assert model.recipe("IIIZII", max_shots=None).scores == results["best"].scores
 
 
 def test_recipe_quantum_without_noise(hard_head_easy_tail):

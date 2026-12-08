@@ -32,9 +32,10 @@ It runs these steps, all classical:
    classical.
 3. One backward fold of the tail at ``chi_max``: the first cut ``k*`` whose
    tail folds without truncation, and the single-shot variance of every later
-   cut. If the fold reaches ``k = 0`` untruncated, or (forward check only) the
-   head of ``k*`` also evolves untruncated at ``chi_max``, the verdict is
-   classical: an exact split.
+   cut, for Pauli sampling or classical shadows, whichever is smaller
+   (``variance="best"``). If the fold reaches ``k = 0`` untruncated, or
+   (forward check only) the head of ``k*`` also evolves untruncated at
+   ``chi_max``, the verdict is classical: an exact split.
 4. Resynthesis of the heads of the cuts ``k >= k*``: their two-qubit gates.
 5. Shots of each cut, ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against
    the original circuit's ``exp(2 gamma N_2q^orig) / epsilon**2``, with
@@ -72,7 +73,7 @@ __all__ = ["CutRecipe", "CutScore", "cut_bounds", "run_recipe"]
 _LOST_WEIGHT_TOLERANCE = 1e-10
 
 #: Variance proxies the recipe can price shots with.
-_VARIANCES = ("pauli", "shadows")
+_VARIANCES = ("best", "pauli", "shadows")
 
 #: How the recipe decides whether a laptop is enough, besides the bounds.
 _CLASSICAL_CHECKS = ("forward", "bounds")
@@ -90,6 +91,9 @@ class CutScore:
         cut: the cut ``k``.
         last_equivalent_cut: the last cut equivalent to ``cut``.
         tail_variance: the single-shot variance ``Var(k)`` of the tail.
+        measurement: how the device measures the tail, ``"pauli"`` (Pauli
+            sampling) or ``"shadows"`` (classical shadows): the one the
+            recipe's ``variance`` picked.
         n_two_qubit_gates: two-qubit gates of the resynthesised head,
             ``N_2q(k)``.
         log_shots: ``ln N_shots(k)``, kept in logarithms since the shots
@@ -101,6 +105,7 @@ class CutScore:
     cut: int
     last_equivalent_cut: int
     tail_variance: float
+    measurement: str
     n_two_qubit_gates: int
     log_shots: float
     shot_ratio: float
@@ -236,7 +241,7 @@ class CutRecipe:
                 f"{self.original_shots:.3g} shots at epsilon = {self.epsilon:g}, "
                 f"gamma = {self.gamma:g}."
             )
-            lines.append("  cut      Var(k)  N_2q(k)      shots  shots/orig")
+            lines.append("  cut      Var(k)  measured  N_2q(k)      shots  shots/orig")
             for score in self.scores:
                 span = (
                     f"{score.cut}"
@@ -245,7 +250,7 @@ class CutRecipe:
                 )
                 lines.append(
                     f"  {span:<8} {score.tail_variance:6.3g} "
-                    f"{score.n_two_qubit_gates:8d} {score.shots:10.3g} "
+                    f"{score.measurement:>9} {score.n_two_qubit_gates:8d} {score.shots:10.3g} "
                     f"{score.shot_ratio:10.3g}"
                 )
         if self.cut is not None:
@@ -669,13 +674,15 @@ def _backward_sweep(
 
     Returns:
         ``(k*, variances)``: the first cut whose tail folds untruncated (0 if
-        the whole chain does), and ``{m: Var}``, the single-shot variance of
-        the tail made of the last ``m`` light-cone rotations, for every
-        untruncated ``m``.
+        the whole chain does), and ``{m: (Var, measurement)}``, the
+        single-shot variance of the tail made of the last ``m`` light-cone
+        rotations and the measurement it is for, for every untruncated ``m``:
+        ``variance="best"`` keeps the smaller of Pauli sampling and shadows.
     """
     engine = model.tn_engine
     operator = engine.pauli_mpo(backpropagated)
-    variances = {0: 1.0}
+    pauli_variance = 1.0
+    variances = {0: (1.0, "shadows" if variance == "shadows" else "pauli")}
     for position, index in enumerate(reversed(light_cone), start=1):
         generator, angle = rotations[index]
         operator = engine.conjugate_operator_many(
@@ -684,12 +691,14 @@ def _backward_sweep(
         sites = engine.operator_site_arrays(operator)
         if 1.0 - fold_fidelity(sites, model.nqubits) > _LOST_WEIGHT_TOLERANCE:
             return index + 1, variances
-        if variance == "pauli":
-            angle = float(angle)
-            spread = (abs(np.cos(angle)) + abs(np.sin(angle))) ** 2
-            variances[position] = variances[position - 1] * spread
-        else:
-            variances[position] = shadow_variance_from_mpo(sites)
+        angle = float(angle)
+        pauli_variance *= (abs(np.cos(angle)) + abs(np.sin(angle))) ** 2
+        options = []
+        if variance != "shadows":
+            options.append((pauli_variance, "pauli"))
+        if variance != "pauli":
+            options.append((float(shadow_variance_from_mpo(sites)), "shadows"))
+        variances[position] = min(options)
     return 0, variances
 
 
@@ -715,18 +724,21 @@ def _candidate_cuts(first_exact_cut, light_cone, n_rotations, n_cuts):
     return classes
 
 
-def _score(model, pauli, cuts, tail_variance, gamma, epsilon, original_log_shots):
+def _score(model, pauli, cuts, variance, gamma, epsilon, original_log_shots):
     """
     Steps 4 and 5 at one class ``cuts = (cut, last_equivalent_cut)``:
-    resynthesise the head of ``cut`` and price its shots.
+    resynthesise the head of ``cut`` and price its shots, for the tail
+    ``variance = (Var, measurement)``.
     """
     cut, last = cuts
+    tail_variance, measurement = variance
     n_two_qubit_gates = model.resynthesize_head(cut, observable=pauli).n_two_qubit_gates
     log_shots = _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon)
     return CutScore(
         cut=cut,
         last_equivalent_cut=last,
         tail_variance=float(tail_variance),
+        measurement=measurement,
         n_two_qubit_gates=n_two_qubit_gates,
         log_shots=log_shots,
         shot_ratio=_exp(log_shots - original_log_shots),

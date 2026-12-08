@@ -231,7 +231,7 @@ class HQSMPO(HSMPO):
         max_bond_dimension: Union[int, None] = -1,
         gamma: float = 0.018,
         epsilon: float = 1e-2,
-        variance: str = "pauli",
+        variance: str = "best",
         n_cuts: Union[int, None] = 32,
         shot_tolerance: float = 2.0,
         max_shots: Union[float, None] = 1e8,
@@ -280,8 +280,10 @@ class HQSMPO(HSMPO):
                 it scales every shot count by ``1 / epsilon**2``.
             variance: the single-shot variance of a tail: ``"pauli"`` (Pauli
                 sampling, the bound ``prod_j (|cos theta_j| +
-                |sin theta_j|)**2`` over the tail rotations) or ``"shadows"``
-                (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO).
+                |sin theta_j|)**2`` over the tail rotations), ``"shadows"``
+                (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO)
+                or ``"best"`` (default), the smaller of the two at each cut;
+                each score records the measurement it priced.
             n_cuts: at most this many classes of equivalent cuts ``>= k*`` are
                 resynthesised, evenly spread, the first and last always kept;
                 ``None`` prices them all.
