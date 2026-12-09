@@ -5,6 +5,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import ClassVar
 
+from mpstab.qpu.synthesis.optimize import optimize_head
+
 
 class HeadSynthesis(ABC):
     """
@@ -20,11 +22,19 @@ class HeadSynthesis(ABC):
     #: :attr:`~mpstab.evolutors.hqsmpo.ResynthesizedHead.method`.
     name: ClassVar[str]
 
+    #: Whether :meth:`synthesize` cleans the head up with
+    #: :func:`~mpstab.qpu.synthesis.optimize.optimize_head`.
+    optimize: ClassVar[bool] = True
+
     def synthesize(
         self, paulis: list[str], angles: list[float], nqubits: int | None = None
     ) -> tuple:
         """
-        Synthesise the rotations ``exp(-i angle P / 2)``, in order.
+        Synthesise the rotations ``exp(-i angle P / 2)``, in order, on
+        ``|0...0>``: the head followed by the residual prepares the same state
+        as the rotations, not necessarily the same unitary. The head is then
+        cleaned up by :func:`~mpstab.qpu.synthesis.optimize.optimize_head`,
+        unless :attr:`optimize` is off.
 
         Args:
             paulis: dressed Pauli axis strings (qubit-0-leftmost), in circuit
@@ -43,10 +53,12 @@ class HeadSynthesis(ABC):
         paulis, angles = list(paulis), list(angles)
         if nqubits is None:
             nqubits = len(paulis[0]) if paulis else 0
-        head, residual = (
-            self._synthesize(paulis, angles, nqubits) if paulis else ([], [])
-        )
-        return head, list(residual)
+        if not paulis:
+            return [], []
+        head, residual = self._synthesize(paulis, angles, nqubits)
+        if not self.optimize:
+            return head, list(residual)
+        return optimize_head(head, residual)
 
     @abstractmethod
     def _synthesize(self, paulis: list[str], angles: list[float], nqubits: int):

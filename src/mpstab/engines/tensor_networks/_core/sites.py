@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from mpstab.gates import gate_matrix
+from mpstab.gates import PHASE_GATES, gate_matrix
 from mpstab.pauli import PAULI_MATRICES
 
 
@@ -139,7 +139,7 @@ def product_state_sites(n_qubits: int, circuit) -> list[np.ndarray]:
     """
     unitaries = [np.eye(2, dtype=complex) for _ in range(n_qubits)]
     for gate in circuit.queue:
-        if getattr(gate, "name", None) == "measure":
+        if getattr(gate, "name", None) in ("measure", *PHASE_GATES):
             continue
         if len(gate.qubits) != 1:
             raise ValueError(

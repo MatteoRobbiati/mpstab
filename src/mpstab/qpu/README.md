@@ -28,7 +28,9 @@ finally a number, however global or entangled `O'` turned out to be.**
 ```
 synthesis/      head's rotations   ->  a runnable circuit
                                         (+ a small Clifford leftover)
-                rustiq.py, extraction.py, cnot_ladder.py; utils.py holds the
+                extraction.py (default), best.py, rustiq.py, cnot_ladder.py;
+                hybrid.py adds heads that run a prefix of the original
+                circuit; optimize.py cleans every head up; utils.py holds the
                 gate-list format
 
 measurement/    O' (as an MPO)     ->  which circuits to run, how many shots
@@ -78,6 +80,13 @@ The catch is the fixed recipe used to turn a shot into a number (the
 "canonical dual" contraction) can have very large variance for observables
 that spread across many qubits -- a well-known limitation of classical
 shadows with *local* random measurements.
+
+`ClassicalShadows(basis_probabilities="optimal")` softens it: each qubit
+draws X, Y or Z with its own probabilities, chosen to minimise the variance
+of the folded tail (locally biased shadows, Hadfield et al.,
+arXiv:2006.15788). The estimate stays unbiased, and the variance drops from
+`sum_P c_P^2 3^|P|` to `sum_P c_P^2 prod_q 1/beta_q(P_q)`. The shots are no
+longer reusable for arbitrary observables, only for this tail.
 
 ## The two currencies
 

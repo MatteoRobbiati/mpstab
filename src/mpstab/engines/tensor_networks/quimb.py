@@ -35,6 +35,7 @@ from quimb.tensor import (
 
 from mpstab.engines.tensor_networks._core import kernels
 from mpstab.engines.tensor_networks.abstract import TensorNetworkEngine
+from mpstab.gates import PHASE_GATES
 from mpstab.pauli import PAULI_MATRICES
 
 # jax and torch are optional quimb backends.
@@ -374,7 +375,7 @@ def _qibo_circuit_to_quimb(nqubits: int, qibo_circuit, **circuit_kwargs) -> Circ
     for gate in qibo_circuit.queue:
         name = getattr(gate, "name", None)
         quimb_name = GATE_MAP.get(name)
-        if quimb_name == "measure":
+        if quimb_name == "measure" or name in PHASE_GATES:
             continue
         if quimb_name is None:
             raise ValueError(f"Gate {name} is not supported by the quimb engine.")

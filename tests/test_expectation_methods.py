@@ -83,9 +83,10 @@ def _resynthesis_with_trailing_residual(hs, cut_index, n_trailing=3):
     exercise the fold on its own in an environment without rustiq installed.
     """
     dressed = hs._dressed_rotations()[:cut_index]
-    head, _ = CnotLadderSynthesis().synthesize(
+    head, ladder_residual = CnotLadderSynthesis().synthesize(
         [pauli for pauli, _ in dressed], [angle for _, angle in dressed]
     )
+    head = head + ladder_residual
     split = len(head)
     taken = 0
     while split > 0 and taken < n_trailing and len(head[split - 1]) == 2:
@@ -374,6 +375,30 @@ def test_fold_tail_handling_matches_simulation(xy_observable):
         - len(first_circuit("fold").queue)
         == n_residual
     )
+
+
+def test_biased_shadows_are_unbiased_and_cheaper(xy_observable):
+    hs = _hs(4, nlayers=2)
+    cut_index = len(hs.magic_gates) // 2
+    exact = hs.expectation_at_cut(xy_observable, cut_index, method="simulation").value
+    results = {
+        probabilities: hs.expectation_at_cut(
+            xy_observable,
+            cut_index,
+            method=ClassicalShadows(basis_probabilities=probabilities),
+            n_shots=30000,
+            seed=2,
+        )
+        for probabilities in ("uniform", "optimal")
+    }
+    biased = results["optimal"]
+    assert abs(biased.value - exact) <= 4 * biased.total_error + 1e-6, biased
+    assert biased.stderr < results["uniform"].stderr
+
+
+def test_unknown_basis_probabilities_raise():
+    with pytest.raises(ValueError, match="basis_probabilities"):
+        ClassicalShadows(basis_probabilities="adaptive")
 
 
 def test_unknown_tail_handling_raises():

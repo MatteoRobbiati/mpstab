@@ -21,10 +21,12 @@ class CnotLadderSynthesis(HeadSynthesis):
     frame and ``L`` is a CNOT ladder chaining the parity of the support onto its
     last qubit. Every gate is placed exactly, so nothing is left over and the
     residual is the identity -- at the cost of ``2*(w-1)`` CNOTs per weight-``w``
-    rotation and no cancellation across rotations.
+    rotation and no cancellation across rotations. It is the reference the
+    other syntheses are checked against, so its head is left as built.
     """
 
     name: ClassVar[str] = "cnot_ladder"
+    optimize: ClassVar[bool] = False
 
     def _synthesize(self, paulis, angles, nqubits):
         head: list[tuple] = []
@@ -41,7 +43,7 @@ class CnotLadderSynthesis(HeadSynthesis):
 
             ladder = list(zip(support[:-1], support[1:]))
             head.extend(("CNOT", [q0, q1]) for q0, q1 in ladder)
-            head.append(("RZ", [support[-1]], float(angle)))
+            head.append(("RZ", [support[-1]], angle))
             head.extend(("CNOT", [q0, q1]) for q0, q1 in reversed(ladder))
 
             for qubit in support:

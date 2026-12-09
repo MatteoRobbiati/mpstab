@@ -49,15 +49,16 @@ to use it.
 """
 
 import warnings
+from collections import OrderedDict, namedtuple
 from dataclasses import dataclass
 from datetime import datetime
-from functools import lru_cache
 from typing import List, Tuple, Union
 
 import numpy as np
 from qibo import Circuit
 
 from mpstab.evolutors.hsmpo import HSMPO
+from mpstab.evolutors.recipe import CutRecipe, run_recipe
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.pauli import pauli_light_cone, validate_pauli_string
 from mpstab.qibo_tools.utilized_backends.statevector_exact_simulator import (
@@ -84,8 +85,24 @@ from mpstab.qpu.synthesis import (
     head_to_qibo_circuit,
     resolve_synthesis,
 )
+from mpstab.qpu.synthesis.blocks import consolidate_blocks
+from mpstab.qpu.synthesis.hybrid import circuit_gates, original_then_extraction
+from mpstab.qpu.synthesis.search import SearchSynthesis
+from mpstab.qpu.synthesis.utils import (
+    SymbolicAngle,
+    decisions_hold,
+    evaluate_angle,
+    head_cost,
+    record_decisions,
+)
 
-__all__ = ["HQSMPO", "ExpectationResult", "ResynthesizedHead", "TailTruncation"]
+__all__ = [
+    "HQSMPO",
+    "CutRecipe",
+    "ExpectationResult",
+    "ResynthesizedHead",
+    "TailTruncation",
+]
 
 
 @dataclass(frozen=True)
@@ -160,15 +177,23 @@ class HQSMPO(HSMPO):
         head_synthesis: how the head is resynthesised, a
             :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis` such as
             ``ExtractionSynthesis(connectivity="line")``, or the name of one
-            with its default options: ``"rustiq"`` (default), ``"extraction"``
-            or ``"cnot_ladder"``.
+            with its default options: ``"extraction"`` (default), ``"best"``,
+            ``"rustiq"`` or ``"cnot_ladder"``.
         light_cone: drop the rotations the observable cannot see, from the
             head the device runs and from the tail that is folded, see
             :meth:`relevant_rotations`. Exact, and off by default.
+        original_prefix: also try heads that run a prefix of the original
+            circuit and synthesise the rest
+            (:func:`~mpstab.qpu.synthesis.hybrid.original_then_extraction`),
+            keeping whichever head has the fewest two-qubit gates. With a light
+            cone, the magic gates outside it are dropped from the original
+            circuit too. Skipped for a synthesis bound to a connectivity and
+            for the CNOT ladder, which is kept as built.
     """
 
-    head_synthesis: Union[str, HeadSynthesis] = "rustiq"
+    head_synthesis: Union[str, HeadSynthesis] = "extraction"
     light_cone: bool = False
+    original_prefix: bool = True
 
     def relevant_rotations(self, observable: Observable) -> Tuple[int, ...]:
         """
@@ -198,6 +223,124 @@ class HQSMPO(HSMPO):
         return tuple(
             int(k)
             for k in pauli_light_cone(generators, backpropagated_paulis, self.nqubits)
+        )
+
+    def recipe(
+        self,
+        observable: Observable,
+        max_bond_dimension: Union[int, None] = -1,
+        gamma: float = 0.018,
+        epsilon: float = 1e-2,
+        variance: str = "best",
+        n_cuts: Union[int, None] = 32,
+        shot_tolerance: float = 2.0,
+        max_shots: Union[float, None] = 1e8,
+        classical_check: str = "forward",
+        classical_safety: float = 0.5,
+        classical_min_fidelity: float = 0.99,
+    ) -> CutRecipe:
+        """
+        Decide whether ``observable`` on this circuit is best computed
+        classically, on a device, or split between the two, and at which cuts.
+
+        Runs the steps of :mod:`mpstab.evolutors.recipe`, all classical, and
+        holds every option to the same standard, an error within
+        ``epsilon``: the light cone of the observable; a priori bounds on the
+        bond dimension of the head MPS and of the tail MPO at every cut
+        (:func:`~mpstab.evolutors.recipe.cut_bounds`), which give a
+        ``"classical"`` verdict if a classical cut fits in the budget; a
+        forward HSMPO run at the budget and at half of it, which gives a
+        ``"classical"`` verdict if they agree within
+        ``classical_safety * epsilon`` and the run at the budget keeps a
+        truncation fidelity of at least ``classical_min_fidelity``; one backward fold of the tail at the
+        budget, which gives the first cut ``k*`` whose tail is exact and the
+        single-shot variance ``Var(k)`` of every later cut, and a
+        ``"classical"`` verdict if the head of ``k*`` is exact too; the
+        resynthesis of the heads of the cuts ``k >= k*`` with
+        ``head_synthesis``; and the shots of each cut,
+        ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against the
+        ``exp(2 gamma N_2q^orig) / epsilon**2`` of the original circuit, on
+        the two-qubit gates in the causal cone of the observable. The verdict
+        is ``"frame"`` (the whole chain, cut ``K``) or ``"hybrid"`` (a split,
+        ``k < K``) at the cut with the fewest shots if it beats the original
+        circuit, and ``"quantum"`` otherwise; ``"infeasible"`` if that best
+        option needs more than ``max_shots``.
+
+        Everything is computed on the rotations in the light cone of the
+        observable, so the head the recipe prices is the one
+        ``HQSMPO(..., light_cone=True)`` runs.
+
+        Args:
+            observable: a single Pauli string (qubit-0-leftmost).
+            max_bond_dimension: the classical budget ``chi_max``; ``-1`` means
+                ``self.max_bond_dimension``. Must be finite.
+            gamma: error rate per two-qubit gate of the device, in the model
+                where noise damps the signal by ``exp(-gamma N_2q)``.
+            epsilon: the target accuracy, for the laptop and the device alike;
+                it scales every shot count by ``1 / epsilon**2``.
+            variance: the single-shot variance of a tail: ``"pauli"`` (Pauli
+                sampling, ``(sum_G sqrt(V_G))**2`` over the groups of the plan
+                :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at
+                the cut, or the bound ``prod_j (|cos theta_j| +
+                |sin theta_j|)**2`` where its strings keep less than 99% of the
+                tail's weight), ``"shadows"``
+                (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO),
+                ``"biased_shadows"`` (locally biased shadows,
+                ``sum_P c_P**2 prod_q 1 / beta_q(P_q)`` at the optimal
+                ``beta``) or ``"best"`` (default), the smallest of the three at
+                each cut; each score records the measurement it priced.
+            n_cuts: at most this many classes of equivalent cuts ``>= k*`` are
+                resynthesised, evenly spread, the first and last always kept;
+                ``None`` prices them all.
+            shot_tolerance: a hybrid cut is optimal when its shots are within
+                this factor of the fewest.
+            max_shots: the shot budget; above it the verdict is
+                ``"infeasible"``. ``None`` sets no budget.
+            classical_check: ``"forward"`` (default) runs the forward HSMPO
+                check and the exact split; ``"bounds"`` relies on the bounds
+                and the backward fold alone.
+            classical_safety: the forward check is classical when
+                ``|<O>_chi - <O>_{chi/2}| <= classical_safety * epsilon``.
+            classical_min_fidelity: and when the truncation fidelity of the
+                run at ``chi_max`` is at least this. Two runs that both lose
+                most of the state can agree on a wrong value; the fidelity
+                says whether their difference measures the error.
+
+        Returns:
+            A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
+            ``cut`` and ``optimal_cuts`` answer the question, and ``summary()``
+            prints them with the numbers behind them.
+
+        Raises:
+            ValueError: for an observable that is not a single Pauli string, a
+                missing budget, or an invalid ``gamma``, ``epsilon``,
+                ``variance``, ``shot_tolerance``, ``max_shots``,
+                ``classical_check``, ``classical_safety`` or
+                ``classical_min_fidelity``.
+
+        Example::
+
+            from mpstab.evolutors.hqsmpo import HQSMPO
+
+            result = HQSMPO(circuit, head_synthesis="extraction").recipe(
+                "IIZII", max_bond_dimension=16
+            )
+            print(result.verdict, result.cut, result.optimal_cuts)
+            print(result.summary())
+        """
+        return run_recipe(
+            self,
+            observable,
+            max_bond_dimension=self._bond(max_bond_dimension),
+            gamma=gamma,
+            epsilon=epsilon,
+            variance=variance,
+            n_cuts=n_cuts,
+            shot_tolerance=shot_tolerance,
+            max_shots=max_shots,
+            classical_check=classical_check,
+            classical_safety=classical_safety,
+            classical_min_fidelity=classical_min_fidelity,
         )
 
     def build_post_head_mpo(
@@ -475,22 +618,66 @@ class HQSMPO(HSMPO):
         synthesis = resolve_synthesis(
             self.head_synthesis if synthesis is None else synthesis
         )
-        # float() so the key hashes by value whatever the backend returns as an
-        # angle (a framework tensor would hash by identity, or not at all).
-        dressed = self._dressed_rotations()[:cut_index]
+        dressed = self._dressed_rotations()
+        values = [float(angle) for _, angle in dressed]
+        indices = range(cut_index)
+        keep = None
         if observable is not None:
             relevant = self.relevant_rotations(observable)
-            dressed = [dressed[index] for index in relevant if index < cut_index]
-        rotations = tuple((generator, float(angle)) for generator, angle in dressed)
-        cached = _resynthesize(rotations, self.nqubits, cut_index, synthesis)
+            indices = keep = tuple(index for index in relevant if index < cut_index)
+        indices = tuple(indices)
+        original = None
+        if (
+            self.original_prefix
+            and cut_index > 0
+            and synthesis.optimize
+            and getattr(synthesis, "connectivity", None) is None
+        ):
+            original = self._original_structure(cut_index, values)
+        cached = _resynthesize(
+            tuple(dressed[index][0] for index in indices),
+            indices,
+            values,
+            self.nqubits,
+            cut_index,
+            synthesis,
+            original,
+            keep,
+        )
+        head = _evaluate(cached.head, values)
+        n_two_qubit_gates = cached.n_two_qubit_gates
+        if getattr(synthesis, "consolidate", False):
+            head = consolidate_blocks(head, getattr(synthesis, "seed", 0))
+            n_two_qubit_gates = count_two_qubit_gates(head)
         return ResynthesizedHead(
-            circuit=head_to_qibo_circuit(cached.head, self.nqubits),
+            circuit=head_to_qibo_circuit(head, self.nqubits),
             residual_circuit=head_to_qibo_circuit(cached.residual_gates, self.nqubits),
             residual_gates=cached.residual_gates,
-            n_gates=len(cached.head),
-            n_two_qubit_gates=cached.n_two_qubit_gates,
+            n_gates=len(head),
+            n_two_qubit_gates=n_two_qubit_gates,
             cut_index=cut_index,
             method=cached.method,
+        )
+
+    def _original_structure(self, cut_index: int, values):
+        """
+        The original circuit up to the cut as
+        :func:`~mpstab.qpu.synthesis.hybrid.circuit_gates`, the angle of each
+        magic gate written as the marker ``("angle", index, sign)`` of its
+        dressed angle, so that it depends on the structure alone; ``None`` if
+        it cannot be written so.
+        """
+        markers = []
+        for index, (_, gate) in enumerate(self.magic_gates[:cut_index]):
+            own = float(gate.parameters[0]) if gate.parameters else None
+            if own is not None and np.isclose(own, values[index]):
+                markers.append(("angle", index, 1))
+            elif own is not None and np.isclose(own, -values[index]):
+                markers.append(("angle", index, -1))
+            else:
+                markers.append(None)
+        return circuit_gates(
+            self.clifford_circuit.queue, self.magic_gates[:cut_index], markers
         )
 
     def expectation_at_cut(
@@ -694,29 +881,103 @@ class _CachedHead:
     method: str
 
 
-@lru_cache(maxsize=32)
+class _HeadCache:
+    """
+    The heads :meth:`HQSMPO.resynthesize_head` synthesised, by structure.
+
+    A synthesis looks at the values of the angles only to tell whether some
+    combinations of them are multiples of ``pi / 2``
+    (:func:`~mpstab.qpu.synthesis.utils.quarter_turns`). It runs on symbolic
+    angles (:class:`~mpstab.qpu.synthesis.utils.SymbolicAngle`) that record
+    those decisions, and a head is reused for new angles whenever they answer
+    every decision the same way: new parameters reuse the head, evaluated at
+    the new angles, and a synthesis that spends a time budget spends it once.
+    """
+
+    def __init__(self, maxsize: int = 32):
+        self.maxsize = maxsize
+        self.cache_clear()
+
+    def cache_clear(self):
+        self._entries = OrderedDict()
+        self.hits = self.misses = 0
+
+    def cache_info(self):
+        return _CacheInfo(self.hits, self.misses, len(self._entries))
+
+    def __call__(self, key, values, compute):
+        variants = self._entries.get(key, [])
+        for decisions, head in variants:
+            if decisions_hold(decisions, values):
+                self.hits += 1
+                self._entries.move_to_end(key)
+                return head
+        self.misses += 1
+        with record_decisions() as decisions:
+            head = compute()
+        self._entries[key] = variants + [(frozenset(decisions), head)]
+        self._entries.move_to_end(key)
+        while len(self._entries) > self.maxsize:
+            self._entries.popitem(last=False)
+        return head
+
+
+_CacheInfo = namedtuple("_CacheInfo", ["hits", "misses", "currsize"])
+_HEADS = _HeadCache()
+
+
 def _resynthesize(
-    rotations: Tuple[Tuple[str, float], ...],
+    paulis: Tuple[str, ...],
+    indices: Tuple[int, ...],
+    values,
     nqubits: int,
     cut_index: int,
     synthesis: HeadSynthesis,
+    original=None,
+    keep=None,
 ) -> _CachedHead:
     """
-    The synthesis behind :meth:`HQSMPO.resynthesize_head`, cached on its
-    arguments.
-
-    The key holds the head's dressed rotations and the (hashable) synthesis
-    rather than the evolutor, so a repeated call with the same rotations does
-    not synthesise again, and changing the circuit's parameters changes the
-    angles, hence the key: the cache never serves a stale head and needs no
-    invalidation. The value is a :class:`_CachedHead`, which nobody outside
+    The synthesis behind :meth:`HQSMPO.resynthesize_head`, cached by structure
+    (:class:`_HeadCache`): the dressed rotations ``paulis`` at the positions
+    ``indices`` of the dressed angles ``values``. The head's angles are
+    symbolic; the caller evaluates them at the current angles. The value is a
+    :class:`_CachedHead`, which nobody outside
     :meth:`HQSMPO.resynthesize_head` sees: it builds the mutable objects it
     returns afresh from it.
+
+    ``original``, the circuit from :meth:`HQSMPO._original_structure`, adds the
+    heads that run a prefix of it to the candidates, its magic gates
+    restricted to ``keep`` (the light cone) if given. A
+    :class:`~mpstab.qpu.synthesis.search.SearchSynthesis` then spends its time
+    budget improving the best head of all.
     """
-    paulis = [pauli for pauli, _ in rotations]
-    angles = [angle for _, angle in rotations]
+    key = (paulis, indices, nqubits, cut_index, synthesis, original, keep)
+    return _HEADS(
+        key,
+        values,
+        lambda: _synthesize_head(
+            paulis, indices, values, nqubits, cut_index, synthesis, original, keep
+        ),
+    )
+
+
+_resynthesize.cache_clear = _HEADS.cache_clear
+_resynthesize.cache_info = _HEADS.cache_info
+
+
+def _synthesize_head(
+    paulis, indices, values, nqubits, cut_index, synthesis, original, keep
+) -> _CachedHead:
+    """One synthesis for :func:`_resynthesize`, on symbolic angles."""
+    angles = [_symbolic(index, values) for index in indices]
+    searching = isinstance(synthesis, SearchSynthesis) and original is not None
     try:
-        head, residual_gates = synthesis.synthesize(paulis, angles, nqubits)
+        if searching:  # the budget is spent once, on the best start below
+            head, residual_gates = (
+                synthesis.initial(list(paulis), angles, nqubits) if paulis else ([], [])
+            )
+        else:
+            head, residual_gates = synthesis.synthesize(list(paulis), angles, nqubits)
     except ImportError:
         if not isinstance(synthesis, RustiqSynthesis):
             raise
@@ -729,14 +990,67 @@ def _resynthesize(
             stacklevel=3,
         )
         synthesis = CnotLadderSynthesis()
-        head, residual_gates = synthesis.synthesize(paulis, angles, nqubits)
+        head, residual_gates = synthesis.synthesize(list(paulis), angles, nqubits)
+    method = synthesis.name
+
+    if original is not None:
+        original = _with_symbols(original, values)
+        points = 16 if searching else 8
+        splits = {round(f * cut_index / points) for f in range(points)}
+        hybrid = original_then_extraction(
+            original,
+            cut_index,
+            nqubits,
+            splits,
+            keep,
+            restarts=4 if searching else 2,
+            beam_width=getattr(synthesis, "beam_width", 0),
+        )
+        if head_cost(hybrid[0], nqubits) < head_cost(head, nqubits):
+            head, residual_gates = hybrid
+            method = "original+" + method
+        if searching:
+            head, residual_gates = synthesis.improve(head, residual_gates, nqubits)
 
     return _CachedHead(
         head=_frozen_gates(head),
         residual_gates=_frozen_gates(residual_gates),
         n_two_qubit_gates=count_two_qubit_gates(head),
-        method=synthesis.name,
+        method=method,
     )
+
+
+def _symbolic(index: int, values, sign: int = 1) -> SymbolicAngle:
+    """``sign`` times dressed angle ``index``, as a symbolic angle."""
+    return SymbolicAngle(sign * values[index], ((index, sign),))
+
+
+def _with_symbols(circuit, values):
+    """Replace the angle markers of :meth:`HQSMPO._original_structure`."""
+    cliffords, magics = circuit
+
+    def angle(entry):
+        if len(entry) == 3 and isinstance(entry[2], tuple):
+            _, index, sign = entry[2]
+            return (*entry[:2], _symbolic(index, values, sign))
+        return entry
+
+    return cliffords, tuple(
+        (breakpoint_index, tuple(angle(entry) for entry in gates))
+        for breakpoint_index, gates in magics
+    )
+
+
+def _evaluate(head, values) -> list:
+    """A cached head with its placeholder angles evaluated at ``values``."""
+    return [
+        (
+            (entry[0], list(entry[1]), evaluate_angle(entry[2], values))
+            if len(entry) == 3
+            else (entry[0], list(entry[1]))
+        )
+        for entry in head
+    ]
 
 
 def _frozen_gates(gates_list) -> tuple:
