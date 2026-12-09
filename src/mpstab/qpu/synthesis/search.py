@@ -21,11 +21,11 @@ from typing import ClassVar
 
 import numpy as np
 
+from mpstab.pauli import SYMPLECTIC_CODES, SYMPLECTIC_LABELS
 from mpstab.qpu.synthesis.abstract import HeadSynthesis
 from mpstab.qpu.synthesis.blocks import consolidate_blocks
 from mpstab.qpu.synthesis.extraction import connectivity_distances, extract
 from mpstab.qpu.synthesis.optimize import optimize_head
-from mpstab.qpu.synthesis.paulis import CODE, LABEL
 from mpstab.qpu.synthesis.stabilizers import StabilizerGroup, apply_named_gate
 from mpstab.qpu.synthesis.utils import (
     CLIFFORD_CONJUGATION,
@@ -46,8 +46,10 @@ def _tables():
         image = np.zeros(4**width, dtype=np.int64)
         sign = np.ones(4**width, dtype=np.int64)
         for local, (target, s) in table.items():
-            source = sum(CODE[c] * 4**k for k, c in enumerate(local))
-            image[source] = sum(CODE[c] * 4**k for k, c in enumerate(target))
+            source = sum(SYMPLECTIC_CODES[c] * 4**k for k, c in enumerate(local))
+            image[source] = sum(
+                SYMPLECTIC_CODES[c] * 4**k for k, c in enumerate(target)
+            )
             sign[source] = s
         tables[name] = (image, sign)
     return tables
@@ -78,7 +80,7 @@ def suffix_rotations(gates, nqubits):
     codes = np.zeros((len(rotations), nqubits), dtype=np.int64)
     signs = np.ones(len(rotations), dtype=np.int64)
     for row, i in enumerate(rotations):
-        codes[row, gates[i][1][0]] = CODE[gates[i][0][1]]
+        codes[row, gates[i][1][0]] = SYMPLECTIC_CODES[gates[i][0][1]]
     # each rotation is conjugated back through the Clifford gates before it
     active = len(rotations)
     for i in range(len(gates) - 1, -1, -1):
@@ -91,7 +93,7 @@ def suffix_rotations(gates, nqubits):
             block, block_signs = codes[rows], signs[rows]
             _conjugate(block, block_signs, CLIFFORD_INVERSE[gate[0]], gate[1])
             codes[rows], signs[rows] = block, block_signs
-    paulis = ["".join(LABEL[c] for c in row) for row in codes]
+    paulis = ["".join(SYMPLECTIC_LABELS[c] for c in row) for row in codes]
     angles = [gates[i][2] * int(s) for i, s in zip(rotations, signs)]
     cliffords = [gate for gate in gates if len(gate) == 2]
     return paulis, angles, cliffords
@@ -102,7 +104,7 @@ def prefix_stabilizers(gates, nqubits) -> StabilizerGroup:
     group = StabilizerGroup(nqubits)
     for gate in gates:
         if len(gate) == 3:
-            group.apply_rotation(gate[1][0], CODE[gate[0][1]])
+            group.apply_rotation(gate[1][0], SYMPLECTIC_CODES[gate[0][1]])
         else:
             apply_named_gate(group, gate[0], gate[1])
     return group

@@ -18,11 +18,10 @@ from typing import ClassVar
 
 import numpy as np
 
+from mpstab.pauli import SYMPLECTIC_CODES, SYMPLECTIC_LABELS
 from mpstab.qpu.synthesis.abstract import HeadSynthesis
 from mpstab.qpu.synthesis.paulis import (
-    CODE,
     CONTROLLED_PAULIS,
-    LABEL,
     PAIR_IMAGE,
     PAIR_SIGN,
     PAIR_WEIGHT_CHANGE,
@@ -147,7 +146,7 @@ def merge_rotations(paulis, angles, nqubits):
     turns = [quarter_turns(angle) for angle in merged]
     keep = [i for i, turn in enumerate(turns) if turn != 0]
     codes = np.array(
-        [[CODE[c] for c in labels[i]] for i in keep], dtype=np.int64
+        [[SYMPLECTIC_CODES[c] for c in labels[i]] for i in keep], dtype=np.int64
     ).reshape(len(keep), nqubits)
     return codes, [merged[i] for i in keep], [turns[i] for i in keep]
 
@@ -299,7 +298,9 @@ class _Extraction:
             return  # a global phase on the current state
         q = ((x | z) & -(x | z)).bit_length() - 1
         code = ((x >> q) & 1) | (((z >> q) & 1) << 1)
-        self.head.append(("R" + LABEL[code], [q], self.angles[i] * int(sign)))
+        self.head.append(
+            ("R" + SYMPLECTIC_LABELS[code], [q], self.angles[i] * int(sign))
+        )
         self.stabilizers.apply_rotation(q, code)
 
     def _drain(self):
@@ -570,7 +571,8 @@ def _beam(root, width, branch, heuristic):
             if signature in seen:
                 continue
             seen.add(signature)
-            scored.append((value, id(child), child))
+            # ties go to the earlier child, so that the search is reproducible
+            scored.append((value, len(scored), child))
         scored.sort(key=lambda item: item[:2])
         beam = [child for _, _, child in scored[:width]]
     return best

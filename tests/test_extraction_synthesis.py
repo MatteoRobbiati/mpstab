@@ -22,7 +22,11 @@ from mpstab.qpu.synthesis import (
     head_to_qibo_circuit,
 )
 from mpstab.qpu.synthesis import utils as utils_module
-from mpstab.qpu.synthesis.extraction import connectivity_distances, merge_rotations
+from mpstab.qpu.synthesis.extraction import (
+    connectivity_distances,
+    extract,
+    merge_rotations,
+)
 from mpstab.qpu.synthesis.utils import (
     CLIFFORD_GATES,
     PauliImage,
@@ -207,6 +211,19 @@ def test_resynthesize_head_method_selection():
         hs.resynthesize_head(cut_index, synthesis="magic")
 
 
+def test_a_list_of_syntheses_keeps_the_cheapest_head():
+    hs = HQSMPO.rotations_only(ParametricKickedIsing(nqubits=8, n_steps=4, delta_h=0.3))
+    cut_index = len(hs.magic_gates)
+    chosen = hs.resynthesize_head(
+        cut_index, synthesis=[CnotLadderSynthesis(), "extraction"]
+    )
+    alone = hs.resynthesize_head(cut_index, synthesis="extraction")
+    assert chosen.method == "extraction"
+    assert chosen.n_two_qubit_gates == alone.n_two_qubit_gates
+    with pytest.raises(ValueError, match="empty list"):
+        hs.resynthesize_head(cut_index, synthesis=[])
+
+
 # ---------------------------------------------------------------------------
 # Expectation values from an extraction head
 # ---------------------------------------------------------------------------
@@ -376,3 +393,26 @@ def test_conjugation_tables_cover_every_gate_width():
     assert len(table(gates.H)) == 4
     assert len(table(gates.SWAP)) == 16
     assert table(gates.SWAP)["XZ"] == ("ZX", 1)
+
+
+def test_skipped_original_prefix_warns():
+    from qibo import Circuit, gates
+
+    circuit = Circuit(3)
+    circuit.add(gates.GPI2(0, 0.0))  # Clifford, but with no gate-list form
+    circuit.add(gates.CNOT(0, 1))
+    circuit.add(gates.RZ(1, 0.3))
+    circuit.add(gates.CNOT(1, 2))
+    circuit.add(gates.RX(2, 0.2))
+    hs = HQSMPO(circuit)
+    with pytest.warns(UserWarning, match="original_prefix is skipped"):
+        hs.resynthesize_head(len(hs.magic_gates), synthesis="extraction")
+
+
+def test_beam_search_is_reproducible():
+    # ties in the beam were broken by id(), i.e. by memory address
+    paulis, angles = _random_rotations(6, 20, seed=1)
+    heads = {
+        str(extract(paulis, angles, 6, None, 2, 1, beam_width=3)[0]) for _ in range(5)
+    }
+    assert len(heads) == 1
