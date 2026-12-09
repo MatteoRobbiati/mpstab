@@ -2,11 +2,14 @@ import numpy as np
 import pytest
 from qibo import Circuit, gates
 from scipy.linalg import expm
+from utils import surface_code_trotter
 
 from mpstab.evolutors import recipe as recipe_module
 from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.evolutors.recipe import cut_bounds
+from mpstab.models.ansatze import HardwareEfficientBrickwork, RampedKickedIsing
 from mpstab.pauli import pauli_matrix
+from mpstab.qpu import PauliSampling
 
 OBSERVABLE = "IIZIII"
 
@@ -35,6 +38,32 @@ def hard_head_easy_tail():
         for qubit in range(nqubits):
             circuit.add(gates.RX(qubit, 0.036))
     return circuit
+
+
+def _twelve_qubits(tail_angle):
+    """
+    A hard head on twelve qubits, four layers of random +-pi/4 RZ and CNOT
+    bricks from ``|+...+>``, then two Trotter steps at a small angle, and an
+    observable with a value far from zero, which truncation changes.
+    """
+    rng = np.random.default_rng(1)
+    nqubits = 12
+    circuit = Circuit(nqubits)
+    for qubit in range(nqubits):
+        circuit.add(gates.H(qubit))
+    for layer in range(4):
+        for qubit in range(nqubits):
+            circuit.add(gates.RZ(qubit, np.pi / 4 * rng.choice([-1, 1])))
+        for qubit in range(layer % 2, nqubits - 1, 2):
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+    for _ in range(2):
+        for qubit in range(nqubits - 1):
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+            circuit.add(gates.RZ(qubit + 1, tail_angle))
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+        for qubit in range(nqubits):
+            circuit.add(gates.RX(qubit, 0.9 * tail_angle))
+    return circuit, "IIIIIXXIIIII"
 
 
 def _model(circuit, max_bond_dimension):
@@ -120,9 +149,12 @@ def test_recipe_classical_when_bounds_fit(hard_head_easy_tail):
 
 @pytest.mark.parametrize("variance", ["pauli", "shadows"])
 def test_recipe_hybrid(hard_head_easy_tail, variance):
+    # HSMPO at chi = 2 is within 1e-4 of the exact value, which the forward
+    # check would call classical: the bounds alone exercise the split.
     model = _model(hard_head_easy_tail, 2)
-    result = model.recipe(OBSERVABLE, variance=variance)
-    assert result.verdict == "hybrid"
+    result = model.recipe(OBSERVABLE, variance=variance, classical_check="bounds")
+    # The fewest shots compile the whole chain in the frame, nothing folded.
+    assert result.verdict == "frame"
     first_exact = result.first_exact_cut
     assert 0 < first_exact <= result.cut <= result.n_rotations
     assert any(first <= result.cut <= last for first, last in result.optimal_cuts)
@@ -140,13 +172,108 @@ def test_recipe_hybrid(hard_head_easy_tail, variance):
     before = model.tail_truncation(OBSERVABLE, first_exact - 1, max_bond_dimension=2)
     assert exact.relative_frobenius_error < 1e-10
     assert before.relative_frobenius_error > 1e-10
-    assert "Verdict: hybrid" in result.summary()
+    assert "Verdict: frame" in result.summary()
+
+
+def test_recipe_prices_each_cut_with_the_cheaper_measurement():
+    # On this brickwork, shadows measure some tails with less variance than
+    # Pauli sampling and Pauli sampling others; biased shadows never lose to
+    # uniform ones. "best" takes the cheapest.
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
+    model = _model(circuit, 2)
+    options = dict(classical_check="bounds", max_shots=None)
+    single = ("pauli", "shadows", "biased_shadows")
+    results = {
+        variance: model.recipe("IIIZII", variance=variance, **options)
+        for variance in single + ("best",)
+    }
+    measurements = set()
+    for *each, best in zip(*(r.scores for r in results.values())):
+        assert [score.measurement for score in each] == list(single)
+        assert each[2].tail_variance <= each[1].tail_variance
+        cheapest = min(each, key=lambda score: score.tail_variance)
+        assert best.tail_variance == cheapest.tail_variance
+        assert best.measurement == cheapest.measurement
+        measurements.add(best.measurement)
+    assert measurements == {"pauli", "biased_shadows"}
+    assert model.recipe("IIIZII", max_shots=None).scores == results["best"].scores
+
+
+def test_recipe_prices_pauli_sampling_with_its_plan():
+    # The Pauli-sampling price is the variance of the plan PauliSampling
+    # builds at the cut, (sum_G sqrt(V_G))**2 over its groups, below the bound
+    # prod_j (|cos| + |sin|)**2 the sweep starts from.
+    circuit, observable = _twelve_qubits(tail_angle=0.3)
+    model = HQSMPO(
+        circuit,
+        max_bond_dimension=4,
+        progress=False,
+        head_synthesis="extraction",
+        light_cone=True,
+    )
+    result = model.recipe(
+        observable, variance="pauli", classical_check="bounds", max_shots=None
+    )
+    rotations = model._dressed_rotations()
+    below = 0
+    for score in result.scores:
+        angles = [
+            float(rotations[index][1])
+            for index in result.light_cone
+            if index >= score.cut
+        ]
+        bound = np.prod([(abs(np.cos(a)) + abs(np.sin(a))) ** 2 for a in angles])
+        assert score.tail_variance <= bound * (1 + 1e-12)
+        below += score.tail_variance < 0.9 * bound
+        if angles:
+            plan = model.plan(
+                observable, score.cut, epsilon=1e-3, seed=0, out_folder=False
+            )
+            assert score.tail_variance == pytest.approx(
+                sum(plan.shots) * 1e-6, rel=1e-4
+            )
+    assert below > 0
+
+
+def test_recipe_samples_pauli_strings_until_the_plan_is_unbiased():
+    # PauliSampling's default 200 strings keep less than 99% of the first tails
+    # of this brickwork; the recipe samples more instead of falling back on
+    # the bound, and says how many, so the plan it priced can be built.
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=8, nlayers=4).circuit
+    observable = "IIIIZIII"
+    model = HQSMPO(
+        circuit,
+        max_bond_dimension=4,
+        progress=False,
+        head_synthesis="extraction",
+        light_cone=True,
+    )
+    result = model.recipe(
+        observable, variance="pauli", classical_check="bounds", max_shots=None
+    )
+    resampled = [score for score in result.scores if (score.string_samples or 0) > 200]
+    assert resampled
+    for score in resampled:
+        plan = model.plan(
+            observable,
+            score.cut,
+            method=PauliSampling(n_string_samples=score.string_samples),
+            epsilon=1e-3,
+            seed=0,
+            out_folder=False,
+        )
+        assert plan.retained_weight >= 0.99
+        assert score.tail_variance == pytest.approx(sum(plan.shots) * 1e-6, rel=1e-4)
 
 
 def test_recipe_quantum_without_noise(hard_head_easy_tail):
     # With gamma = 0 a shorter head saves nothing, and a tail never needs fewer
     # shots than the single string of the original circuit.
-    result = _model(hard_head_easy_tail, 2).recipe(OBSERVABLE, gamma=0.0)
+    result = _model(hard_head_easy_tail, 2).recipe(
+        OBSERVABLE, gamma=0.0, classical_check="bounds"
+    )
     assert result.verdict == "quantum"
     assert result.cut is None and result.optimal_cuts == ()
     assert min(score.shot_ratio for score in result.scores) >= 1
@@ -161,16 +288,23 @@ def test_recipe_classical_from_sweep(hard_head_easy_tail, monkeypatch):
         return head, head[::-1].copy()
 
     monkeypatch.setattr(recipe_module, "cut_bounds", loose_bounds)
-    result = _model(hard_head_easy_tail, 64).recipe(OBSERVABLE)
+    result = _model(hard_head_easy_tail, 64).recipe(
+        OBSERVABLE, classical_check="bounds"
+    )
     assert result.verdict == "classical"
     assert result.first_exact_cut == 0 and result.cut == 0
 
 
 def test_recipe_shot_budget(hard_head_easy_tail):
     model = _model(hard_head_easy_tail, 2)
-    assert model.recipe(OBSERVABLE, max_shots=1e12).within_shot_budget is True
-    assert model.recipe(OBSERVABLE, max_shots=10).within_shot_budget is False
-    assert model.recipe(OBSERVABLE).within_shot_budget is None
+
+    def recipe(**kwargs):
+        return model.recipe(OBSERVABLE, classical_check="bounds", **kwargs)
+
+    assert recipe(max_shots=1e12).within_shot_budget is True
+    assert recipe(max_shots=10).within_shot_budget is False
+    assert recipe(max_shots=10).verdict == "infeasible"
+    assert recipe(max_shots=None).within_shot_budget is None
 
 
 def test_recipe_rejects_bad_inputs(hard_head_easy_tail):
@@ -181,3 +315,116 @@ def test_recipe_rejects_bad_inputs(hard_head_easy_tail):
         model.recipe(OBSERVABLE, max_bond_dimension=None)
     with pytest.raises(ValueError, match="Unknown variance"):
         model.recipe(OBSERVABLE, variance="exact")
+    with pytest.raises(ValueError, match="Unknown classical_check"):
+        model.recipe(OBSERVABLE, classical_check="exact")
+    with pytest.raises(ValueError, match="classical_min_fidelity"):
+        model.recipe(OBSERVABLE, classical_min_fidelity=0)
+
+
+def test_recipe_forward_check_beats_loose_bounds():
+    # The bounds certify no classical cut at chi = 64, but HSMPO at chi = 64
+    # is exact on this observable, so no device is needed.
+    circuit, observable = surface_code_trotter(distance=5, steps=4)
+    result = _model(circuit, 64).recipe(observable)
+    assert result.classical_log2_bond > 6
+    assert result.verdict == "classical"
+    assert result.classical_error <= 0.5 * result.epsilon
+    assert result.classical_fidelity > 0.999
+    assert result.classical_seconds > 0
+    assert "classical check" in result.summary()
+
+
+def test_recipe_forward_check_needs_fidelity():
+    # HSMPO at chi = 2 and chi = 1 agree to 1e-5 but both miss <O> by 0.07:
+    # the truncation fidelity 0.93 says the agreement is a coincidence.
+    circuit = RampedKickedIsing(
+        nqubits=8, n_steps=8, delta_h=0.4, delta_h_last=0.02, disorder=0.2, seed=0
+    ).circuit
+    observable = "IIIIZIII"
+    state = circuit().state()
+    exact = np.real(np.conj(state) @ _full(observable) @ state)
+    model = _model(circuit, 2)
+    result = model.recipe(observable, epsilon=0.03)
+    assert result.classical_error <= 0.5 * result.epsilon
+    assert abs(result.classical_expectation - exact) > result.epsilon
+    assert result.classical_fidelity < 0.99
+    assert result.verdict != "classical"
+    loose = model.recipe(observable, epsilon=0.03, classical_min_fidelity=0.9)
+    assert loose.verdict == "classical"
+
+
+def test_recipe_hard_head_stays_hybrid():
+    circuit, observable = _twelve_qubits(tail_angle=0.01)
+    result = _model(circuit, 4).recipe(observable)
+    assert result.classical_error > 0.5 * result.epsilon
+    assert result.verdict == "hybrid"
+    assert result.first_exact_cut <= result.cut < result.n_rotations
+    assert result.within_shot_budget is True
+
+
+def test_recipe_frame():
+    # At tail angle 0.02 the plan of the last tail measures its two strings
+    # in one group, at variance 1, and one gate fewer makes that cut hybrid;
+    # at 0.05 the tail costs more than the gate it saves.
+    circuit, observable = _twelve_qubits(tail_angle=0.05)
+    result = _model(circuit, 2).recipe(observable)
+    assert result.verdict == "frame"
+    best = min(result.scores, key=lambda score: score.log_shots)
+    assert best.last_equivalent_cut == result.n_rotations
+    assert best.shot_ratio < 1
+
+
+def test_recipe_infeasible():
+    circuit, observable = _twelve_qubits(tail_angle=0.01)
+    model = _model(circuit, 4)
+    result = model.recipe(observable, gamma=2.0)
+    assert result.verdict == "infeasible"
+    assert result.within_shot_budget is False
+    assert min(score.log_shots for score in result.scores) > np.log(1e8)
+    assert model.recipe(observable, gamma=2.0, max_shots=None).verdict == "hybrid"
+
+
+def test_recipe_prices_the_causal_cone():
+    # A CNOT on qubits the observable never reaches is not paid for.
+    circuit, observable = _twelve_qubits(tail_angle=0.01)
+    circuit.add(gates.CNOT(0, 1))
+    result = _model(circuit, 4).recipe(observable)
+    assert result.original_two_qubit_gates < result.original_two_qubit_gates_total
+
+
+def _pauli_rotation(circuit, pauli, angle):
+    """``exp(-i angle / 2 pauli)`` as a basis change, a CNOT ladder and an RZ."""
+    support = [qubit for qubit, letter in enumerate(pauli) if letter != "I"]
+    basis = []
+    for qubit in support:
+        if pauli[qubit] == "X":
+            basis.append(gates.H(qubit))
+        elif pauli[qubit] == "Y":
+            basis += [gates.SDG(qubit), gates.H(qubit)]
+    ladder = list(zip(support, support[1:]))
+    circuit.add(basis)
+    circuit.add([gates.CNOT(a, b) for a, b in ladder])
+    circuit.add(gates.RZ(support[-1], angle))
+    circuit.add([gates.CNOT(a, b) for a, b in reversed(ladder)])
+    circuit.add([gate.dagger() for gate in reversed(basis)])
+
+
+def test_recipe_classical_exact_split():
+    # HSMPO at chi = 2 is off by more than epsilon, but at k* = 3 both the head
+    # MPS and the tail MPO fit in chi = 2: the split is exact on a laptop.
+    circuit = Circuit(4)
+    circuit.add(gates.H(qubit) for qubit in range(4))
+    for pauli in ("IXXZ", "ZYII", "IYYY", "YIXY"):
+        _pauli_rotation(circuit, pauli, 1.0)
+    observable = "YZXZ"
+    model = _model(circuit, 2)
+    result = model.recipe(observable)
+    assert result.classical_error > 0.5 * result.epsilon
+    assert result.verdict == "classical"
+    assert result.cut == result.first_exact_cut == 3
+    exact = np.real(np.vdot(circuit().state(), _full(observable) @ circuit().state()))
+    split = model.expectation_at_cut(
+        observable, result.cut, method="simulation", max_bond_dimension=2
+    )
+    assert split.value == pytest.approx(exact, abs=1e-12)
+    assert abs(result.classical_expectation - exact) > 0.5 * result.epsilon

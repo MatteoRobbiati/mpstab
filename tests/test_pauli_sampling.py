@@ -26,6 +26,7 @@ from mpstab.qpu.measurement.pauli_expansion import (
     _retained_fraction,
     _right_environments,
     mpo_to_pauli_mps,
+    optimal_shadow_probabilities,
     sample_pauli_strings,
     shadow_variance_from_mpo,
     truncation_error_estimate,
@@ -308,3 +309,50 @@ def test_shadow_variance_from_mpo_matches_brute_force_enumeration(
     )
     from_mpo = shadow_variance_from_mpo(scrambled_sites)
     assert from_mpo == pytest.approx(enumerated, abs=1e-10)
+
+
+def _biased_weight(string, probabilities):
+    return np.prod(
+        [
+            1 / probabilities[qubit]["XYZ".index(label)]
+            for qubit, label in enumerate(string)
+            if label != "I"
+        ]
+    )
+
+
+def test_biased_shadow_variance_matches_brute_force_enumeration(scrambled_sites):
+    probabilities = np.random.default_rng(0).dirichlet(
+        np.ones(3), size=len(scrambled_sites)
+    )
+    enumerated = sum(
+        abs(coefficient) ** 2 * _biased_weight(string, probabilities)
+        for string, coefficient in enumerate_pauli_coefficients(scrambled_sites)
+    )
+    from_mpo = shadow_variance_from_mpo(scrambled_sites, probabilities)
+    assert from_mpo == pytest.approx(enumerated, rel=1e-10)
+
+
+def test_optimal_shadow_probabilities_beat_every_other_choice(scrambled_sites):
+    best = optimal_shadow_probabilities([scrambled_sites])
+    assert best.shape == (len(scrambled_sites), 3)
+    assert np.allclose(best.sum(axis=1), 1) and (best > 0).all()
+    variance = shadow_variance_from_mpo(scrambled_sites, best)
+    assert variance < shadow_variance_from_mpo(scrambled_sites)
+    draws = np.random.default_rng(1).dirichlet(
+        np.ones(3), size=(200, len(scrambled_sites))
+    )
+    for probabilities in draws:
+        other = shadow_variance_from_mpo(scrambled_sites, probabilities)
+        assert variance <= other * (1 + 1e-6)
+
+
+def test_optimal_shadow_probabilities_measure_a_pauli_string_directly():
+    engine = QuimbEngine()
+    sites = engine.operator_site_arrays(engine.pauli_mpo("XZIY"))
+    best = optimal_shadow_probabilities([sites])
+    assert best[0, 0] == pytest.approx(1, abs=1e-4)
+    assert best[1, 2] == pytest.approx(1, abs=1e-4)
+    assert np.allclose(best[2], 1 / 3)
+    assert best[3, 1] == pytest.approx(1, abs=1e-4)
+    assert shadow_variance_from_mpo(sites, best) == pytest.approx(1, rel=1e-4)

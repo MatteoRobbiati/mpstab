@@ -164,3 +164,67 @@ def jax_x64():
     if hasattr(jax, "enable_x64"):
         return jax.enable_x64(True)
     return jax.experimental.enable_x64(True)
+
+
+def surface_code_plaquettes(distance: int):
+    """
+    The stabilizers of the rotated surface code of ``distance`` as
+    ``(letter, qubits)``: data qubits on a grid, ``(row, col) -> distance * row
+    + col``; X and Z plaquettes in a checkerboard, the weight-2 X ones on the
+    top and bottom edges, the weight-2 Z ones on the left and right edges.
+    """
+    plaquettes = []
+    for row in range(-1, distance):
+        for col in range(-1, distance):
+            letter = "X" if (row + col) % 2 == 0 else "Z"
+            qubits = [
+                distance * r + c
+                for r in (row, row + 1)
+                for c in (col, col + 1)
+                if 0 <= r < distance and 0 <= c < distance
+            ]
+            on_top_or_bottom = row in (-1, distance - 1)
+            if len(qubits) == 4 or (
+                len(qubits) == 2 and on_top_or_bottom == (letter == "X")
+            ):
+                plaquettes.append((letter, qubits))
+    return plaquettes
+
+
+def surface_code_trotter(distance: int, steps: int, dt: float = 0.5):
+    """
+    ``steps`` Trotter steps of ``H(s) = -(1 - s) sum_q X_q - s sum_j S_j`` on
+    the rotated surface code, from ``|+...+>``, at ``s = (t - 1/2) / steps``:
+    the field, then every plaquette as a CNOT ladder around an RZ.
+
+    Returns:
+        ``(circuit, observable)``, the observable the Z plaquette closest to the
+        centre of the grid.
+    """
+    nqubits = distance * distance
+    plaquettes = surface_code_plaquettes(distance)
+    circuit = Circuit(nqubits)
+    for qubit in range(nqubits):
+        circuit.add(gates.H(qubit))
+    for step in range(steps):
+        s = (step + 0.5) / steps
+        for qubit in range(nqubits):
+            circuit.add(gates.RX(qubit, -2 * dt * (1 - s)))
+        for letter, qubits in plaquettes:
+            ladder = list(zip(qubits, qubits[1:]))
+            basis = [gates.H(qubit) for qubit in qubits] if letter == "X" else []
+            circuit.add(basis)
+            circuit.add([gates.CNOT(a, b) for a, b in ladder])
+            circuit.add(gates.RZ(qubits[-1], -2 * dt * s))
+            circuit.add([gates.CNOT(a, b) for a, b in reversed(ladder)])
+            circuit.add([gate.__class__(*gate.qubits) for gate in basis])
+    centre = (distance - 1) / 2
+    _, central = min(
+        (plaquette for plaquette in plaquettes if plaquette[0] == "Z"),
+        key=lambda plaquette: sum(
+            (q // distance - centre) ** 2 + (q % distance - centre) ** 2
+            for q in plaquette[1]
+        ),
+    )
+    observable = "".join("Z" if q in central else "I" for q in range(nqubits))
+    return circuit, observable

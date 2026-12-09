@@ -2,9 +2,8 @@
 rustiq resynthesis (`mpstab.qpu.synthesis`).
 
 Covers:
-  - target == residual . head at the unitary level (dense, small n);
-  - residual Cliffords are reproducible across repeated calls, while gate lists
-    need not be (rustiq's fix_clifford=True draws randomly);
+  - target == residual . head on |0...0> (dense, small n);
+  - residual Cliffords are reproducible across repeated calls;
   - resynthesizing the whole chain and folding the residual into the observable
     reproduces direct qibo simulation.
 """
@@ -63,21 +62,25 @@ def _dressed_paulis_and_angles(n=4):
     return hs, paulis, angles
 
 
-def test_target_equals_tail_times_head_dense():
+@pytest.mark.parametrize("nshuffles", [0, 5])
+def test_target_equals_tail_times_head_dense(nshuffles):
+    """The head runs on |0...0>: residual . head prepares the target state."""
     n = 4
     _, paulis, angles = _dressed_paulis_and_angles(n)
     assert len(paulis) > 3  # non-trivial rotation chain
 
-    head, residual_gates = RustiqSynthesis().synthesize(paulis, angles)
+    head, residual_gates = RustiqSynthesis(nshuffles=nshuffles).synthesize(
+        paulis, angles
+    )
 
     U_target = _target_unitary(paulis, angles)
     U_head = _unitary_from_gate_list(head, n)
     U_tail = _unitary_from_gate_list(residual_gates, n)
 
-    assert _equal_up_to_global_phase(U_target, U_tail @ U_head)
+    assert _equal_up_to_global_phase(U_target[:, 0], (U_tail @ U_head)[:, 0])
 
 
-def test_residual_clifford_reproducible_across_calls_gate_list_not_necessarily():
+def test_residual_clifford_reproducible_across_calls():
     _, paulis, angles = _dressed_paulis_and_angles(4)
 
     _, residual_gates_1 = RustiqSynthesis().synthesize(paulis, angles)
@@ -144,6 +147,7 @@ def test_full_resynthesis_and_fold_on_library_ansatz():
 def test_resynthesize_head_gate_counts_across_partial_cuts():
     ansatz = CircuitAnsatz(qibo_circuit=small_entangled_circuit(4))
     hs = HQSMPO.rotations_only(ansatz)
+    hs.head_synthesis, hs.original_prefix = "rustiq", False
     n_dressed = len(hs.magic_gates)
 
     for cut in (0, n_dressed // 2, n_dressed):
@@ -153,8 +157,11 @@ def test_resynthesize_head_gate_counts_across_partial_cuts():
         assert isinstance(resynthesis.circuit, Circuit)
         assert resynthesis.circuit.nqubits == hs.nqubits
         assert 0 <= resynthesis.n_two_qubit_gates <= resynthesis.n_gates
-        # One rotation is placed per dressed Pauli in the head.
-        assert resynthesis.n_gates >= cut
+        # At most one rotation is placed per dressed Pauli in the head.
+        n_rotations = sum(
+            gate.name in ("rx", "ry", "rz") for gate in resynthesis.circuit.queue
+        )
+        assert n_rotations <= cut
 
 
 def test_rustiq_import_error_has_install_hint():
