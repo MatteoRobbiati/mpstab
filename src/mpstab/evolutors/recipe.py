@@ -23,24 +23,37 @@ It runs these steps, all classical:
 1. Clifford frame and light cone: the dressed rotations the observable can see.
 2. A priori bounds on the bond dimension of the head MPS and of the tail MPO
    at every cut (:func:`cut_bounds`). If the best classical cut fits in
-   ``chi_max``, the verdict is classical: the cheap exit. Then (step 2b),
-   with ``classical_check="forward"`` (default), HSMPO on the light-cone
-   rotations at ``chi_max`` and ``chi_max // 2``, in the frame
+   ``chi_max``, the verdict is classical: the cheap exit.
+3. With ``classical_check="telescopic"`` (default), one telescopic scan at
+   ``chi_max`` (:func:`~mpstab.evolutors.telescopic.telescopic_scan`): the head
+   evolved forward and the tail folded backward, the classical split at every
+   cut, and the jump of the value at every truncation. The absolute sum of the
+   jumps estimates the error of each split. A split that truncates nothing is
+   exact: the verdict is classical and ``certified``. Otherwise a split whose
+   estimate is within ``classical_safety * epsilon`` (``classical_safety_both
+   * epsilon`` where head and tail both truncate, since there the estimate can
+   miss by a factor of a few) gives a classical verdict that is an estimate,
+   not a certificate (``certified=False``). The
+   tail jumps alone estimate the bias of a truncated tail with an exact head:
+   the device cuts are those whose bias is within ``tail_bias * epsilon``
+   (``tail_bias=0``: the cuts ``k >= k*`` with an exact tail), and the sweep
+   records the single-shot variance of each.
+   With ``classical_check="forward"``, instead (step 2b) HSMPO on the
+   light-cone rotations at ``chi_max`` and ``chi_max // 2``, in the frame
    ``clifford_frame="auto"`` picks: if ``eps_cl = |<O>_chi - <O>_{chi/2}|``
    is within ``classical_safety * epsilon`` and the truncation fidelity at
    ``chi_max`` is at least ``classical_min_fidelity``, the verdict is
-   classical.
-3. One backward fold of the tail at ``chi_max``: the first cut ``k*`` whose
-   tail folds without truncation, and the single-shot variance of every later
-   cut for classical shadows, uniform and biased, and a bound on it for Pauli
-   sampling. If the fold reaches ``k = 0`` untruncated, or
-   (forward check only) the head of ``k*`` also evolves untruncated at
-   ``chi_max``, the verdict is classical: an exact split.
+   classical; then one backward fold of the tail at ``chi_max`` gives the
+   first cut ``k*`` whose tail folds without truncation and the variance of
+   every later cut, and the verdict is classical if the fold reaches
+   ``k = 0`` untruncated or the head of ``k*`` also evolves untruncated.
+   ``"bounds"`` runs the backward fold alone.
 4. Resynthesis of the heads of the cuts ``k >= k*``: their two-qubit gates,
    and the variance of the Pauli-sampling plan on each, after the residual
    fold. Each cut is priced with its cheapest measurement
    (``variance="best"``).
-5. Shots of each cut, ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against
+5. Shots of each cut, ``Var(k) exp(2 gamma N_2q(k)) / (epsilon - b(k))**2``,
+   with ``b(k)`` the estimated tail bias (0 for an exact tail), against
    the original circuit's ``exp(2 gamma N_2q^orig) / epsilon**2``, with
    ``N_2q^orig`` the two-qubit gates in the backward causal cone of the
    observable: frame or hybrid at the cut with the fewest shots if it beats
@@ -60,6 +73,7 @@ import numpy as np
 from qibo import gates
 
 from mpstab.evolutors.hsmpo import HSMPO
+from mpstab.evolutors.telescopic import TelescopicScan, telescopic_scan
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.qpu.measurement.pauli import PauliSampling
 from mpstab.qpu.measurement.pauli_expansion import (
@@ -90,7 +104,7 @@ _MAX_STRING_SAMPLES = 12800
 _VARIANCES = ("best", "pauli", "shadows", "biased_shadows")
 
 #: How the recipe decides whether a laptop is enough, besides the bounds.
-_CLASSICAL_CHECKS = ("forward", "bounds")
+_CLASSICAL_CHECKS = ("telescopic", "forward", "bounds")
 
 
 @dataclass(frozen=True)
@@ -119,6 +133,9 @@ class CutScore:
             strings sampled per term to build it: measure with
             ``PauliSampling(n_string_samples=string_samples)``; ``None``
             otherwise.
+        tail_bias: the telescopic estimate of the bias of the truncated tail,
+            ``sum_{s >= k} |t_s|``; 0 for an exact tail. The shots are priced
+            for a statistical error ``epsilon - tail_bias``.
     """
 
     cut: int
@@ -129,6 +146,7 @@ class CutScore:
     log_shots: float
     shot_ratio: float
     string_samples: int | None = None
+    tail_bias: float = 0.0
 
     @property
     def shots(self) -> float:
@@ -198,6 +216,20 @@ class CutRecipe:
             step 2b trusts ``eps_cl`` only when it is at least
             ``classical_min_fidelity``.
         classical_seconds: wall-clock seconds of step 2b.
+        tail_bias_budget: the largest estimated tail bias a device cut may
+            carry, ``tail_bias * epsilon``; 0 keeps the cuts ``k >= k*``.
+        certified: whether the classical part of the verdict is exact rather
+            than estimated. For ``"classical"``: ``True`` when the bounds
+            certify the cut, or the chosen split truncated nothing (head and
+            tail fit in ``chi_max``); ``False`` when it rests on an error
+            estimate (telescopic or forward). For ``"frame"`` and
+            ``"hybrid"``: ``True`` for an exact tail, ``False`` for a tail
+            with an estimated bias. ``None`` when nothing classical enters the
+            answer (``"quantum"``).
+        telescopic: the telescopic scan, with ``classical_check=
+            "telescopic"``; then ``classical_expectation``,
+            ``classical_error`` and ``classical_fidelity`` are those of its best
+            classical cut, and ``first_exact_cut`` its ``k*``.
     """
 
     verdict: str
@@ -224,6 +256,9 @@ class CutRecipe:
     classical_error: float | None = None
     classical_fidelity: float | None = None
     classical_seconds: float | None = None
+    tail_bias_budget: float = 0.0
+    telescopic: TelescopicScan | None = None
+    certified: bool | None = None
 
     @property
     def original_shots(self) -> float:
@@ -233,7 +268,12 @@ class CutRecipe:
     def summary(self) -> str:
         """A short human-readable report of the verdict."""
         lines = [
-            f"Verdict: {self.verdict}",
+            f"Verdict: {self.verdict}"
+            + (
+                ""
+                if self.certified is None
+                else (" (certified)" if self.certified else " (estimated)")
+            ),
             self.reason,
             f"Chain: {self.n_rotations} dressed rotations, "
             f"{len(self.light_cone)} in the light cone of the observable.",
@@ -241,7 +281,15 @@ class CutRecipe:
             f"needs chi <= 2^{self.classical_log2_bond} "
             f"(bound, {_ranges_text(self._classical_cuts())}).",
         ]
-        if self.classical_error is not None:
+        if self.telescopic is not None:
+            scan = self.telescopic
+            lines.append(
+                f"Telescopic classical check: best split at k = {scan.best_cut}, "
+                f"<O> = {scan.best_value:.6g}, estimated error {scan.best_error:.3g} "
+                f"(head {scan.head_errors[scan.best_position]:.3g}, tail "
+                f"{scan.tail_bias[scan.best_position]:.3g}), {scan.seconds:.3g} s."
+            )
+        elif self.classical_error is not None:
             lines.append(
                 f"Forward classical check: <O> = {self.classical_expectation:.6g}, "
                 f"|<O>_chi - <O>_chi/2| = {self.classical_error:.3g}, truncation "
@@ -261,7 +309,9 @@ class CutRecipe:
                 f"{self.original_shots:.3g} shots at epsilon = {self.epsilon:g}, "
                 f"gamma = {self.gamma:g}."
             )
-            lines.append("  cut      Var(k)  measured  N_2q(k)      shots  shots/orig")
+            lines.append(
+                "  cut      Var(k)  measured  N_2q(k)  tail bias      shots  shots/orig"
+            )
             for score in self.scores:
                 span = (
                     f"{score.cut}"
@@ -270,7 +320,8 @@ class CutRecipe:
                 )
                 lines.append(
                     f"  {span:<8} {score.tail_variance:6.3g} "
-                    f"{score.measurement:>9} {score.n_two_qubit_gates:8d} {score.shots:10.3g} "
+                    f"{score.measurement:>9} {score.n_two_qubit_gates:8d} "
+                    f"{score.tail_bias:10.2g} {score.shots:10.3g} "
                     f"{score.shot_ratio:10.3g}"
                 )
         if self.cut is not None:
@@ -393,9 +444,12 @@ def run_recipe(
     n_cuts: int | None,
     shot_tolerance: float,
     max_shots: float | None,
-    classical_check: str = "forward",
+    classical_check: str = "telescopic",
     classical_safety: float = 0.5,
     classical_min_fidelity: float = 0.99,
+    tail_bias: float = 0.0,
+    classical_safety_both: float = 0.25,
+    checkpoint: int | None = None,
 ) -> CutRecipe:
     """
     The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`
@@ -426,6 +480,18 @@ def run_recipe(
         )
     if max_shots is not None and max_shots <= 0:
         raise ValueError(f"Needs max_shots > 0 or None, got {max_shots!r}.")
+    if not 0 < classical_safety_both <= classical_safety:
+        raise ValueError(
+            "Needs 0 < classical_safety_both <= classical_safety, got "
+            f"{classical_safety_both!r}."
+        )
+    if not 0 <= tail_bias < 1:
+        raise ValueError(f"Needs 0 <= tail_bias < 1, got {tail_bias!r}.")
+    if tail_bias > 0 and classical_check != "telescopic":
+        raise ValueError(
+            "A truncated tail (tail_bias > 0) needs the telescopic estimate of "
+            'its bias: pass classical_check="telescopic".'
+        )
     pauli = _single_pauli(observable, model.nqubits)
 
     # Step 1: Clifford frame and light cone.
@@ -483,87 +549,186 @@ def run_recipe(
             first_exact_cut=None,
             scores=(),
             within_shot_budget=None,
+            certified=True,
             **common,
         )
 
-    # Step 2b: the forward HSMPO at chi_max, held to the same accuracy as the
-    # device: <O> within classical_safety * epsilon. The difference between
-    # chi_max and chi_max / 2 estimates the error only while the truncation is
-    # mild: two runs that both lose most of the state can agree on a wrong
-    # value, so the run at chi_max must also keep classical_min_fidelity.
-    if classical_check == "forward":
-        value, error, fidelity, seconds = _forward_check(
-            model, pauli, max_bond_dimension
+    bias_budget = tail_bias * epsilon
+    common["tail_bias_budget"] = bias_budget
+    if classical_check == "telescopic":
+        # Steps 2b and 3 in one scan: the head forward and the tail backward at
+        # chi_max, every truncation's jump on the value. The conservative sum
+        # of the jumps estimates the error of the classical split at every cut,
+        # and its smallest value is the best classical cut; the tail jumps
+        # alone are the bias of a truncated tail with an exact head, and the
+        # single-shot variance of every tail within the bias budget comes along.
+        collector = _TailVariances(
+            model.tn_engine,
+            [rotations[index] for index in light_cone],
+            variance,
+            bias_budget,
+        )
+        scan = telescopic_scan(
+            model, pauli, max_bond_dimension, checkpoint=checkpoint, on_tail=collector
         )
         common.update(
-            classical_expectation=value,
-            classical_error=error,
-            classical_fidelity=fidelity,
-            classical_seconds=seconds,
+            classical_expectation=scan.best_value,
+            classical_error=scan.best_error,
+            classical_fidelity=float(scan.head_fidelity[scan.best_position]),
+            classical_seconds=scan.seconds,
+            first_exact_cut=scan.first_exact_cut,
+            telescopic=scan,
         )
-        if error <= classical_safety * epsilon and fidelity >= classical_min_fidelity:
+        # Per-cut threshold: classical_safety * epsilon, tightened to
+        # classical_safety_both * epsilon where head and tail both truncate,
+        # since there the first-order estimate can miss by a factor of a few.
+        # An exact split (nothing truncated) is preferred, then the smallest
+        # estimate among the cuts within their threshold.
+        errors = scan.conservative_errors
+        both = scan.head_truncated_upto & scan.tail_truncated_from
+        threshold = np.where(both, classical_safety_both, classical_safety) * epsilon
+        accepted = errors <= threshold
+        exact = scan.exact_positions
+        if accepted.any():
+            if exact.any():
+                best = int(np.flatnonzero(exact)[0])
+            else:
+                candidates = np.flatnonzero(accepted)
+                best = int(candidates[np.argmin(errors[candidates])])
+            certified = bool(exact[best])
+            cut = scan.cut(best)
+            common.update(
+                classical_expectation=float(scan.values[best]),
+                classical_error=float(errors[best]),
+                classical_fidelity=float(scan.head_fidelity[best]),
+            )
+            if certified:
+                reason = (
+                    f"At k = {cut} neither the head MPS nor the tail MPO "
+                    "truncates at chi_max: the split computes <O> = "
+                    f"{scan.values[best]:.6g} exactly on a laptop."
+                )
+            else:
+                factor = classical_safety_both if both[best] else classical_safety
+                reason = (
+                    f"The classical split at k = {cut} gives <O> = "
+                    f"{scan.values[best]:.6g}, with a telescopic error estimate "
+                    f"of {errors[best]:.3g} (head {scan.head_errors[best]:.3g}, "
+                    f"tail {scan.tail_bias[best]:.3g}) <= {factor:g} * epsilon: "
+                    "no device is needed (an estimate, not a certificate)."
+                )
             return CutRecipe(
                 verdict="classical",
-                cut=n_rotations,
-                optimal_cuts=((n_rotations, n_rotations),),
-                profitable_cuts=(),
-                reason=(
-                    f"HSMPO at chi_max gives <O> = {value:.6g}, within "
-                    f"{error:.3g} <= {classical_safety:g} * epsilon of HSMPO at "
-                    f"chi_max / 2, with truncation fidelity {fidelity:.4g}, in "
-                    f"{seconds:.3g} s: no device is needed."
+                cut=cut,
+                optimal_cuts=_ranges(
+                    np.flatnonzero(scan.at_cuts(exact if certified else accepted))
                 ),
-                first_exact_cut=None,
+                profitable_cuts=(),
+                reason=reason,
                 scores=(),
                 within_shot_budget=None,
+                certified=certified,
+                **common,
+            )
+        first_exact_cut = scan.first_exact_cut
+        first_device_cut = (
+            scan.first_biased_cut(bias_budget) if bias_budget > 0 else first_exact_cut
+        )
+        variances = collector.variances
+
+        def bias_at(cut):
+            return float(scan.tail_bias[scan.position(cut)])
+
+    else:
+        # Step 2b: the forward HSMPO at chi_max, held to the same accuracy as the
+        # device: <O> within classical_safety * epsilon. The difference between
+        # chi_max and chi_max / 2 estimates the error only while the truncation is
+        # mild: two runs that both lose most of the state can agree on a wrong
+        # value, so the run at chi_max must also keep classical_min_fidelity.
+        if classical_check == "forward":
+            value, error, fidelity, seconds = _forward_check(
+                model, pauli, max_bond_dimension
+            )
+            common.update(
+                classical_expectation=value,
+                classical_error=error,
+                classical_fidelity=fidelity,
+                classical_seconds=seconds,
+            )
+            if (
+                error <= classical_safety * epsilon
+                and fidelity >= classical_min_fidelity
+            ):
+                return CutRecipe(
+                    verdict="classical",
+                    cut=n_rotations,
+                    optimal_cuts=((n_rotations, n_rotations),),
+                    profitable_cuts=(),
+                    reason=(
+                        f"HSMPO at chi_max gives <O> = {value:.6g}, within "
+                        f"{error:.3g} <= {classical_safety:g} * epsilon of HSMPO at "
+                        f"chi_max / 2, with truncation fidelity {fidelity:.4g}, in "
+                        f"{seconds:.3g} s: no device is needed."
+                    ),
+                    first_exact_cut=None,
+                    scores=(),
+                    within_shot_budget=None,
+                    certified=fidelity >= 1 - _LOST_WEIGHT_TOLERANCE,
+                    **common,
+                )
+
+        # Step 3: one backward fold at chi_max, for k* and Var(k).
+        first_exact_cut, variances = _backward_sweep(
+            model, backpropagated, rotations, light_cone, max_bond_dimension, variance
+        )
+        common["first_exact_cut"] = first_exact_cut
+        if first_exact_cut == 0:
+            head_fits = np.flatnonzero(head_bound <= budget)
+            return CutRecipe(
+                verdict="classical",
+                cut=0,
+                optimal_cuts=_ranges(head_fits),
+                profitable_cuts=(),
+                reason=(
+                    "The whole chain folds into the observable without truncation "
+                    "at chi_max: the expectation is computed exactly on a laptop."
+                ),
+                scores=(),
+                within_shot_budget=None,
+                certified=True,
                 **common,
             )
 
-    # Step 3: one backward fold at chi_max, for k* and Var(k).
-    first_exact_cut, variances = _backward_sweep(
-        model, backpropagated, rotations, light_cone, max_bond_dimension, variance
-    )
-    common["first_exact_cut"] = first_exact_cut
-    if first_exact_cut == 0:
-        head_fits = np.flatnonzero(head_bound <= budget)
-        return CutRecipe(
-            verdict="classical",
-            cut=0,
-            optimal_cuts=_ranges(head_fits),
-            profitable_cuts=(),
-            reason=(
-                "The whole chain folds into the observable without truncation "
-                "at chi_max: the expectation is computed exactly on a laptop."
-            ),
-            scores=(),
-            within_shot_budget=None,
-            **common,
-        )
-
-    # Step 3b: the head of k* on the laptop too. With the tail exact, an
-    # untruncated head makes the split exact.
-    if classical_check == "forward":
-        head_fidelity = _head_fidelity(
-            model, rotations, light_cone, first_exact_cut, max_bond_dimension
-        )
-        if head_fidelity >= 1 - _LOST_WEIGHT_TOLERANCE:
-            equivalent = _candidate_cuts(
-                first_exact_cut, light_cone, n_rotations, None
-            )[0]
-            return CutRecipe(
-                verdict="classical",
-                cut=first_exact_cut,
-                optimal_cuts=(equivalent,),
-                profitable_cuts=(),
-                reason=(
-                    f"At k* = {first_exact_cut} both the head MPS and the tail "
-                    "MPO fit in chi_max untruncated: the split computes the "
-                    "expectation exactly on a laptop."
-                ),
-                scores=(),
-                within_shot_budget=None,
-                **common,
+        # Step 3b: the head of k* on the laptop too. With the tail exact, an
+        # untruncated head makes the split exact.
+        if classical_check == "forward":
+            head_fidelity = _head_fidelity(
+                model, rotations, light_cone, first_exact_cut, max_bond_dimension
             )
+            if head_fidelity >= 1 - _LOST_WEIGHT_TOLERANCE:
+                equivalent = _candidate_cuts(
+                    first_exact_cut, light_cone, n_rotations, None
+                )[0]
+                return CutRecipe(
+                    verdict="classical",
+                    cut=first_exact_cut,
+                    optimal_cuts=(equivalent,),
+                    profitable_cuts=(),
+                    reason=(
+                        f"At k* = {first_exact_cut} both the head MPS and the tail "
+                        "MPO fit in chi_max untruncated: the split computes the "
+                        "expectation exactly on a laptop."
+                    ),
+                    scores=(),
+                    within_shot_budget=None,
+                    certified=True,
+                    **common,
+                )
+
+        first_device_cut = first_exact_cut
+
+        def bias_at(cut):
+            return 0.0
 
     # Steps 4 and 5: price the heads of the cuts k >= k*, and decide.
     scores = tuple(
@@ -576,9 +741,10 @@ def run_recipe(
             gamma,
             epsilon,
             original_log_shots,
+            tail_bias=bias_at(cut),
         )
         for cut, last in _candidate_cuts(
-            first_exact_cut, light_cone, n_rotations, n_cuts
+            first_device_cut, light_cone, n_rotations, n_cuts
         )
     )
     best = min(scores, key=lambda score: score.log_shots)
@@ -594,9 +760,14 @@ def run_recipe(
         verdict = "frame" if frame else "hybrid"
         cut, log_shots = best.cut, best.log_shots
         optimal_cuts = _score_ranges(optimal)
+        tail_text = f"the tail is exact from k* = {first_exact_cut}"
+        if best.tail_bias > 0:
+            tail_text = (
+                f"the tail at k = {best.cut} is truncated with an estimated bias "
+                f"of {best.tail_bias:.3g} (k* = {first_exact_cut})"
+            )
         reason = (
-            f"No classical computation reaches epsilon at chi_max, the tail is "
-            f"exact from k* = {first_exact_cut}, and "
+            f"No classical computation reaches epsilon at chi_max, {tail_text}, and "
             + (
                 "the whole chain compiled in the Clifford frame, nothing folded, "
                 if frame
@@ -610,10 +781,11 @@ def run_recipe(
         log_shots = original_log_shots
         reason = (
             "No classical computation reaches epsilon at chi_max, and no cut "
-            f"with an exact tail (k >= k* = {first_exact_cut}) needs fewer "
+            f"with a tail within the bias budget (k >= {first_device_cut}) needs fewer "
             f"shots than the original circuit (best ratio {best.shot_ratio:.3g} "
             f"at k = {best.cut}): run the original circuit."
         )
+    certified = None if verdict == "quantum" else best.tail_bias == 0
     within_budget = None
     if max_shots is not None:
         within_budget = bool(log_shots <= np.log(max_shots))
@@ -633,6 +805,7 @@ def run_recipe(
         reason=reason,
         scores=scores,
         within_shot_budget=within_budget,
+        certified=certified,
         **common,
     )
 
@@ -737,6 +910,51 @@ def _backward_sweep(
     return 0, variances
 
 
+class _TailVariances:
+    """
+    The ``on_tail`` hook of the telescopic scan: the single-shot variance of
+    every tail the backward sweep reaches, as :func:`_backward_sweep` records
+    them, ``{m: {measurement: Var}}`` with ``m`` the light-cone rotations in
+    the tail, until the tail's estimated bias exceeds ``max_bias``.
+    """
+
+    def __init__(self, engine, chain, variance, max_bias):
+        self.engine = engine
+        self.chain = chain
+        self.variance = variance
+        self.max_bias = max_bias
+        self.pauli_variance = 1.0
+        self.probabilities = None
+        self.variances = {}
+
+    def __call__(self, position, operator, bias):
+        if bias > self.max_bias:
+            return
+        variance = self.variance
+        count = len(self.chain) - position
+        if count == 0:
+            empty = "pauli" if variance in ("best", "pauli") else variance
+            self.variances[0] = {empty: 1.0}
+            return
+        angle = float(self.chain[position][1])
+        self.pauli_variance *= (abs(np.cos(angle)) + abs(np.sin(angle))) ** 2
+        candidates = {}
+        if variance in ("best", "pauli"):
+            candidates["pauli"] = self.pauli_variance
+        if variance != "pauli":
+            sites = self.engine.operator_site_arrays(operator)
+            uniform = float(shadow_variance_from_mpo(sites))
+            if variance in ("best", "shadows"):
+                candidates["shadows"] = uniform
+            if variance in ("best", "biased_shadows"):
+                self.probabilities = optimal_shadow_probabilities(
+                    [sites], initial=self.probabilities
+                )
+                biased = float(shadow_variance_from_mpo(sites, self.probabilities))
+                candidates["biased_shadows"] = min(uniform, biased)
+        self.variances[count] = candidates
+
+
 def _candidate_cuts(first_exact_cut, light_cone, n_rotations, n_cuts):
     """
     ``(cut, last_equivalent_cut)`` of each class of equivalent cuts ``>= k*``,
@@ -768,6 +986,7 @@ def _score(
     gamma,
     epsilon,
     original_log_shots,
+    tail_bias=0.0,
 ):
     """
     Steps 4 and 5 at one class ``cuts = (cut, last_equivalent_cut)``:
@@ -780,7 +999,8 @@ def _score(
     residual fold, when its sampled strings keep at least
     ``_MIN_RETAINED_WEIGHT`` of the tail, with as few samples as do so, up to
     ``_MAX_STRING_SAMPLES``; otherwise the sampled plan would be biased, and
-    the bound of the sweep stays.
+    the bound of the sweep stays. A tail with an estimated bias leaves
+    ``epsilon - tail_bias`` to the statistical error.
     """
     cut, last = cuts
     resynthesis = model.resynthesize_head(cut, observable=pauli)
@@ -806,7 +1026,7 @@ def _score(
         string_samples = None
     tail_variance = variances[measurement]
     n_two_qubit_gates = resynthesis.n_two_qubit_gates
-    log_shots = _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon)
+    log_shots = _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon - tail_bias)
     return CutScore(
         cut=cut,
         last_equivalent_cut=last,
@@ -816,6 +1036,7 @@ def _score(
         log_shots=log_shots,
         shot_ratio=_exp(log_shots - original_log_shots),
         string_samples=string_samples,
+        tail_bias=float(tail_bias),
     )
 
 

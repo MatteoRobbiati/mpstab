@@ -197,7 +197,7 @@ def test_recipe_prices_each_cut_with_the_cheaper_measurement():
         assert best.measurement == cheapest.measurement
         measurements.add(best.measurement)
     assert measurements == {"pauli", "biased_shadows"}
-    assert model.recipe("IIIZII", max_shots=None).scores == results["best"].scores
+    assert model.recipe("IIIZII", **options).scores == results["best"].scores
 
 
 def test_recipe_prices_pauli_sampling_with_its_plan():
@@ -344,18 +344,25 @@ def test_recipe_forward_check_needs_fidelity():
     state = circuit().state()
     exact = np.real(np.conj(state) @ _full(observable) @ state)
     model = _model(circuit, 2)
-    result = model.recipe(observable, epsilon=0.03)
+    result = model.recipe(observable, epsilon=0.03, classical_check="forward")
     assert result.classical_error <= 0.5 * result.epsilon
     assert abs(result.classical_expectation - exact) > result.epsilon
     assert result.classical_fidelity < 0.99
     assert result.verdict != "classical"
-    loose = model.recipe(observable, epsilon=0.03, classical_min_fidelity=0.9)
+    loose = model.recipe(
+        observable,
+        epsilon=0.03,
+        classical_check="forward",
+        classical_min_fidelity=0.9,
+    )
     assert loose.verdict == "classical"
 
 
 def test_recipe_hard_head_stays_hybrid():
+    # Forward check only: the telescopic check finds an exact classical split
+    # inside the chain (test_recipe_telescopic_finds_internal_split).
     circuit, observable = _twelve_qubits(tail_angle=0.01)
-    result = _model(circuit, 4).recipe(observable)
+    result = _model(circuit, 4).recipe(observable, classical_check="forward")
     assert result.classical_error > 0.5 * result.epsilon
     assert result.verdict == "hybrid"
     assert result.first_exact_cut <= result.cut < result.n_rotations
@@ -367,7 +374,7 @@ def test_recipe_frame():
     # in one group, at variance 1, and one gate fewer makes that cut hybrid;
     # at 0.05 the tail costs more than the gate it saves.
     circuit, observable = _twelve_qubits(tail_angle=0.05)
-    result = _model(circuit, 2).recipe(observable)
+    result = _model(circuit, 2).recipe(observable, classical_check="forward")
     assert result.verdict == "frame"
     best = min(result.scores, key=lambda score: score.log_shots)
     assert best.last_equivalent_cut == result.n_rotations
@@ -377,11 +384,14 @@ def test_recipe_frame():
 def test_recipe_infeasible():
     circuit, observable = _twelve_qubits(tail_angle=0.01)
     model = _model(circuit, 4)
-    result = model.recipe(observable, gamma=2.0)
+    result = model.recipe(observable, gamma=2.0, classical_check="forward")
     assert result.verdict == "infeasible"
     assert result.within_shot_budget is False
     assert min(score.log_shots for score in result.scores) > np.log(1e8)
-    assert model.recipe(observable, gamma=2.0, max_shots=None).verdict == "hybrid"
+    forward = model.recipe(
+        observable, gamma=2.0, max_shots=None, classical_check="forward"
+    )
+    assert forward.verdict == "hybrid"
 
 
 def test_recipe_prices_the_causal_cone():
@@ -418,7 +428,7 @@ def test_recipe_classical_exact_split():
         _pauli_rotation(circuit, pauli, 1.0)
     observable = "YZXZ"
     model = _model(circuit, 2)
-    result = model.recipe(observable)
+    result = model.recipe(observable, classical_check="forward")
     assert result.classical_error > 0.5 * result.epsilon
     assert result.verdict == "classical"
     assert result.cut == result.first_exact_cut == 3
