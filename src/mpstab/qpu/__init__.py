@@ -41,6 +41,7 @@ from mpstab.qpu.synthesis import (
     ExtractionSynthesis,
     HeadSynthesis,
     RustiqSynthesis,
+    SearchSynthesis,
 )
 
 __all__ = [
@@ -53,6 +54,7 @@ __all__ = [
     "MeasurementPlan",
     "PauliSampling",
     "RustiqSynthesis",
+    "SearchSynthesis",
     "circuit_to_qasm",
     "estimate",
     "plan_to_qasm",

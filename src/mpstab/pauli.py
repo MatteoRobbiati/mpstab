@@ -31,6 +31,15 @@ PAULI_ARRAY = np.stack([PAULI_MATRICES[label] for label in PAULI_LABELS])
 #: :func:`multiply_codes` returns it, indexes this array.
 POWERS_OF_I = np.array([1, 1j, -1, -1j])
 
+#: Pauli labels in symplectic order: a label's code is ``x | z << 1``
+#: (``I=0, X=1, Z=2, Y=3``), so that the product of two Paulis is, up to a
+#: phase, the XOR of their codes. Used where Paulis are bit masks: stabilizer
+#: tableaux and Clifford synthesis.
+SYMPLECTIC_LABELS = "IXZY"
+
+#: Symplectic code of each label, the inverse of :data:`SYMPLECTIC_LABELS`.
+SYMPLECTIC_CODES = {label: code for code, label in enumerate(SYMPLECTIC_LABELS)}
+
 
 def pauli_matrix(pauli: str) -> np.ndarray:
     """
