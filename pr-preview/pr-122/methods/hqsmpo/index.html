@@ -366,14 +366,12 @@ Pauli strings, which a device cannot run as such. A synthesiser
 Clifford <em>residual</em> at the end, which is never run: like <span class="math">\(C\)</span>, it is
 folded into the observable by the tableau. The head runs on
 <span class="math">\(|0\dots0\rangle\)</span> and only the state it prepares matters, which the
-synthesisers use. Five are available:</p>
+synthesisers use. Four are available:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;extraction&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">ExtractionSynthesis</span></code>,
 the default): Clifford extraction aware of the input state,
 dependency-free and aware of the device connectivity; see
 <a class="reference internal" href="clifford_extraction_synthesis.html"><span class="doc">Head Synthesis by Clifford Extraction</span></a>;</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">&quot;best&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">BestSynthesis</span></code>): runs
-extraction with more restarts and rustiq, keeps the shortest head;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;search&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">SearchSynthesis</span></code>): spends a
 time budget (seconds to minutes) on a beam search and on resynthesising
 suffixes of the best head, then shortens its two-qubit blocks;</p></li>
@@ -383,6 +381,9 @@ rustiq’s Pauli-network synthesis, an optional dependency; see
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;cnot_ladder&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">CnotLadderSynthesis</span></code>):
 the textbook decomposition, with no residual.</p></li>
 </ul>
+<p><code class="docutils literal notranslate"><span class="pre">head_synthesis</span></code> also takes a list of them, of which the cheapest head is
+kept (fewest two-qubit gates, then the lowest two-qubit depth), e.g.
+<code class="docutils literal notranslate"><span class="pre">[&quot;extraction&quot;,</span> <span class="pre">&quot;rustiq&quot;]</span></code>, at the cost of running each.</p>
 <p>With <code class="docutils literal notranslate"><span class="pre">original_prefix=True</span></code> (the default) the heads that run a prefix of
 the original circuit and synthesise the rest compete too, so the head is
 never longer than the original circuit up to the cut.</p>

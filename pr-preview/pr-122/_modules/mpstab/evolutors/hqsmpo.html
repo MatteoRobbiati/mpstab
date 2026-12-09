@@ -347,7 +347,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrderedDict</span><span class="p">,</span> <span class="n">namedtuple</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span>
@@ -473,8 +473,10 @@
 <span class="sd">        head_synthesis: how the head is resynthesised, a</span>
 <span class="sd">            :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis` such as</span>
 <span class="sd">            ``ExtractionSynthesis(connectivity=&quot;line&quot;)``, or the name of one</span>
-<span class="sd">            with its default options: ``&quot;extraction&quot;`` (default), ``&quot;best&quot;``,</span>
-<span class="sd">            ``&quot;rustiq&quot;`` or ``&quot;cnot_ladder&quot;``.</span>
+<span class="sd">            with its default options: ``&quot;extraction&quot;`` (default), ``&quot;search&quot;``,</span>
+<span class="sd">            ``&quot;rustiq&quot;`` or ``&quot;cnot_ladder&quot;``. A list of them runs each and</span>
+<span class="sd">            keeps the cheapest head (fewest two-qubit gates, then the lowest</span>
+<span class="sd">            two-qubit depth), e.g. ``[&quot;extraction&quot;, &quot;rustiq&quot;]``.</span>
 <span class="sd">        light_cone: drop the rotations the observable cannot see, from the</span>
 <span class="sd">            head the device runs and from the tail that is folded, see</span>
 <span class="sd">            :meth:`relevant_rotations`. Exact, and off by default.</span>
@@ -487,7 +489,7 @@
 <span class="sd">            for the CNOT ladder, which is kept as built.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="n">head_synthesis</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HeadSynthesis</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;extraction&quot;</span>
+    <span class="n">head_synthesis</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HeadSynthesis</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;extraction&quot;</span>
     <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
     <span class="n">original_prefix</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
 
@@ -773,7 +775,7 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">resynthesize_head</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-        <span class="n">synthesis</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HeadSynthesis</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">synthesis</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HeadSynthesis</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">observable</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Observable</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ResynthesizedHead</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
@@ -794,8 +796,9 @@
 
 <span class="sd">        Args:</span>
 <span class="sd">            cut_index: the split point.</span>
-<span class="sd">            synthesis: a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`</span>
-<span class="sd">                or the name of one (default: the instance&#39;s</span>
+<span class="sd">            synthesis: a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`,</span>
+<span class="sd">                the name of one, or a list of them, of which the cheapest head</span>
+<span class="sd">                is kept (default: the instance&#39;s</span>
 <span class="sd">                ``head_synthesis``).</span>
 <span class="sd">            observable: keep only the head rotations inside the light cone of</span>
 <span class="sd">                this observable (:meth:`relevant_rotations`). The head is then</span>
@@ -804,9 +807,22 @@
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: on an unknown synthesis name.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">synthesis</span> <span class="o">=</span> <span class="n">resolve_synthesis</span><span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">head_synthesis</span> <span class="k">if</span> <span class="n">synthesis</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">synthesis</span>
-        <span class="p">)</span>
+        <span class="n">synthesis</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">head_synthesis</span> <span class="k">if</span> <span class="n">synthesis</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">synthesis</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)):</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">synthesis</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;An empty list of head syntheses.&quot;</span><span class="p">)</span>
+            <span class="n">heads</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_resynthesize_head</span><span class="p">(</span><span class="n">cut_index</span><span class="p">,</span> <span class="n">resolve_synthesis</span><span class="p">(</span><span class="n">s</span><span class="p">),</span> <span class="n">observable</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">synthesis</span>
+            <span class="p">]</span>
+            <span class="k">return</span> <span class="nb">min</span><span class="p">(</span><span class="n">heads</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">pair</span><span class="p">:</span> <span class="n">pair</span><span class="p">[</span><span class="mi">1</span><span class="p">])[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resynthesize_head</span><span class="p">(</span>
+            <span class="n">cut_index</span><span class="p">,</span> <span class="n">resolve_synthesis</span><span class="p">(</span><span class="n">synthesis</span><span class="p">),</span> <span class="n">observable</span>
+        <span class="p">)[</span><span class="mi">0</span><span class="p">]</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_resynthesize_head</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">,</span> <span class="n">observable</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;:meth:`resynthesize_head` for one synthesis: the head and its cost.&quot;&quot;&quot;</span>
         <span class="n">dressed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">()</span>
         <span class="n">values</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">angle</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span>
         <span class="n">indices</span> <span class="o">=</span> <span class="nb">range</span><span class="p">(</span><span class="n">cut_index</span><span class="p">)</span>
@@ -823,6 +839,13 @@
             <span class="ow">and</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="s2">&quot;connectivity&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
         <span class="p">):</span>
             <span class="n">original</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_original_structure</span><span class="p">(</span><span class="n">cut_index</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">original</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                    <span class="s2">&quot;original_prefix is skipped: the circuit has a gate with no &quot;</span>
+                    <span class="s2">&quot;gate-list form (e.g. GPI2), so only &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;the </span><span class="si">{</span><span class="n">synthesis</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> head is tried.&quot;</span><span class="p">,</span>
+                    <span class="n">stacklevel</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+                <span class="p">)</span>
         <span class="n">cached</span> <span class="o">=</span> <span class="n">_resynthesize</span><span class="p">(</span>
             <span class="nb">tuple</span><span class="p">(</span><span class="n">dressed</span><span class="p">[</span><span class="n">index</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">indices</span><span class="p">),</span>
             <span class="n">indices</span><span class="p">,</span>
@@ -838,7 +861,7 @@
         <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="s2">&quot;consolidate&quot;</span><span class="p">,</span> <span class="kc">False</span><span class="p">):</span>
             <span class="n">head</span> <span class="o">=</span> <span class="n">consolidate_blocks</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="s2">&quot;seed&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span>
             <span class="n">n_two_qubit_gates</span> <span class="o">=</span> <span class="n">count_two_qubit_gates</span><span class="p">(</span><span class="n">head</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">ResynthesizedHead</span><span class="p">(</span>
+        <span class="n">resynthesized</span> <span class="o">=</span> <span class="n">ResynthesizedHead</span><span class="p">(</span>
             <span class="n">circuit</span><span class="o">=</span><span class="n">head_to_qibo_circuit</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
             <span class="n">residual_circuit</span><span class="o">=</span><span class="n">head_to_qibo_circuit</span><span class="p">(</span><span class="n">cached</span><span class="o">.</span><span class="n">residual_gates</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
             <span class="n">residual_gates</span><span class="o">=</span><span class="n">cached</span><span class="o">.</span><span class="n">residual_gates</span><span class="p">,</span>
@@ -846,8 +869,9 @@
             <span class="n">n_two_qubit_gates</span><span class="o">=</span><span class="n">n_two_qubit_gates</span><span class="p">,</span>
             <span class="n">cut_index</span><span class="o">=</span><span class="n">cut_index</span><span class="p">,</span>
             <span class="n">method</span><span class="o">=</span><span class="n">cached</span><span class="o">.</span><span class="n">method</span><span class="p">,</span>
-        <span class="p">)</span></div>
-
+        <span class="p">)</span>
+        <span class="n">cost</span> <span class="o">=</span> <span class="n">head_cost</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">resynthesized</span><span class="p">,</span> <span class="n">cost</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_original_structure</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">values</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>

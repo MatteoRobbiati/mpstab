@@ -345,6 +345,26 @@ as a separate <code class="docutils literal notranslate"><span class="pre">+1</s
 </dl>
 </dd></dl>
 
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.pauli.SYMPLECTIC_CODES">
+<span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">SYMPLECTIC_CODES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'I':</span> <span class="pre">0,</span> <span class="pre">'X':</span> <span class="pre">1,</span> <span class="pre">'Y':</span> <span class="pre">3,</span> <span class="pre">'Z':</span> <span class="pre">2}</span></span><a class="headerlink" href="#mpstab.pauli.SYMPLECTIC_CODES" title="Link to this definition">¶</a></dt>
+<dd><p>Symplectic code of each label, the inverse of <a class="reference internal" href="#mpstab.pauli.SYMPLECTIC_LABELS" title="mpstab.pauli.SYMPLECTIC_LABELS"><code class="xref py py-data docutils literal notranslate"><span class="pre">SYMPLECTIC_LABELS</span></code></a>.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.pauli.SYMPLECTIC_LABELS">
+<span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">SYMPLECTIC_LABELS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'IXZY'</span></span><a class="headerlink" href="#mpstab.pauli.SYMPLECTIC_LABELS" title="Link to this definition">¶</a></dt>
+<dd><p>a label’s code is <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">|</span> <span class="pre">z</span> <span class="pre">&lt;&lt;</span> <span class="pre">1</span></code>
+(<code class="docutils literal notranslate"><span class="pre">I=0,</span> <span class="pre">X=1,</span> <span class="pre">Z=2,</span> <span class="pre">Y=3</span></code>), so that the product of two Paulis is, up to a
+phase, the XOR of their codes. Used where Paulis are bit masks: stabilizer
+tableaux and Clifford synthesis.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Pauli labels in symplectic order</p>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="py function">
 <dt class="sig sig-object py" id="mpstab.pauli.anticommutation">
 <span class="sig-prename descclassname"><span class="pre">mpstab.pauli.</span></span><span class="sig-name descname"><span class="pre">anticommutation</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">left</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">right</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/pauli.html#anticommutation"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.pauli.anticommutation" title="Link to this definition">¶</a></dt>
@@ -655,6 +675,8 @@ term, so callers add it once instead of measuring it.</p>
 <li><a class="reference internal" href="#mpstab.pauli.PAULI_LABELS"><code class="docutils literal notranslate"><span class="pre">PAULI_LABELS</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.PAULI_MATRICES"><code class="docutils literal notranslate"><span class="pre">PAULI_MATRICES</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.POWERS_OF_I"><code class="docutils literal notranslate"><span class="pre">POWERS_OF_I</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.pauli.SYMPLECTIC_CODES"><code class="docutils literal notranslate"><span class="pre">SYMPLECTIC_CODES</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.pauli.SYMPLECTIC_LABELS"><code class="docutils literal notranslate"><span class="pre">SYMPLECTIC_LABELS</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.anticommutation"><code class="docutils literal notranslate"><span class="pre">anticommutation()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.multiply_codes"><code class="docutils literal notranslate"><span class="pre">multiply_codes()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.pauli.pauli_codes"><code class="docutils literal notranslate"><span class="pre">pauli_codes()</span></code></a></li>

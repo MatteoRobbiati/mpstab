@@ -326,6 +326,15 @@
 <span class="c1">#: :func:`multiply_codes` returns it, indexes this array.</span>
 <span class="n">POWERS_OF_I</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="n">j</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="n">j</span><span class="p">])</span>
 
+<span class="c1">#: Pauli labels in symplectic order: a label&#39;s code is ``x | z &lt;&lt; 1``</span>
+<span class="c1">#: (``I=0, X=1, Z=2, Y=3``), so that the product of two Paulis is, up to a</span>
+<span class="c1">#: phase, the XOR of their codes. Used where Paulis are bit masks: stabilizer</span>
+<span class="c1">#: tableaux and Clifford synthesis.</span>
+<span class="n">SYMPLECTIC_LABELS</span> <span class="o">=</span> <span class="s2">&quot;IXZY&quot;</span>
+
+<span class="c1">#: Symplectic code of each label, the inverse of :data:`SYMPLECTIC_LABELS`.</span>
+<span class="n">SYMPLECTIC_CODES</span> <span class="o">=</span> <span class="p">{</span><span class="n">label</span><span class="p">:</span> <span class="n">code</span> <span class="k">for</span> <span class="n">code</span><span class="p">,</span> <span class="n">label</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">SYMPLECTIC_LABELS</span><span class="p">)}</span>
+
 
 <div class="viewcode-block" id="pauli_matrix">
 <a class="viewcode-back" href="../../api/pauli.html#mpstab.pauli.pauli_matrix">[docs]</a>
