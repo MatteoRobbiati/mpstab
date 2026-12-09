@@ -1,0 +1,1498 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../../../">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><link rel="index" title="Index" href="../../../genindex.html"><link rel="search" title="Search" href="../../../search.html">
+        <link rel="prefetch" href="../../../_static/logo/mpstab_logo_light.svg" as="image">
+        <link rel="prefetch" href="../../../_static/logo/mpstab_logo_dark.svg" as="image">
+
+    <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
+        <title>mpstab.evolutors.recipe - Documentation</title>
+      <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/custom.css?v=7d1046be" />
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/katex-math.css?v=05624691" />
+    <link rel="stylesheet" type="text/css" href="../../../_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2f63c4;
+  --color-brand-content: #2f63c4;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #a7c7ff;
+  --color-brand-content: #a7c7ff;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #a7c7ff;
+  --color-brand-content: #a7c7ff;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../../../index.html"><div class="brand">Documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon no-toc" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../../../index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo only-light" src="../../../_static/logo/mpstab_logo_light.svg" alt="Light Logo"/>
+    <img class="sidebar-logo only-dark" src="../../../_static/logo/mpstab_logo_dark.svg" alt="Dark Logo"/>
+  </div>
+  
+  <span class="sidebar-brand-text">Documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../../../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../quickstart.html">Quick Start Guide</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Methods</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../methods/theory_background.html">Theoretical Background, a snapshot</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../methods/fidelity_and_approximation.html">Fidelity and Approximation</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../../../methods/hqsmpo/index.html">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../../methods/hqsmpo/clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../methods/hqsmpo/rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">User guide</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
+<ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../../../tutorials/index.html">Tutorials</a><input aria-label="Toggle navigation of Tutorials" class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/introduction.html">A quick introduction to mpstab</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/noise.html">Pauli noise simulation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/advanced_noise.html">Non-unital noise simulation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/error_mitigation.html">Data-driven error mitigation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/ground_states.html">Ground states with DMRG</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/state_metrics.html">State metrics on an HSMPO</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/vqe_gradients.html">Training a VQE with analytic gradients</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/echo.html">Echo benchmark: mpstab vs Pauli propagation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/free_fermions.html">Free fermions: an exact check at 100 qubits</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/frameworks.html">mpstab, qibojit and PauliPropagation.jl: who wins where</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/evolutors.html">Evolutors</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/engines.html">Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/qpu.html">QPU</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/noise.html">Noise</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/error_mitigation.html">Error Mitigation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/qibo_tools.html">Qibo tools</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../api/models.html">Models &amp; Methods</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">About</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../publications.html">Publications</a></li>
+<li class="toctree-l1"><a class="reference external" href="https://github.com/MatteoRobbiati/mpstab">GitHub repository</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon no-toc" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <h1>Source code for mpstab.evolutors.recipe</h1><div class="highlight"><pre>
+<span></span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">Where to cut a circuit between a device and a laptop: the HQSMPO recipe.</span>
+
+<span class="sd">Given a circuit, a Pauli observable, a classical bond budget ``chi_max``, an</span>
+<span class="sd">error rate ``gamma`` per two-qubit gate and a target accuracy ``epsilon``, the</span>
+<span class="sd">recipe returns one of five verdicts and the cuts that support it. Every option</span>
+<span class="sd">is held to the same standard, an error within ``epsilon``:</span>
+
+<span class="sd">- ``&quot;classical&quot;``: a laptop at ``chi_max`` reaches ``epsilon``, so no device is</span>
+<span class="sd">  needed;</span>
+<span class="sd">- ``&quot;frame&quot;``: the whole chain of dressed rotations, compiled in the Clifford</span>
+<span class="sd">  frame and run on the device with nothing folded (cut ``K``), needs the</span>
+<span class="sd">  fewest shots, and fewer than the original circuit;</span>
+<span class="sd">- ``&quot;hybrid&quot;``: the head of a cut ``k &lt; K`` runs on the device and the tail is</span>
+<span class="sd">  folded classically, exactly, with the fewest shots, and fewer than the</span>
+<span class="sd">  original circuit;</span>
+<span class="sd">- ``&quot;quantum&quot;``: no cut needs fewer shots than running the original circuit;</span>
+<span class="sd">- ``&quot;infeasible&quot;``: the best of these device options needs more than</span>
+<span class="sd">  ``max_shots`` shots.</span>
+
+<span class="sd">It runs these steps, all classical:</span>
+
+<span class="sd">1. Clifford frame and light cone: the dressed rotations the observable can see.</span>
+<span class="sd">2. A priori bounds on the bond dimension of the head MPS and of the tail MPO</span>
+<span class="sd">   at every cut (:func:`cut_bounds`). If the best classical cut fits in</span>
+<span class="sd">   ``chi_max``, the verdict is classical: the cheap exit.</span>
+<span class="sd">3. With ``classical_check=&quot;telescopic&quot;`` (default), one telescopic scan at</span>
+<span class="sd">   ``chi_max`` (:func:`~mpstab.evolutors.telescopic.telescopic_scan`): the head</span>
+<span class="sd">   evolved forward and the tail folded backward, the classical split at every</span>
+<span class="sd">   cut, and the jump of the value at every truncation. The absolute sum of the</span>
+<span class="sd">   jumps estimates the error of each split. A split that truncates nothing is</span>
+<span class="sd">   exact: the verdict is classical and ``certified``. Otherwise a split whose</span>
+<span class="sd">   estimate is within ``classical_safety * epsilon`` (``classical_safety_both</span>
+<span class="sd">   * epsilon`` where head and tail both truncate, since there the estimate can</span>
+<span class="sd">   miss by a factor of a few) gives a classical verdict that is an estimate,</span>
+<span class="sd">   not a certificate (``certified=False``). The</span>
+<span class="sd">   tail jumps alone estimate the bias of a truncated tail with an exact head:</span>
+<span class="sd">   the device cuts are those whose bias is within ``tail_bias * epsilon``</span>
+<span class="sd">   (``tail_bias=0``: the cuts ``k &gt;= k*`` with an exact tail), and the sweep</span>
+<span class="sd">   records the single-shot variance of each.</span>
+<span class="sd">   With ``classical_check=&quot;forward&quot;``, instead (step 2b) HSMPO on the</span>
+<span class="sd">   light-cone rotations at ``chi_max`` and ``chi_max // 2``, in the frame</span>
+<span class="sd">   ``clifford_frame=&quot;auto&quot;`` picks: if ``eps_cl = |&lt;O&gt;_chi - &lt;O&gt;_{chi/2}|``</span>
+<span class="sd">   is within ``classical_safety * epsilon`` and the truncation fidelity at</span>
+<span class="sd">   ``chi_max`` is at least ``classical_min_fidelity``, the verdict is</span>
+<span class="sd">   classical; then one backward fold of the tail at ``chi_max`` gives the</span>
+<span class="sd">   first cut ``k*`` whose tail folds without truncation and the variance of</span>
+<span class="sd">   every later cut, and the verdict is classical if the fold reaches</span>
+<span class="sd">   ``k = 0`` untruncated or the head of ``k*`` also evolves untruncated.</span>
+<span class="sd">   ``&quot;bounds&quot;`` runs the backward fold alone.</span>
+<span class="sd">4. Resynthesis of the heads of the cuts ``k &gt;= k*``: their two-qubit gates,</span>
+<span class="sd">   and the variance of the Pauli-sampling plan on each, after the residual</span>
+<span class="sd">   fold. Each cut is priced with its cheapest measurement</span>
+<span class="sd">   (``variance=&quot;best&quot;``).</span>
+<span class="sd">5. Shots of each cut, ``Var(k) exp(2 gamma N_2q(k)) / (epsilon - b(k))**2``,</span>
+<span class="sd">   with ``b(k)`` the estimated tail bias (0 for an exact tail), against</span>
+<span class="sd">   the original circuit&#39;s ``exp(2 gamma N_2q^orig) / epsilon**2``, with</span>
+<span class="sd">   ``N_2q^orig`` the two-qubit gates in the backward causal cone of the</span>
+<span class="sd">   observable: frame or hybrid at the cut with the fewest shots if it beats</span>
+<span class="sd">   the original, quantum otherwise, and infeasible if the winner exceeds</span>
+<span class="sd">   ``max_shots``.</span>
+
+<span class="sd">Run it through :meth:`mpstab.evolutors.hqsmpo.HQSMPO.recipe`.</span>
+<span class="sd">&quot;&quot;&quot;</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Sequence</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">gates</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.hsmpo</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.telescopic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TelescopicScan</span><span class="p">,</span> <span class="n">telescopic_scan</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.measurement.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">PauliSampling</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.measurement.pauli_expansion</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">fold_fidelity</span><span class="p">,</span>
+    <span class="n">optimal_shadow_probabilities</span><span class="p">,</span>
+    <span class="n">shadow_variance_from_mpo</span><span class="p">,</span>
+<span class="p">)</span>
+
+<span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.hqsmpo</span><span class="w"> </span><span class="kn">import</span> <span class="n">HQSMPO</span>
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;CutRecipe&quot;</span><span class="p">,</span> <span class="s2">&quot;CutScore&quot;</span><span class="p">,</span> <span class="s2">&quot;cut_bounds&quot;</span><span class="p">,</span> <span class="s2">&quot;run_recipe&quot;</span><span class="p">]</span>
+
+<span class="c1">#: Weight a backward fold step may lose, relative to the operator&#39;s norm, and</span>
+<span class="c1">#: still count as untruncated: the SVD cutoff drops roundoff-level values.</span>
+<span class="n">_LOST_WEIGHT_TOLERANCE</span> <span class="o">=</span> <span class="mf">1e-10</span>
+
+<span class="c1">#: Fraction of the folded tail&#39;s weight the strings of a Pauli-sampling plan</span>
+<span class="c1">#: must keep for its variance to price the cut: below it the plan is biased.</span>
+<span class="n">_MIN_RETAINED_WEIGHT</span> <span class="o">=</span> <span class="mf">0.99</span>
+
+<span class="c1">#: Most Pauli strings the recipe samples per tail to reach</span>
+<span class="c1">#: ``_MIN_RETAINED_WEIGHT``, from PauliSampling&#39;s default up, four times more at</span>
+<span class="c1">#: each attempt.</span>
+<span class="n">_MAX_STRING_SAMPLES</span> <span class="o">=</span> <span class="mi">12800</span>
+
+<span class="c1">#: Variance proxies the recipe can price shots with.</span>
+<span class="n">_VARIANCES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;best&quot;</span><span class="p">,</span> <span class="s2">&quot;pauli&quot;</span><span class="p">,</span> <span class="s2">&quot;shadows&quot;</span><span class="p">,</span> <span class="s2">&quot;biased_shadows&quot;</span><span class="p">)</span>
+
+<span class="c1">#: How the recipe decides whether a laptop is enough, besides the bounds.</span>
+<span class="n">_CLASSICAL_CHECKS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;telescopic&quot;</span><span class="p">,</span> <span class="s2">&quot;forward&quot;</span><span class="p">,</span> <span class="s2">&quot;bounds&quot;</span><span class="p">)</span>
+
+
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CutScore</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The price of one cut ``k &gt;= k*`` on the device (steps 4 and 5).</span>
+
+<span class="sd">    Every cut from ``cut`` to ``last_equivalent_cut`` has the same rotations of</span>
+<span class="sd">    the light cone in its head, hence the same head and tail.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        cut: the cut ``k``.</span>
+<span class="sd">        last_equivalent_cut: the last cut equivalent to ``cut``.</span>
+<span class="sd">        tail_variance: the single-shot variance ``Var(k)`` of the tail.</span>
+<span class="sd">        measurement: how the device measures the tail: ``&quot;pauli&quot;`` (Pauli</span>
+<span class="sd">            sampling), ``&quot;shadows&quot;`` (classical shadows) or</span>
+<span class="sd">            ``&quot;biased_shadows&quot;`` (``ClassicalShadows(basis_probabilities=</span>
+<span class="sd">            &quot;optimal&quot;)``), the one the recipe&#39;s ``variance`` picked.</span>
+<span class="sd">        n_two_qubit_gates: two-qubit gates of the resynthesised head,</span>
+<span class="sd">            ``N_2q(k)``.</span>
+<span class="sd">        log_shots: ``ln N_shots(k)``, kept in logarithms since the shots</span>
+<span class="sd">            overflow a float for long heads.</span>
+<span class="sd">        shot_ratio: ``N_shots(k) / N_shots^orig``; below 1 the cut needs fewer</span>
+<span class="sd">            shots than the original circuit.</span>
+<span class="sd">        string_samples: for a cut priced with the Pauli-sampling plan, the</span>
+<span class="sd">            strings sampled per term to build it: measure with</span>
+<span class="sd">            ``PauliSampling(n_string_samples=string_samples)``; ``None``</span>
+<span class="sd">            otherwise.</span>
+<span class="sd">        tail_bias: the telescopic estimate of the bias of the truncated tail,</span>
+<span class="sd">            ``sum_{s &gt;= k} |t_s|``; 0 for an exact tail. The shots are priced</span>
+<span class="sd">            for a statistical error ``epsilon - tail_bias``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">cut</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">last_equivalent_cut</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">tail_variance</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">measurement</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">n_two_qubit_gates</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">log_shots</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">shot_ratio</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">string_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">tail_bias</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">shots</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;``N_shots(k)``, ``inf`` when it overflows a float.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="n">_exp</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">log_shots</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="CutRecipe">
+<a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CutRecipe</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The verdict of the recipe, with the numbers behind it. Returned by</span>
+<span class="sd">    :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`.</span>
+
+<span class="sd">    Cuts follow ``cut_index`` of :class:`~mpstab.evolutors.hqsmpo.HQSMPO`: the</span>
+<span class="sd">    head of cut ``k`` holds the dressed rotations ``[0, k)`` and the tail the</span>
+<span class="sd">    rotations ``[k, n_rotations)``. Ranges of cuts are ``(first, last)``</span>
+<span class="sd">    pairs, both included.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        verdict: ``&quot;classical&quot;``, ``&quot;frame&quot;``, ``&quot;hybrid&quot;``, ``&quot;quantum&quot;`` or</span>
+<span class="sd">            ``&quot;infeasible&quot;``.</span>
+<span class="sd">        cut: the cut to use: for ``&quot;frame&quot;`` and ``&quot;hybrid&quot;`` the cut with the</span>
+<span class="sd">            fewest shots; for ``&quot;classical&quot;`` the cut with the smallest</span>
+<span class="sd">            certified bond dimension, ``n_rotations`` from the forward check,</span>
+<span class="sd">            or ``k*`` for an exact split; ``None`` for ``&quot;quantum&quot;``. For</span>
+<span class="sd">            ``&quot;infeasible&quot;``, the cut of the best option, ``None`` if that is</span>
+<span class="sd">            the original circuit.</span>
+<span class="sd">        optimal_cuts: the ranges of cuts that support the verdict. For</span>
+<span class="sd">            ``&quot;classical&quot;``, the cuts certified exact at ``max_bond_dimension``,</span>
+<span class="sd">            ``(K, K)`` from the forward check, or the cuts equivalent to</span>
+<span class="sd">            ``k*`` for an exact split; for ``&quot;frame&quot;`` and ``&quot;hybrid&quot;`` (and an</span>
+<span class="sd">            ``&quot;infeasible&quot;`` one), the cuts whose shots are within</span>
+<span class="sd">            ``shot_tolerance`` of the fewest and below the original circuit&#39;s;</span>
+<span class="sd">            empty for ``&quot;quantum&quot;``.</span>
+<span class="sd">        profitable_cuts: the ranges of cuts with an exact tail and fewer shots</span>
+<span class="sd">            than the original circuit (conditions G2 and G3 of the paper).</span>
+<span class="sd">        reason: one sentence explaining the verdict.</span>
+<span class="sd">        max_bond_dimension: the classical budget ``chi_max``.</span>
+<span class="sd">        gamma: the error rate per two-qubit gate.</span>
+<span class="sd">        epsilon: the target accuracy.</span>
+<span class="sd">        n_rotations: the dressed rotations of the chain, ``K``.</span>
+<span class="sd">        light_cone: indices of the rotations the observable can see.</span>
+<span class="sd">        head_log2_bound: ``log2`` of the head bond-dimension bound at every</span>
+<span class="sd">            cut ``k = 0..K`` (bounds A and B).</span>
+<span class="sd">        tail_log2_bound: ``log2`` of the tail bond-dimension bound at every</span>
+<span class="sd">            cut (bounds A and B_op).</span>
+<span class="sd">        classical_log2_bond: ``log2 chi_cl``, the smallest bound of a</span>
+<span class="sd">            classical cut, ``min_k max(head, tail)``.</span>
+<span class="sd">        first_exact_cut_bound: the first cut whose tail bound fits in</span>
+<span class="sd">            ``chi_max``.</span>
+<span class="sd">        first_exact_cut: ``k*``, the first cut whose tail folds without</span>
+<span class="sd">            truncation at ``chi_max`` (step 3); ``None`` if step 3 did not run.</span>
+<span class="sd">        original_two_qubit_gates: two-qubit gates of the original circuit in</span>
+<span class="sd">            the backward causal cone of the observable, ``N_2q^orig``.</span>
+<span class="sd">        original_log_shots: ``ln N_shots^orig``.</span>
+<span class="sd">        scores: the priced cuts, in increasing order (steps 4 and 5).</span>
+<span class="sd">        within_shot_budget: whether the best device option fits in</span>
+<span class="sd">            ``max_shots``; ``None`` if no budget was given or the verdict is</span>
+<span class="sd">            classical.</span>
+<span class="sd">        original_two_qubit_gates_total: all the two-qubit gates of the</span>
+<span class="sd">            original circuit.</span>
+<span class="sd">        classical_expectation: ``&lt;O&gt;`` of HSMPO at ``chi_max`` (step 2b);</span>
+<span class="sd">            ``None`` if step 2b did not run.</span>
+<span class="sd">        classical_error: ``eps_cl = |&lt;O&gt;_chi - &lt;O&gt;_{chi/2}|``, the error</span>
+<span class="sd">            estimate of step 2b; 0 if the run at ``chi_max`` is untruncated.</span>
+<span class="sd">        classical_fidelity: the truncation fidelity of the run at ``chi_max``:</span>
+<span class="sd">            step 2b trusts ``eps_cl`` only when it is at least</span>
+<span class="sd">            ``classical_min_fidelity``.</span>
+<span class="sd">        classical_seconds: wall-clock seconds of step 2b.</span>
+<span class="sd">        tail_bias_budget: the largest estimated tail bias a device cut may</span>
+<span class="sd">            carry, ``tail_bias * epsilon``; 0 keeps the cuts ``k &gt;= k*``.</span>
+<span class="sd">        certified: whether the classical part of the verdict is exact rather</span>
+<span class="sd">            than estimated. For ``&quot;classical&quot;``: ``True`` when the bounds</span>
+<span class="sd">            certify the cut, or the chosen split truncated nothing (head and</span>
+<span class="sd">            tail fit in ``chi_max``); ``False`` when it rests on an error</span>
+<span class="sd">            estimate (telescopic or forward). For ``&quot;frame&quot;`` and</span>
+<span class="sd">            ``&quot;hybrid&quot;``: ``True`` for an exact tail, ``False`` for a tail</span>
+<span class="sd">            with an estimated bias. ``None`` when nothing classical enters the</span>
+<span class="sd">            answer (``&quot;quantum&quot;``).</span>
+<span class="sd">        telescopic: the telescopic scan, with ``classical_check=</span>
+<span class="sd">            &quot;telescopic&quot;``; then ``classical_expectation``,</span>
+<span class="sd">            ``classical_error`` and ``classical_fidelity`` are those of its best</span>
+<span class="sd">            classical cut, and ``first_exact_cut`` its ``k*``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">verdict</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">cut</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">optimal_cuts</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span>
+    <span class="n">profitable_cuts</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span>
+    <span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">gamma</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">epsilon</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">n_rotations</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">light_cone</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+    <span class="n">head_log2_bound</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+    <span class="n">tail_log2_bound</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+    <span class="n">classical_log2_bond</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">first_exact_cut_bound</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">first_exact_cut</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">original_two_qubit_gates</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">original_log_shots</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">scores</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">CutScore</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+    <span class="n">within_shot_budget</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">original_two_qubit_gates_total</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">classical_expectation</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">classical_error</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">classical_fidelity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">classical_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">tail_bias_budget</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+    <span class="n">telescopic</span><span class="p">:</span> <span class="n">TelescopicScan</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">certified</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">original_shots</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;``N_shots^orig`` of the original circuit, ``inf`` on overflow.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="n">_exp</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">original_log_shots</span><span class="p">)</span>
+
+<div class="viewcode-block" id="CutRecipe.summary">
+<a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.summary">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">summary</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;A short human-readable report of the verdict.&quot;&quot;&quot;</span>
+        <span class="n">lines</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="sa">f</span><span class="s2">&quot;Verdict: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">verdict</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="o">+</span> <span class="p">(</span>
+                <span class="s2">&quot;&quot;</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">certified</span> <span class="ow">is</span> <span class="kc">None</span>
+                <span class="k">else</span> <span class="p">(</span><span class="s2">&quot; (certified)&quot;</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">certified</span> <span class="k">else</span> <span class="s2">&quot; (estimated)&quot;</span><span class="p">)</span>
+            <span class="p">),</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">reason</span><span class="p">,</span>
+            <span class="sa">f</span><span class="s2">&quot;Chain: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">n_rotations</span><span class="si">}</span><span class="s2"> dressed rotations, &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">light_cone</span><span class="p">)</span><span class="si">}</span><span class="s2"> in the light cone of the observable.&quot;</span><span class="p">,</span>
+            <span class="sa">f</span><span class="s2">&quot;Budget chi_max = </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="si">}</span><span class="s2">; best classical cut &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;needs chi &lt;= 2^</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_log2_bond</span><span class="si">}</span><span class="s2"> &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;(bound, </span><span class="si">{</span><span class="n">_ranges_text</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_classical_cuts</span><span class="p">())</span><span class="si">}</span><span class="s2">).&quot;</span><span class="p">,</span>
+        <span class="p">]</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">telescopic</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">scan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">telescopic</span>
+            <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Telescopic classical check: best split at k = </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">best_cut</span><span class="si">}</span><span class="s2">, &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;&lt;O&gt; = </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">best_value</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, estimated error </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">best_error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;(head </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">head_errors</span><span class="p">[</span><span class="n">scan</span><span class="o">.</span><span class="n">best_position</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">, tail &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">tail_bias</span><span class="p">[</span><span class="n">scan</span><span class="o">.</span><span class="n">best_position</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">), </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">seconds</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> s.&quot;</span>
+            <span class="p">)</span>
+        <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">classical_error</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Forward classical check: &lt;O&gt; = </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_expectation</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;|&lt;O&gt;_chi - &lt;O&gt;_chi/2| = </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">, truncation &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;fidelity </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_fidelity</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2">, &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_seconds</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> s.&quot;</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">first_exact_cut</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;First exact tail: k* = </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first_exact_cut</span><span class="si">}</span><span class="s2"> &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;(bound: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">first_exact_cut_bound</span><span class="si">}</span><span class="s2">).&quot;</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">scores</span><span class="p">:</span>
+            <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Original circuit: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">original_two_qubit_gates</span><span class="si">}</span><span class="s2"> two-qubit &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;gates in the causal cone of the observable &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;(</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">original_two_qubit_gates_total</span><span class="si">}</span><span class="s2"> in all), &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">original_shots</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> shots at epsilon = </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">epsilon</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2">, &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;gamma = </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">gamma</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2">.&quot;</span>
+            <span class="p">)</span>
+            <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="s2">&quot;  cut      Var(k)  measured  N_2q(k)  tail bias      shots  shots/orig&quot;</span>
+            <span class="p">)</span>
+            <span class="k">for</span> <span class="n">score</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">scores</span><span class="p">:</span>
+                <span class="n">span</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">score</span><span class="o">.</span><span class="n">cut</span><span class="si">}</span><span class="s2">&quot;</span>
+                    <span class="k">if</span> <span class="n">score</span><span class="o">.</span><span class="n">cut</span> <span class="o">==</span> <span class="n">score</span><span class="o">.</span><span class="n">last_equivalent_cut</span>
+                    <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">score</span><span class="o">.</span><span class="n">cut</span><span class="si">}</span><span class="s2">-</span><span class="si">{</span><span class="n">score</span><span class="o">.</span><span class="n">last_equivalent_cut</span><span class="si">}</span><span class="s2">&quot;</span>
+                <span class="p">)</span>
+                <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;  </span><span class="si">{</span><span class="n">span</span><span class="si">:</span><span class="s2">&lt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">score</span><span class="o">.</span><span class="n">tail_variance</span><span class="si">:</span><span class="s2">6.3g</span><span class="si">}</span><span class="s2"> &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">score</span><span class="o">.</span><span class="n">measurement</span><span class="si">:</span><span class="s2">&gt;9</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">score</span><span class="o">.</span><span class="n">n_two_qubit_gates</span><span class="si">:</span><span class="s2">8d</span><span class="si">}</span><span class="s2"> &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">score</span><span class="o">.</span><span class="n">tail_bias</span><span class="si">:</span><span class="s2">10.2g</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">score</span><span class="o">.</span><span class="n">shots</span><span class="si">:</span><span class="s2">10.3g</span><span class="si">}</span><span class="s2"> &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">score</span><span class="o">.</span><span class="n">shot_ratio</span><span class="si">:</span><span class="s2">10.3g</span><span class="si">}</span><span class="s2">&quot;</span>
+                <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cut</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Cut to use: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">cut</span><span class="si">}</span><span class="s2">; optimal cuts: &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_ranges_text</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">optimal_cuts</span><span class="p">)</span><span class="si">}</span><span class="s2">.&quot;</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">within_shot_budget</span> <span class="ow">is</span> <span class="kc">False</span><span class="p">:</span>
+            <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">&quot;The best option needs more shots than max_shots.&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="s2">&quot;</span><span class="se">\n</span><span class="s2">&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">lines</span><span class="p">)</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_classical_cuts</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="o">...</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The cuts both bounds certify at ``chi_max``.&quot;&quot;&quot;</span>
+        <span class="n">budget</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">log2</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="p">)</span>
+        <span class="n">fits</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">head_log2_bound</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tail_log2_bound</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">budget</span>
+        <span class="k">return</span> <span class="n">_ranges</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">fits</span><span class="p">))</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">cut_bounds</span><span class="p">(</span>
+    <span class="n">generators</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">zero_state</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    A priori ``log2`` bounds on the bond dimension of the head MPS and of the</span>
+<span class="sd">    tail MPO at every cut of a chain of Pauli rotations, whatever the angles.</span>
+
+<span class="sd">    For a spatial cut ``b`` between qubits ``b`` and ``b + 1`` (left block</span>
+<span class="sd">    ``L``, right block ``R``):</span>
+
+<span class="sd">    - bound A: each generator acting on both sides at most doubles the state&#39;s</span>
+<span class="sd">      Schmidt rank, and at most quadruples the operator&#39;s;</span>
+<span class="sd">    - bound B (head, from ``|0...0&gt;`` only): the state&#39;s rank is at most</span>
+<span class="sd">      ``2**min(r_L, r_R)``, with ``r_L``, ``r_R`` the ranks over GF(2) of the</span>
+<span class="sd">      X parts of the generators restricted to ``L`` and ``R``;</span>
+<span class="sd">    - bound B_op (tail): the same with the full symplectic vectors (X and Z</span>
+<span class="sd">      parts), since an operator has no ``|0&gt;`` to absorb the Z parts;</span>
+<span class="sd">    - a block of ``m`` qubits caps the state&#39;s ``log2`` rank at ``m`` and the</span>
+<span class="sd">      operator&#39;s at ``2 m``.</span>
+
+<span class="sd">    The head at cut ``k`` holds generators ``[0, k)`` and the tail</span>
+<span class="sd">    ``[k, len(generators))``; the bound at ``k`` is the maximum over ``b`` of</span>
+<span class="sd">    the smallest of these numbers. Both are monotone in ``k``.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        generators: the Pauli strings of the rotations, in the order applied.</span>
+<span class="sd">            Pass only the rotations that matter, e.g. those in the light cone</span>
+<span class="sd">            of the observable, at their positions: use ``&quot;I&quot; * nqubits`` for a</span>
+<span class="sd">            rotation to ignore.</span>
+<span class="sd">        nqubits: the width of every string.</span>
+<span class="sd">        zero_state: whether the head starts from ``|0...0&gt;``. If not, bound B</span>
+<span class="sd">            does not apply and the head uses bound A only.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(head, tail)``: integer arrays of length ``len(generators) + 1``,</span>
+<span class="sd">        the ``log2`` bounds at cuts ``k = 0..len(generators)``.</span>
+
+<span class="sd">    Example::</span>
+
+<span class="sd">        from mpstab.evolutors.recipe import cut_bounds</span>
+
+<span class="sd">        head, tail = cut_bounds([&quot;XXI&quot;, &quot;IXX&quot;, &quot;ZZZ&quot;], 3)</span>
+<span class="sd">        print(head, tail)</span>
+<span class="sd">        # [0 1 1 1] [2 2 1 0]</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">n_rotations</span><span class="p">,</span> <span class="n">nqubits</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">generators</span><span class="p">),</span> <span class="nb">int</span><span class="p">(</span><span class="n">nqubits</span><span class="p">)</span>
+    <span class="n">head</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_rotations</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
+    <span class="n">tail</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_rotations</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">nqubits</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">head</span><span class="p">,</span> <span class="n">tail</span>
+    <span class="n">x_bits</span><span class="p">,</span> <span class="n">z_bits</span> <span class="o">=</span> <span class="n">_bit_masks</span><span class="p">(</span><span class="n">generators</span><span class="p">)</span>
+    <span class="n">n_cuts</span> <span class="o">=</span> <span class="n">nqubits</span> <span class="o">-</span> <span class="mi">1</span>
+    <span class="n">left_masks</span> <span class="o">=</span> <span class="p">[(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="p">(</span><span class="n">b</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span> <span class="o">-</span> <span class="mi">1</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_cuts</span><span class="p">)]</span>
+    <span class="n">left_size</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
+    <span class="n">smaller_side</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">left_size</span><span class="p">,</span> <span class="n">nqubits</span> <span class="o">-</span> <span class="n">left_size</span><span class="p">)</span>
+    <span class="n">crosses</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+        <span class="p">[</span>
+            <span class="p">[</span><span class="nb">bool</span><span class="p">(</span><span class="n">support</span> <span class="o">&amp;</span> <span class="n">mask</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">bool</span><span class="p">(</span><span class="n">support</span> <span class="o">&amp;</span> <span class="o">~</span><span class="n">mask</span><span class="p">)</span> <span class="k">for</span> <span class="n">mask</span> <span class="ow">in</span> <span class="n">left_masks</span><span class="p">]</span>
+            <span class="k">for</span> <span class="n">support</span> <span class="ow">in</span> <span class="p">(</span><span class="n">x</span> <span class="o">|</span> <span class="n">z</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">z</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">x_bits</span><span class="p">,</span> <span class="n">z_bits</span><span class="p">))</span>
+        <span class="p">],</span>
+        <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">,</span> <span class="n">n_cuts</span><span class="p">)</span>
+
+    <span class="c1"># Head: prefixes, one generator added at a time.</span>
+    <span class="n">crossings</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_cuts</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
+    <span class="n">spans</span> <span class="o">=</span> <span class="p">[(</span><span class="n">_Span</span><span class="p">(),</span> <span class="n">_Span</span><span class="p">())</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_cuts</span><span class="p">)]</span>
+    <span class="n">ranks</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">n_cuts</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">):</span>
+        <span class="n">crossings</span> <span class="o">+=</span> <span class="n">crosses</span><span class="p">[</span><span class="n">k</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">zero_state</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">b</span><span class="p">,</span> <span class="n">mask</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">left_masks</span><span class="p">):</span>
+                <span class="n">ranks</span><span class="p">[</span><span class="n">b</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="n">spans</span><span class="p">[</span><span class="n">b</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">x_bits</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">mask</span><span class="p">)</span>
+                <span class="n">ranks</span><span class="p">[</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+=</span> <span class="n">spans</span><span class="p">[</span><span class="n">b</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">x_bits</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">&amp;</span> <span class="o">~</span><span class="n">mask</span><span class="p">)</span>
+            <span class="n">per_cut</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">crossings</span><span class="p">,</span> <span class="n">ranks</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">per_cut</span> <span class="o">=</span> <span class="n">crossings</span>
+        <span class="n">head</span><span class="p">[</span><span class="n">k</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">per_cut</span><span class="p">,</span> <span class="n">smaller_side</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
+
+    <span class="c1"># Tail: suffixes, one generator added at a time from the end.</span>
+    <span class="n">crossings</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_cuts</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
+    <span class="n">spans</span> <span class="o">=</span> <span class="p">[(</span><span class="n">_Span</span><span class="p">(),</span> <span class="n">_Span</span><span class="p">())</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_cuts</span><span class="p">)]</span>
+    <span class="n">ranks</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">n_cuts</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">)):</span>
+        <span class="n">crossings</span> <span class="o">+=</span> <span class="n">crosses</span><span class="p">[</span><span class="n">k</span><span class="p">]</span>
+        <span class="n">vector</span> <span class="o">=</span> <span class="n">x_bits</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">|</span> <span class="p">(</span><span class="n">z_bits</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">&lt;&lt;</span> <span class="n">nqubits</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">b</span><span class="p">,</span> <span class="n">mask</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">left_masks</span><span class="p">):</span>
+            <span class="n">both</span> <span class="o">=</span> <span class="n">mask</span> <span class="o">|</span> <span class="p">(</span><span class="n">mask</span> <span class="o">&lt;&lt;</span> <span class="n">nqubits</span><span class="p">)</span>
+            <span class="n">ranks</span><span class="p">[</span><span class="n">b</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="n">spans</span><span class="p">[</span><span class="n">b</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">vector</span> <span class="o">&amp;</span> <span class="n">both</span><span class="p">)</span>
+            <span class="n">ranks</span><span class="p">[</span><span class="n">b</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+=</span> <span class="n">spans</span><span class="p">[</span><span class="n">b</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">vector</span> <span class="o">&amp;</span> <span class="o">~</span><span class="n">both</span><span class="p">)</span>
+        <span class="n">per_cut</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">crossings</span><span class="p">,</span> <span class="n">ranks</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">))</span>
+        <span class="n">tail</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">per_cut</span><span class="p">,</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">smaller_side</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span>
+    <span class="k">return</span> <span class="n">head</span><span class="p">,</span> <span class="n">tail</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">run_recipe</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">:</span> <span class="n">HQSMPO</span><span class="p">,</span>
+    <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
+    <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">gamma</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
+    <span class="n">epsilon</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
+    <span class="n">variance</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">n_cuts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">shot_tolerance</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
+    <span class="n">max_shots</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">classical_check</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;telescopic&quot;</span><span class="p">,</span>
+    <span class="n">classical_safety</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span>
+    <span class="n">classical_min_fidelity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.99</span><span class="p">,</span>
+    <span class="n">tail_bias</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+    <span class="n">classical_safety_both</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.25</span><span class="p">,</span>
+    <span class="n">checkpoint</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CutRecipe</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`</span>
+<span class="sd">    for the arguments.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">max_bond_dimension</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">max_bond_dimension</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">&quot;The recipe needs a finite classical budget: pass max_bond_dimension &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;&gt;= 1, got </span><span class="si">{</span><span class="n">max_bond_dimension</span><span class="si">!r}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">variance</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_VARIANCES</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Unknown variance </span><span class="si">{</span><span class="n">variance</span><span class="si">!r}</span><span class="s2">, expected one of </span><span class="si">{</span><span class="n">_VARIANCES</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">classical_check</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_CLASSICAL_CHECKS</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Unknown classical_check </span><span class="si">{</span><span class="n">classical_check</span><span class="si">!r}</span><span class="s2">, expected one of &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_CLASSICAL_CHECKS</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">gamma</span> <span class="o">&lt;</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">epsilon</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">shot_tolerance</span> <span class="o">&lt;</span> <span class="mi">1</span> <span class="ow">or</span> <span class="n">classical_safety</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">&quot;Needs gamma &gt;= 0, epsilon &gt; 0, shot_tolerance &gt;= 1 and &quot;</span>
+            <span class="s2">&quot;classical_safety &gt; 0.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">classical_min_fidelity</span> <span class="o">&lt;=</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">&quot;Needs 0 &lt; classical_min_fidelity &lt;= 1, got &quot;</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">classical_min_fidelity</span><span class="si">!r}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">max_shots</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">max_shots</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Needs max_shots &gt; 0 or None, got </span><span class="si">{</span><span class="n">max_shots</span><span class="si">!r}</span><span class="s2">.&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">classical_safety_both</span> <span class="o">&lt;=</span> <span class="n">classical_safety</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">&quot;Needs 0 &lt; classical_safety_both &lt;= classical_safety, got &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">classical_safety_both</span><span class="si">!r}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">tail_bias</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Needs 0 &lt;= tail_bias &lt; 1, got </span><span class="si">{</span><span class="n">tail_bias</span><span class="si">!r}</span><span class="s2">.&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">tail_bias</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">classical_check</span> <span class="o">!=</span> <span class="s2">&quot;telescopic&quot;</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">&quot;A truncated tail (tail_bias &gt; 0) needs the telescopic estimate of &quot;</span>
+            <span class="s1">&#39;its bias: pass classical_check=&quot;telescopic&quot;.&#39;</span>
+        <span class="p">)</span>
+    <span class="n">pauli</span> <span class="o">=</span> <span class="n">_single_pauli</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+
+    <span class="c1"># Step 1: Clifford frame and light cone.</span>
+    <span class="n">rotations</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">()</span>
+    <span class="n">n_rotations</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">)</span>
+    <span class="n">backpropagated</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate</span><span class="p">(</span>
+        <span class="n">observable</span><span class="o">=</span><span class="n">pauli</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">clifford_circuit</span>
+    <span class="p">)</span>
+    <span class="n">light_cone</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">_light_cone</span><span class="p">([</span><span class="n">backpropagated</span><span class="p">])</span>
+    <span class="n">in_cone</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">light_cone</span><span class="p">)</span>
+    <span class="n">identity</span> <span class="o">=</span> <span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span>
+    <span class="n">generators</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">generator</span> <span class="k">if</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">in_cone</span> <span class="k">else</span> <span class="n">identity</span>
+        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">_</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">rotations</span><span class="p">)</span>
+    <span class="p">]</span>
+
+    <span class="c1"># Step 2: bounds and the best classical cut.</span>
+    <span class="n">head_bound</span><span class="p">,</span> <span class="n">tail_bound</span> <span class="o">=</span> <span class="n">cut_bounds</span><span class="p">(</span>
+        <span class="n">generators</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="n">zero_state</span><span class="o">=</span><span class="ow">not</span> <span class="n">model</span><span class="o">.</span><span class="n">initial_state</span><span class="o">.</span><span class="n">queue</span>
+    <span class="p">)</span>
+    <span class="n">budget</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">log2</span><span class="p">(</span><span class="n">max_bond_dimension</span><span class="p">)</span>
+    <span class="n">classical</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">head_bound</span><span class="p">,</span> <span class="n">tail_bound</span><span class="p">)</span>
+    <span class="n">classical_log2_bond</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">classical</span><span class="o">.</span><span class="n">min</span><span class="p">())</span>
+    <span class="n">first_exact_cut_bound</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">tail_bound</span> <span class="o">&lt;=</span> <span class="n">budget</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>
+    <span class="n">original_gates</span> <span class="o">=</span> <span class="n">_two_qubit_gates</span><span class="p">(</span>
+        <span class="n">model</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">,</span>
+        <span class="n">support</span><span class="o">=</span><span class="p">[</span><span class="n">qubit</span> <span class="k">for</span> <span class="n">qubit</span><span class="p">,</span> <span class="n">letter</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="k">if</span> <span class="n">letter</span> <span class="o">!=</span> <span class="s2">&quot;I&quot;</span><span class="p">],</span>
+    <span class="p">)</span>
+    <span class="n">original_log_shots</span> <span class="o">=</span> <span class="n">_log_shots</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">original_gates</span><span class="p">,</span> <span class="n">gamma</span><span class="p">,</span> <span class="n">epsilon</span><span class="p">)</span>
+    <span class="n">common</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span>
+        <span class="n">max_bond_dimension</span><span class="o">=</span><span class="n">max_bond_dimension</span><span class="p">,</span>
+        <span class="n">gamma</span><span class="o">=</span><span class="n">gamma</span><span class="p">,</span>
+        <span class="n">epsilon</span><span class="o">=</span><span class="n">epsilon</span><span class="p">,</span>
+        <span class="n">n_rotations</span><span class="o">=</span><span class="n">n_rotations</span><span class="p">,</span>
+        <span class="n">light_cone</span><span class="o">=</span><span class="n">light_cone</span><span class="p">,</span>
+        <span class="n">head_log2_bound</span><span class="o">=</span><span class="n">head_bound</span><span class="p">,</span>
+        <span class="n">tail_log2_bound</span><span class="o">=</span><span class="n">tail_bound</span><span class="p">,</span>
+        <span class="n">classical_log2_bond</span><span class="o">=</span><span class="n">classical_log2_bond</span><span class="p">,</span>
+        <span class="n">first_exact_cut_bound</span><span class="o">=</span><span class="n">first_exact_cut_bound</span><span class="p">,</span>
+        <span class="n">original_two_qubit_gates</span><span class="o">=</span><span class="n">original_gates</span><span class="p">,</span>
+        <span class="n">original_two_qubit_gates_total</span><span class="o">=</span><span class="n">_two_qubit_gates</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">),</span>
+        <span class="n">original_log_shots</span><span class="o">=</span><span class="n">original_log_shots</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">classical_log2_bond</span> <span class="o">&lt;=</span> <span class="n">budget</span><span class="p">:</span>
+        <span class="n">certified</span> <span class="o">=</span> <span class="n">_ranges</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">classical</span> <span class="o">&lt;=</span> <span class="n">budget</span><span class="p">))</span>
+        <span class="k">return</span> <span class="n">CutRecipe</span><span class="p">(</span>
+            <span class="n">verdict</span><span class="o">=</span><span class="s2">&quot;classical&quot;</span><span class="p">,</span>
+            <span class="n">cut</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">argmin</span><span class="p">(</span><span class="n">classical</span><span class="p">)),</span>
+            <span class="n">optimal_cuts</span><span class="o">=</span><span class="n">certified</span><span class="p">,</span>
+            <span class="n">profitable_cuts</span><span class="o">=</span><span class="p">(),</span>
+            <span class="n">reason</span><span class="o">=</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;The bounds certify a classical cut exact at chi &lt;= &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;2^</span><span class="si">{</span><span class="n">classical_log2_bond</span><span class="si">}</span><span class="s2"> &lt;= chi_max: no device is needed.&quot;</span>
+            <span class="p">),</span>
+            <span class="n">first_exact_cut</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+            <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
+            <span class="n">within_shot_budget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+            <span class="n">certified</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+        <span class="p">)</span>
+
+    <span class="n">bias_budget</span> <span class="o">=</span> <span class="n">tail_bias</span> <span class="o">*</span> <span class="n">epsilon</span>
+    <span class="n">common</span><span class="p">[</span><span class="s2">&quot;tail_bias_budget&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">bias_budget</span>
+    <span class="k">if</span> <span class="n">classical_check</span> <span class="o">==</span> <span class="s2">&quot;telescopic&quot;</span><span class="p">:</span>
+        <span class="c1"># Steps 2b and 3 in one scan: the head forward and the tail backward at</span>
+        <span class="c1"># chi_max, every truncation&#39;s jump on the value. The conservative sum</span>
+        <span class="c1"># of the jumps estimates the error of the classical split at every cut,</span>
+        <span class="c1"># and its smallest value is the best classical cut; the tail jumps</span>
+        <span class="c1"># alone are the bias of a truncated tail with an exact head, and the</span>
+        <span class="c1"># single-shot variance of every tail within the bias budget comes along.</span>
+        <span class="n">collector</span> <span class="o">=</span> <span class="n">_TailVariances</span><span class="p">(</span>
+            <span class="n">model</span><span class="o">.</span><span class="n">tn_engine</span><span class="p">,</span>
+            <span class="p">[</span><span class="n">rotations</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">light_cone</span><span class="p">],</span>
+            <span class="n">variance</span><span class="p">,</span>
+            <span class="n">bias_budget</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">scan</span> <span class="o">=</span> <span class="n">telescopic_scan</span><span class="p">(</span>
+            <span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">checkpoint</span><span class="o">=</span><span class="n">checkpoint</span><span class="p">,</span> <span class="n">on_tail</span><span class="o">=</span><span class="n">collector</span>
+        <span class="p">)</span>
+        <span class="n">common</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+            <span class="n">classical_expectation</span><span class="o">=</span><span class="n">scan</span><span class="o">.</span><span class="n">best_value</span><span class="p">,</span>
+            <span class="n">classical_error</span><span class="o">=</span><span class="n">scan</span><span class="o">.</span><span class="n">best_error</span><span class="p">,</span>
+            <span class="n">classical_fidelity</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">scan</span><span class="o">.</span><span class="n">head_fidelity</span><span class="p">[</span><span class="n">scan</span><span class="o">.</span><span class="n">best_position</span><span class="p">]),</span>
+            <span class="n">classical_seconds</span><span class="o">=</span><span class="n">scan</span><span class="o">.</span><span class="n">seconds</span><span class="p">,</span>
+            <span class="n">first_exact_cut</span><span class="o">=</span><span class="n">scan</span><span class="o">.</span><span class="n">first_exact_cut</span><span class="p">,</span>
+            <span class="n">telescopic</span><span class="o">=</span><span class="n">scan</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="c1"># Per-cut threshold: classical_safety * epsilon, tightened to</span>
+        <span class="c1"># classical_safety_both * epsilon where head and tail both truncate,</span>
+        <span class="c1"># since there the first-order estimate can miss by a factor of a few.</span>
+        <span class="c1"># An exact split (nothing truncated) is preferred, then the smallest</span>
+        <span class="c1"># estimate among the cuts within their threshold.</span>
+        <span class="n">errors</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">conservative_errors</span>
+        <span class="n">both</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">head_truncated_upto</span> <span class="o">&amp;</span> <span class="n">scan</span><span class="o">.</span><span class="n">tail_truncated_from</span>
+        <span class="n">threshold</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">both</span><span class="p">,</span> <span class="n">classical_safety_both</span><span class="p">,</span> <span class="n">classical_safety</span><span class="p">)</span> <span class="o">*</span> <span class="n">epsilon</span>
+        <span class="n">accepted</span> <span class="o">=</span> <span class="n">errors</span> <span class="o">&lt;=</span> <span class="n">threshold</span>
+        <span class="n">exact</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">exact_positions</span>
+        <span class="k">if</span> <span class="n">accepted</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+            <span class="k">if</span> <span class="n">exact</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+                <span class="n">best</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">exact</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">candidates</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">accepted</span><span class="p">)</span>
+                <span class="n">best</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">candidates</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">argmin</span><span class="p">(</span><span class="n">errors</span><span class="p">[</span><span class="n">candidates</span><span class="p">])])</span>
+            <span class="n">certified</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">exact</span><span class="p">[</span><span class="n">best</span><span class="p">])</span>
+            <span class="n">cut</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">cut</span><span class="p">(</span><span class="n">best</span><span class="p">)</span>
+            <span class="n">common</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+                <span class="n">classical_expectation</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">scan</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">best</span><span class="p">]),</span>
+                <span class="n">classical_error</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">errors</span><span class="p">[</span><span class="n">best</span><span class="p">]),</span>
+                <span class="n">classical_fidelity</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">scan</span><span class="o">.</span><span class="n">head_fidelity</span><span class="p">[</span><span class="n">best</span><span class="p">]),</span>
+            <span class="p">)</span>
+            <span class="k">if</span> <span class="n">certified</span><span class="p">:</span>
+                <span class="n">reason</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;At k = </span><span class="si">{</span><span class="n">cut</span><span class="si">}</span><span class="s2"> neither the head MPS nor the tail MPO &quot;</span>
+                    <span class="s2">&quot;truncates at chi_max: the split computes &lt;O&gt; = &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2"> exactly on a laptop.&quot;</span>
+                <span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">factor</span> <span class="o">=</span> <span class="n">classical_safety_both</span> <span class="k">if</span> <span class="n">both</span><span class="p">[</span><span class="n">best</span><span class="p">]</span> <span class="k">else</span> <span class="n">classical_safety</span>
+                <span class="n">reason</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;The classical split at k = </span><span class="si">{</span><span class="n">cut</span><span class="si">}</span><span class="s2"> gives &lt;O&gt; = &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, with a telescopic error estimate &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;of </span><span class="si">{</span><span class="n">errors</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> (head </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">head_errors</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">, &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;tail </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">tail_bias</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">) &lt;= </span><span class="si">{</span><span class="n">factor</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2"> * epsilon: &quot;</span>
+                    <span class="s2">&quot;no device is needed (an estimate, not a certificate).&quot;</span>
+                <span class="p">)</span>
+            <span class="k">return</span> <span class="n">CutRecipe</span><span class="p">(</span>
+                <span class="n">verdict</span><span class="o">=</span><span class="s2">&quot;classical&quot;</span><span class="p">,</span>
+                <span class="n">cut</span><span class="o">=</span><span class="n">cut</span><span class="p">,</span>
+                <span class="n">optimal_cuts</span><span class="o">=</span><span class="n">_ranges</span><span class="p">(</span>
+                    <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">scan</span><span class="o">.</span><span class="n">at_cuts</span><span class="p">(</span><span class="n">exact</span> <span class="k">if</span> <span class="n">certified</span> <span class="k">else</span> <span class="n">accepted</span><span class="p">))</span>
+                <span class="p">),</span>
+                <span class="n">profitable_cuts</span><span class="o">=</span><span class="p">(),</span>
+                <span class="n">reason</span><span class="o">=</span><span class="n">reason</span><span class="p">,</span>
+                <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
+                <span class="n">within_shot_budget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                <span class="n">certified</span><span class="o">=</span><span class="n">certified</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="n">first_exact_cut</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">first_exact_cut</span>
+        <span class="n">first_device_cut</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">scan</span><span class="o">.</span><span class="n">first_biased_cut</span><span class="p">(</span><span class="n">bias_budget</span><span class="p">)</span> <span class="k">if</span> <span class="n">bias_budget</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="n">first_exact_cut</span>
+        <span class="p">)</span>
+        <span class="n">variances</span> <span class="o">=</span> <span class="n">collector</span><span class="o">.</span><span class="n">variances</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">bias_at</span><span class="p">(</span><span class="n">cut</span><span class="p">):</span>
+            <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">scan</span><span class="o">.</span><span class="n">tail_bias</span><span class="p">[</span><span class="n">scan</span><span class="o">.</span><span class="n">position</span><span class="p">(</span><span class="n">cut</span><span class="p">)])</span>
+
+    <span class="k">else</span><span class="p">:</span>
+        <span class="c1"># Step 2b: the forward HSMPO at chi_max, held to the same accuracy as the</span>
+        <span class="c1"># device: &lt;O&gt; within classical_safety * epsilon. The difference between</span>
+        <span class="c1"># chi_max and chi_max / 2 estimates the error only while the truncation is</span>
+        <span class="c1"># mild: two runs that both lose most of the state can agree on a wrong</span>
+        <span class="c1"># value, so the run at chi_max must also keep classical_min_fidelity.</span>
+        <span class="k">if</span> <span class="n">classical_check</span> <span class="o">==</span> <span class="s2">&quot;forward&quot;</span><span class="p">:</span>
+            <span class="n">value</span><span class="p">,</span> <span class="n">error</span><span class="p">,</span> <span class="n">fidelity</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">_forward_check</span><span class="p">(</span>
+                <span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">max_bond_dimension</span>
+            <span class="p">)</span>
+            <span class="n">common</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+                <span class="n">classical_expectation</span><span class="o">=</span><span class="n">value</span><span class="p">,</span>
+                <span class="n">classical_error</span><span class="o">=</span><span class="n">error</span><span class="p">,</span>
+                <span class="n">classical_fidelity</span><span class="o">=</span><span class="n">fidelity</span><span class="p">,</span>
+                <span class="n">classical_seconds</span><span class="o">=</span><span class="n">seconds</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="k">if</span> <span class="p">(</span>
+                <span class="n">error</span> <span class="o">&lt;=</span> <span class="n">classical_safety</span> <span class="o">*</span> <span class="n">epsilon</span>
+                <span class="ow">and</span> <span class="n">fidelity</span> <span class="o">&gt;=</span> <span class="n">classical_min_fidelity</span>
+            <span class="p">):</span>
+                <span class="k">return</span> <span class="n">CutRecipe</span><span class="p">(</span>
+                    <span class="n">verdict</span><span class="o">=</span><span class="s2">&quot;classical&quot;</span><span class="p">,</span>
+                    <span class="n">cut</span><span class="o">=</span><span class="n">n_rotations</span><span class="p">,</span>
+                    <span class="n">optimal_cuts</span><span class="o">=</span><span class="p">((</span><span class="n">n_rotations</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">),),</span>
+                    <span class="n">profitable_cuts</span><span class="o">=</span><span class="p">(),</span>
+                    <span class="n">reason</span><span class="o">=</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">&quot;HSMPO at chi_max gives &lt;O&gt; = </span><span class="si">{</span><span class="n">value</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, within &quot;</span>
+                        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> &lt;= </span><span class="si">{</span><span class="n">classical_safety</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2"> * epsilon of HSMPO at &quot;</span>
+                        <span class="sa">f</span><span class="s2">&quot;chi_max / 2, with truncation fidelity </span><span class="si">{</span><span class="n">fidelity</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2">, in &quot;</span>
+                        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">seconds</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> s: no device is needed.&quot;</span>
+                    <span class="p">),</span>
+                    <span class="n">first_exact_cut</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                    <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
+                    <span class="n">within_shot_budget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                    <span class="n">certified</span><span class="o">=</span><span class="n">fidelity</span> <span class="o">&gt;=</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">_LOST_WEIGHT_TOLERANCE</span><span class="p">,</span>
+                    <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+                <span class="p">)</span>
+
+        <span class="c1"># Step 3: one backward fold at chi_max, for k* and Var(k).</span>
+        <span class="n">first_exact_cut</span><span class="p">,</span> <span class="n">variances</span> <span class="o">=</span> <span class="n">_backward_sweep</span><span class="p">(</span>
+            <span class="n">model</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">,</span> <span class="n">rotations</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">variance</span>
+        <span class="p">)</span>
+        <span class="n">common</span><span class="p">[</span><span class="s2">&quot;first_exact_cut&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">first_exact_cut</span>
+        <span class="k">if</span> <span class="n">first_exact_cut</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">head_fits</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">head_bound</span> <span class="o">&lt;=</span> <span class="n">budget</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">CutRecipe</span><span class="p">(</span>
+                <span class="n">verdict</span><span class="o">=</span><span class="s2">&quot;classical&quot;</span><span class="p">,</span>
+                <span class="n">cut</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+                <span class="n">optimal_cuts</span><span class="o">=</span><span class="n">_ranges</span><span class="p">(</span><span class="n">head_fits</span><span class="p">),</span>
+                <span class="n">profitable_cuts</span><span class="o">=</span><span class="p">(),</span>
+                <span class="n">reason</span><span class="o">=</span><span class="p">(</span>
+                    <span class="s2">&quot;The whole chain folds into the observable without truncation &quot;</span>
+                    <span class="s2">&quot;at chi_max: the expectation is computed exactly on a laptop.&quot;</span>
+                <span class="p">),</span>
+                <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
+                <span class="n">within_shot_budget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                <span class="n">certified</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+            <span class="p">)</span>
+
+        <span class="c1"># Step 3b: the head of k* on the laptop too. With the tail exact, an</span>
+        <span class="c1"># untruncated head makes the split exact.</span>
+        <span class="k">if</span> <span class="n">classical_check</span> <span class="o">==</span> <span class="s2">&quot;forward&quot;</span><span class="p">:</span>
+            <span class="n">head_fidelity</span> <span class="o">=</span> <span class="n">_head_fidelity</span><span class="p">(</span>
+                <span class="n">model</span><span class="p">,</span> <span class="n">rotations</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">,</span> <span class="n">first_exact_cut</span><span class="p">,</span> <span class="n">max_bond_dimension</span>
+            <span class="p">)</span>
+            <span class="k">if</span> <span class="n">head_fidelity</span> <span class="o">&gt;=</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">_LOST_WEIGHT_TOLERANCE</span><span class="p">:</span>
+                <span class="n">equivalent</span> <span class="o">=</span> <span class="n">_candidate_cuts</span><span class="p">(</span>
+                    <span class="n">first_exact_cut</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">,</span> <span class="kc">None</span>
+                <span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+                <span class="k">return</span> <span class="n">CutRecipe</span><span class="p">(</span>
+                    <span class="n">verdict</span><span class="o">=</span><span class="s2">&quot;classical&quot;</span><span class="p">,</span>
+                    <span class="n">cut</span><span class="o">=</span><span class="n">first_exact_cut</span><span class="p">,</span>
+                    <span class="n">optimal_cuts</span><span class="o">=</span><span class="p">(</span><span class="n">equivalent</span><span class="p">,),</span>
+                    <span class="n">profitable_cuts</span><span class="o">=</span><span class="p">(),</span>
+                    <span class="n">reason</span><span class="o">=</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">&quot;At k* = </span><span class="si">{</span><span class="n">first_exact_cut</span><span class="si">}</span><span class="s2"> both the head MPS and the tail &quot;</span>
+                        <span class="s2">&quot;MPO fit in chi_max untruncated: the split computes the &quot;</span>
+                        <span class="s2">&quot;expectation exactly on a laptop.&quot;</span>
+                    <span class="p">),</span>
+                    <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
+                    <span class="n">within_shot_budget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                    <span class="n">certified</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                    <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+                <span class="p">)</span>
+
+        <span class="n">first_device_cut</span> <span class="o">=</span> <span class="n">first_exact_cut</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">bias_at</span><span class="p">(</span><span class="n">cut</span><span class="p">):</span>
+            <span class="k">return</span> <span class="mf">0.0</span>
+
+    <span class="c1"># Steps 4 and 5: price the heads of the cuts k &gt;= k*, and decide.</span>
+    <span class="n">scores</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span>
+        <span class="n">_score</span><span class="p">(</span>
+            <span class="n">model</span><span class="p">,</span>
+            <span class="n">pauli</span><span class="p">,</span>
+            <span class="p">(</span><span class="n">cut</span><span class="p">,</span> <span class="n">last</span><span class="p">),</span>
+            <span class="n">variances</span><span class="p">[</span><span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">light_cone</span> <span class="k">if</span> <span class="n">index</span> <span class="o">&gt;=</span> <span class="n">cut</span><span class="p">)],</span>
+            <span class="n">max_bond_dimension</span><span class="p">,</span>
+            <span class="n">gamma</span><span class="p">,</span>
+            <span class="n">epsilon</span><span class="p">,</span>
+            <span class="n">original_log_shots</span><span class="p">,</span>
+            <span class="n">tail_bias</span><span class="o">=</span><span class="n">bias_at</span><span class="p">(</span><span class="n">cut</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">for</span> <span class="n">cut</span><span class="p">,</span> <span class="n">last</span> <span class="ow">in</span> <span class="n">_candidate_cuts</span><span class="p">(</span>
+            <span class="n">first_device_cut</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">,</span> <span class="n">n_cuts</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">best</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">score</span><span class="p">:</span> <span class="n">score</span><span class="o">.</span><span class="n">log_shots</span><span class="p">)</span>
+    <span class="n">profitable</span> <span class="o">=</span> <span class="p">[</span><span class="n">score</span> <span class="k">for</span> <span class="n">score</span> <span class="ow">in</span> <span class="n">scores</span> <span class="k">if</span> <span class="n">score</span><span class="o">.</span><span class="n">shot_ratio</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">]</span>
+    <span class="n">profitable_cuts</span> <span class="o">=</span> <span class="n">_score_ranges</span><span class="p">(</span><span class="n">profitable</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">best</span><span class="o">.</span><span class="n">shot_ratio</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="n">optimal</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">score</span>
+            <span class="k">for</span> <span class="n">score</span> <span class="ow">in</span> <span class="n">profitable</span>
+            <span class="k">if</span> <span class="n">score</span><span class="o">.</span><span class="n">log_shots</span> <span class="o">&lt;=</span> <span class="n">best</span><span class="o">.</span><span class="n">log_shots</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">shot_tolerance</span><span class="p">)</span>
+        <span class="p">]</span>
+        <span class="n">frame</span> <span class="o">=</span> <span class="n">best</span><span class="o">.</span><span class="n">last_equivalent_cut</span> <span class="o">==</span> <span class="n">n_rotations</span>
+        <span class="n">verdict</span> <span class="o">=</span> <span class="s2">&quot;frame&quot;</span> <span class="k">if</span> <span class="n">frame</span> <span class="k">else</span> <span class="s2">&quot;hybrid&quot;</span>
+        <span class="n">cut</span><span class="p">,</span> <span class="n">log_shots</span> <span class="o">=</span> <span class="n">best</span><span class="o">.</span><span class="n">cut</span><span class="p">,</span> <span class="n">best</span><span class="o">.</span><span class="n">log_shots</span>
+        <span class="n">optimal_cuts</span> <span class="o">=</span> <span class="n">_score_ranges</span><span class="p">(</span><span class="n">optimal</span><span class="p">)</span>
+        <span class="n">tail_text</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;the tail is exact from k* = </span><span class="si">{</span><span class="n">first_exact_cut</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="k">if</span> <span class="n">best</span><span class="o">.</span><span class="n">tail_bias</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">tail_text</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;the tail at k = </span><span class="si">{</span><span class="n">best</span><span class="o">.</span><span class="n">cut</span><span class="si">}</span><span class="s2"> is truncated with an estimated bias &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;of </span><span class="si">{</span><span class="n">best</span><span class="o">.</span><span class="n">tail_bias</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> (k* = </span><span class="si">{</span><span class="n">first_exact_cut</span><span class="si">}</span><span class="s2">)&quot;</span>
+            <span class="p">)</span>
+        <span class="n">reason</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;No classical computation reaches epsilon at chi_max, </span><span class="si">{</span><span class="n">tail_text</span><span class="si">}</span><span class="s2">, and &quot;</span>
+            <span class="o">+</span> <span class="p">(</span>
+                <span class="s2">&quot;the whole chain compiled in the Clifford frame, nothing folded, &quot;</span>
+                <span class="k">if</span> <span class="n">frame</span>
+                <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;the head at k = </span><span class="si">{</span><span class="n">best</span><span class="o">.</span><span class="n">cut</span><span class="si">}</span><span class="s2">, the rest folded, &quot;</span>
+            <span class="p">)</span>
+            <span class="o">+</span> <span class="sa">f</span><span class="s2">&quot;needs </span><span class="si">{</span><span class="n">best</span><span class="o">.</span><span class="n">shot_ratio</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> times the shots of the original &quot;</span>
+            <span class="s2">&quot;circuit.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">verdict</span><span class="p">,</span> <span class="n">cut</span><span class="p">,</span> <span class="n">optimal_cuts</span> <span class="o">=</span> <span class="s2">&quot;quantum&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="p">()</span>
+        <span class="n">log_shots</span> <span class="o">=</span> <span class="n">original_log_shots</span>
+        <span class="n">reason</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="s2">&quot;No classical computation reaches epsilon at chi_max, and no cut &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;with a tail within the bias budget (k &gt;= </span><span class="si">{</span><span class="n">first_device_cut</span><span class="si">}</span><span class="s2">) needs fewer &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;shots than the original circuit (best ratio </span><span class="si">{</span><span class="n">best</span><span class="o">.</span><span class="n">shot_ratio</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;at k = </span><span class="si">{</span><span class="n">best</span><span class="o">.</span><span class="n">cut</span><span class="si">}</span><span class="s2">): run the original circuit.&quot;</span>
+        <span class="p">)</span>
+    <span class="n">certified</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">verdict</span> <span class="o">==</span> <span class="s2">&quot;quantum&quot;</span> <span class="k">else</span> <span class="n">best</span><span class="o">.</span><span class="n">tail_bias</span> <span class="o">==</span> <span class="mi">0</span>
+    <span class="n">within_budget</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">max_shots</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">within_budget</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">log_shots</span> <span class="o">&lt;=</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">max_shots</span><span class="p">))</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">within_budget</span><span class="p">:</span>
+            <span class="n">reason</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Infeasible: the best option (</span><span class="si">{</span><span class="n">verdict</span><span class="si">}</span><span class="s2">) needs &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_exp</span><span class="p">(</span><span class="n">log_shots</span><span class="p">)</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> shots, more than max_shots = &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">max_shots</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">, and no classical computation reaches &quot;</span>
+                <span class="s2">&quot;epsilon at chi_max.&quot;</span>
+            <span class="p">)</span>
+            <span class="n">verdict</span> <span class="o">=</span> <span class="s2">&quot;infeasible&quot;</span>
+    <span class="k">return</span> <span class="n">CutRecipe</span><span class="p">(</span>
+        <span class="n">verdict</span><span class="o">=</span><span class="n">verdict</span><span class="p">,</span>
+        <span class="n">cut</span><span class="o">=</span><span class="n">cut</span><span class="p">,</span>
+        <span class="n">optimal_cuts</span><span class="o">=</span><span class="n">optimal_cuts</span><span class="p">,</span>
+        <span class="n">profitable_cuts</span><span class="o">=</span><span class="n">profitable_cuts</span><span class="p">,</span>
+        <span class="n">reason</span><span class="o">=</span><span class="n">reason</span><span class="p">,</span>
+        <span class="n">scores</span><span class="o">=</span><span class="n">scores</span><span class="p">,</span>
+        <span class="n">within_shot_budget</span><span class="o">=</span><span class="n">within_budget</span><span class="p">,</span>
+        <span class="n">certified</span><span class="o">=</span><span class="n">certified</span><span class="p">,</span>
+        <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_forward_check</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Step 2b: ``&lt;O&gt;`` from the light-cone rotations evolved forward with HSMPO</span>
+<span class="sd">    at ``max_bond_dimension``, in the Clifford frame ``&quot;auto&quot;`` picks.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(value, error, fidelity, seconds)``: the expectation, the error</span>
+<span class="sd">        estimate ``|&lt;O&gt;_chi - &lt;O&gt;_{chi/2}|`` (0 if the run at ``chi`` is</span>
+<span class="sd">        untruncated, ``inf`` if ``chi = 1`` truncates), the truncation fidelity</span>
+<span class="sd">        at ``chi``, and the wall-clock seconds of the check.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+    <span class="n">forward</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span>
+        <span class="n">model</span><span class="o">.</span><span class="n">ansatz</span><span class="p">,</span>
+        <span class="n">max_bond_dimension</span><span class="o">=</span><span class="n">max_bond_dimension</span><span class="p">,</span>
+        <span class="n">initial_state</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">initial_state</span><span class="p">,</span>
+        <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+        <span class="n">stab_engine</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span><span class="p">,</span>
+        <span class="n">tn_engine</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">tn_engine</span><span class="p">,</span>
+        <span class="n">clifford_frame</span><span class="o">=</span><span class="s2">&quot;auto&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">value</span><span class="p">,</span> <span class="n">fidelity</span> <span class="o">=</span> <span class="n">forward</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">return_fidelity</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">value</span><span class="p">,</span> <span class="n">fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">value</span><span class="p">)),</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">fidelity</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">fidelity</span> <span class="o">&gt;=</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">_LOST_WEIGHT_TOLERANCE</span><span class="p">:</span>
+        <span class="n">error</span> <span class="o">=</span> <span class="mf">0.0</span>
+    <span class="k">elif</span> <span class="n">max_bond_dimension</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="n">error</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;inf&quot;</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">forward</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="o">=</span> <span class="n">max_bond_dimension</span> <span class="o">//</span> <span class="mi">2</span>
+        <span class="n">error</span> <span class="o">=</span> <span class="nb">abs</span><span class="p">(</span><span class="n">value</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">forward</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">pauli</span><span class="p">))))</span>
+    <span class="k">return</span> <span class="n">value</span><span class="p">,</span> <span class="n">error</span><span class="p">,</span> <span class="n">fidelity</span><span class="p">,</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_head_fidelity</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">rotations</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">,</span> <span class="n">cut</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Step 3b: the squared norm of the head MPS of ``cut``, its light-cone</span>
+<span class="sd">    rotations evolved at ``max_bond_dimension``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">engine</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">tn_engine</span>
+    <span class="n">state</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">build_circuit_mps</span><span class="p">(</span>
+        <span class="n">n</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span>
+        <span class="n">initial_state_circuit</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">initial_state</span><span class="p">,</span>
+        <span class="n">max_bond_dimension</span><span class="o">=</span><span class="n">max_bond_dimension</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">head</span> <span class="o">=</span> <span class="p">[</span><span class="n">rotations</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">light_cone</span> <span class="k">if</span> <span class="n">index</span> <span class="o">&lt;</span> <span class="n">cut</span><span class="p">]</span>
+    <span class="n">engine</span><span class="o">.</span><span class="n">pauli_rots</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">head</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">state</span><span class="p">)))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_backward_sweep</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">,</span> <span class="n">rotations</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">variance</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Step 3: fold the light-cone tail rotations into the observable one at a</span>
+<span class="sd">    time, from the last, at ``max_bond_dimension``, until one loses weight.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(k*, variances)``: the first cut whose tail folds untruncated (0 if</span>
+<span class="sd">        the whole chain does), and ``{m: {measurement: Var}}``, the</span>
+<span class="sd">        single-shot variance of the tail made of the last ``m`` light-cone</span>
+<span class="sd">        rotations for each measurement ``variance`` asks for, for every</span>
+<span class="sd">        untruncated ``m``. For Pauli sampling it is the bound</span>
+<span class="sd">        ``prod_j (|cos theta_j| + |sin theta_j|)**2``, which :func:`_score`</span>
+<span class="sd">        replaces with the variance of the measurement plan at the cuts it</span>
+<span class="sd">        prices. The biased probabilities of each tail start from the previous</span>
+<span class="sd">        tail&#39;s, one rotation shorter, so a few sweeps reach them.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">engine</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">tn_engine</span>
+    <span class="n">operator</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">pauli_mpo</span><span class="p">(</span><span class="n">backpropagated</span><span class="p">)</span>
+    <span class="n">pauli_variance</span> <span class="o">=</span> <span class="mf">1.0</span>
+    <span class="n">probabilities</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">empty</span> <span class="o">=</span> <span class="s2">&quot;pauli&quot;</span> <span class="k">if</span> <span class="n">variance</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;best&quot;</span><span class="p">,</span> <span class="s2">&quot;pauli&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="n">variance</span>
+    <span class="n">variances</span> <span class="o">=</span> <span class="p">{</span><span class="mi">0</span><span class="p">:</span> <span class="p">{</span><span class="n">empty</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">}}</span>
+    <span class="k">for</span> <span class="n">position</span><span class="p">,</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">reversed</span><span class="p">(</span><span class="n">light_cone</span><span class="p">),</span> <span class="n">start</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+        <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span> <span class="o">=</span> <span class="n">rotations</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+        <span class="n">operator</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">conjugate_operator_many</span><span class="p">(</span>
+            <span class="n">operator</span><span class="p">,</span> <span class="p">[(</span><span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">)],</span> <span class="n">max_bond_dimension</span>
+        <span class="p">)</span>
+        <span class="n">sites</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_site_arrays</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
+        <span class="k">if</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">fold_fidelity</span><span class="p">(</span><span class="n">sites</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">_LOST_WEIGHT_TOLERANCE</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">index</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">variances</span>
+        <span class="n">angle</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">angle</span><span class="p">)</span>
+        <span class="n">pauli_variance</span> <span class="o">*=</span> <span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">angle</span><span class="p">))</span> <span class="o">+</span> <span class="nb">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">angle</span><span class="p">)))</span> <span class="o">**</span> <span class="mi">2</span>
+        <span class="n">candidates</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">if</span> <span class="n">variance</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;best&quot;</span><span class="p">,</span> <span class="s2">&quot;pauli&quot;</span><span class="p">):</span>
+            <span class="n">candidates</span><span class="p">[</span><span class="s2">&quot;pauli&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">pauli_variance</span>
+        <span class="k">if</span> <span class="n">variance</span> <span class="o">!=</span> <span class="s2">&quot;pauli&quot;</span><span class="p">:</span>
+            <span class="n">uniform</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">shadow_variance_from_mpo</span><span class="p">(</span><span class="n">sites</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">variance</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;best&quot;</span><span class="p">,</span> <span class="s2">&quot;shadows&quot;</span><span class="p">):</span>
+                <span class="n">candidates</span><span class="p">[</span><span class="s2">&quot;shadows&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">uniform</span>
+            <span class="k">if</span> <span class="n">variance</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;best&quot;</span><span class="p">,</span> <span class="s2">&quot;biased_shadows&quot;</span><span class="p">):</span>
+                <span class="n">probabilities</span> <span class="o">=</span> <span class="n">optimal_shadow_probabilities</span><span class="p">(</span>
+                    <span class="p">[</span><span class="n">sites</span><span class="p">],</span> <span class="n">initial</span><span class="o">=</span><span class="n">probabilities</span>
+                <span class="p">)</span>
+                <span class="n">biased</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">shadow_variance_from_mpo</span><span class="p">(</span><span class="n">sites</span><span class="p">,</span> <span class="n">probabilities</span><span class="p">))</span>
+                <span class="n">candidates</span><span class="p">[</span><span class="s2">&quot;biased_shadows&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">uniform</span><span class="p">,</span> <span class="n">biased</span><span class="p">)</span>
+        <span class="n">variances</span><span class="p">[</span><span class="n">position</span><span class="p">]</span> <span class="o">=</span> <span class="n">candidates</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">,</span> <span class="n">variances</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_TailVariances</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The ``on_tail`` hook of the telescopic scan: the single-shot variance of</span>
+<span class="sd">    every tail the backward sweep reaches, as :func:`_backward_sweep` records</span>
+<span class="sd">    them, ``{m: {measurement: Var}}`` with ``m`` the light-cone rotations in</span>
+<span class="sd">    the tail, until the tail&#39;s estimated bias exceeds ``max_bias``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">engine</span><span class="p">,</span> <span class="n">chain</span><span class="p">,</span> <span class="n">variance</span><span class="p">,</span> <span class="n">max_bias</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">engine</span> <span class="o">=</span> <span class="n">engine</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">chain</span> <span class="o">=</span> <span class="n">chain</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">variance</span> <span class="o">=</span> <span class="n">variance</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">max_bias</span> <span class="o">=</span> <span class="n">max_bias</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">pauli_variance</span> <span class="o">=</span> <span class="mf">1.0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">probabilities</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">variances</span> <span class="o">=</span> <span class="p">{}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">position</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">bias</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">bias</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bias</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">variance</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">variance</span>
+        <span class="n">count</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chain</span><span class="p">)</span> <span class="o">-</span> <span class="n">position</span>
+        <span class="k">if</span> <span class="n">count</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">empty</span> <span class="o">=</span> <span class="s2">&quot;pauli&quot;</span> <span class="k">if</span> <span class="n">variance</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;best&quot;</span><span class="p">,</span> <span class="s2">&quot;pauli&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="n">variance</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">variances</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">empty</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">}</span>
+            <span class="k">return</span>
+        <span class="n">angle</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chain</span><span class="p">[</span><span class="n">position</span><span class="p">][</span><span class="mi">1</span><span class="p">])</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">pauli_variance</span> <span class="o">*=</span> <span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">angle</span><span class="p">))</span> <span class="o">+</span> <span class="nb">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">angle</span><span class="p">)))</span> <span class="o">**</span> <span class="mi">2</span>
+        <span class="n">candidates</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">if</span> <span class="n">variance</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;best&quot;</span><span class="p">,</span> <span class="s2">&quot;pauli&quot;</span><span class="p">):</span>
+            <span class="n">candidates</span><span class="p">[</span><span class="s2">&quot;pauli&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">pauli_variance</span>
+        <span class="k">if</span> <span class="n">variance</span> <span class="o">!=</span> <span class="s2">&quot;pauli&quot;</span><span class="p">:</span>
+            <span class="n">sites</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">operator_site_arrays</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
+            <span class="n">uniform</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">shadow_variance_from_mpo</span><span class="p">(</span><span class="n">sites</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">variance</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;best&quot;</span><span class="p">,</span> <span class="s2">&quot;shadows&quot;</span><span class="p">):</span>
+                <span class="n">candidates</span><span class="p">[</span><span class="s2">&quot;shadows&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">uniform</span>
+            <span class="k">if</span> <span class="n">variance</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;best&quot;</span><span class="p">,</span> <span class="s2">&quot;biased_shadows&quot;</span><span class="p">):</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">probabilities</span> <span class="o">=</span> <span class="n">optimal_shadow_probabilities</span><span class="p">(</span>
+                    <span class="p">[</span><span class="n">sites</span><span class="p">],</span> <span class="n">initial</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">probabilities</span>
+                <span class="p">)</span>
+                <span class="n">biased</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">shadow_variance_from_mpo</span><span class="p">(</span><span class="n">sites</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">probabilities</span><span class="p">))</span>
+                <span class="n">candidates</span><span class="p">[</span><span class="s2">&quot;biased_shadows&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">uniform</span><span class="p">,</span> <span class="n">biased</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">variances</span><span class="p">[</span><span class="n">count</span><span class="p">]</span> <span class="o">=</span> <span class="n">candidates</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_candidate_cuts</span><span class="p">(</span><span class="n">first_exact_cut</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">,</span> <span class="n">n_cuts</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    ``(cut, last_equivalent_cut)`` of each class of equivalent cuts ``&gt;= k*``,</span>
+<span class="sd">    subsampled evenly to at most ``n_cuts`` classes, the first and last kept.</span>
+
+<span class="sd">    Cuts with the same light-cone rotations in their head are equivalent; a new</span>
+<span class="sd">    class starts right after each light-cone rotation.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">starts</span> <span class="o">=</span> <span class="p">[</span><span class="n">first_exact_cut</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span>
+        <span class="n">index</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">light_cone</span> <span class="k">if</span> <span class="n">index</span> <span class="o">+</span> <span class="mi">1</span> <span class="o">&gt;</span> <span class="n">first_exact_cut</span>
+    <span class="p">]</span>
+    <span class="n">starts</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">starts</span><span class="p">))</span>
+    <span class="n">classes</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="p">(</span><span class="n">starts</span><span class="p">[</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">i</span> <span class="o">+</span> <span class="mi">1</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">starts</span><span class="p">)</span> <span class="k">else</span> <span class="n">n_rotations</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">starts</span><span class="p">)</span>
+    <span class="p">]</span>
+    <span class="k">if</span> <span class="n">n_cuts</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">classes</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">n_cuts</span><span class="p">:</span>
+        <span class="n">picks</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">classes</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="nb">max</span><span class="p">(</span><span class="n">n_cuts</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span><span class="o">.</span><span class="n">round</span><span class="p">())</span>
+        <span class="n">classes</span> <span class="o">=</span> <span class="p">[</span><span class="n">classes</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">i</span><span class="p">)]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">picks</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">classes</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_score</span><span class="p">(</span>
+    <span class="n">model</span><span class="p">,</span>
+    <span class="n">pauli</span><span class="p">,</span>
+    <span class="n">cuts</span><span class="p">,</span>
+    <span class="n">variances</span><span class="p">,</span>
+    <span class="n">max_bond_dimension</span><span class="p">,</span>
+    <span class="n">gamma</span><span class="p">,</span>
+    <span class="n">epsilon</span><span class="p">,</span>
+    <span class="n">original_log_shots</span><span class="p">,</span>
+    <span class="n">tail_bias</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Steps 4 and 5 at one class ``cuts = (cut, last_equivalent_cut)``:</span>
+<span class="sd">    resynthesise the head of ``cut`` and price its shots, with the cheapest of</span>
+<span class="sd">    the tail ``variances = {measurement: Var}``.</span>
+
+<span class="sd">    The Pauli-sampling variance is that of the plan</span>
+<span class="sd">    :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at this cut,</span>
+<span class="sd">    ``(sum_G sqrt(V_G))**2`` over its qubit-wise-commuting groups after the</span>
+<span class="sd">    residual fold, when its sampled strings keep at least</span>
+<span class="sd">    ``_MIN_RETAINED_WEIGHT`` of the tail, with as few samples as do so, up to</span>
+<span class="sd">    ``_MAX_STRING_SAMPLES``; otherwise the sampled plan would be biased, and</span>
+<span class="sd">    the bound of the sweep stays. A tail with an estimated bias leaves</span>
+<span class="sd">    ``epsilon - tail_bias`` to the statistical error.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">cut</span><span class="p">,</span> <span class="n">last</span> <span class="o">=</span> <span class="n">cuts</span>
+    <span class="n">resynthesis</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">resynthesize_head</span><span class="p">(</span><span class="n">cut</span><span class="p">,</span> <span class="n">observable</span><span class="o">=</span><span class="n">pauli</span><span class="p">)</span>
+    <span class="n">variances</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">variances</span><span class="p">)</span>
+    <span class="n">string_samples</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">variances</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;pauli&quot;</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mf">1.0</span><span class="p">:</span>
+        <span class="n">planned</span><span class="p">,</span> <span class="n">retained</span><span class="p">,</span> <span class="n">samples</span> <span class="o">=</span> <span class="n">PauliSampling</span><span class="p">()</span><span class="o">.</span><span class="n">tail_variance</span><span class="p">(</span>
+            <span class="n">model</span><span class="p">,</span>
+            <span class="p">{</span><span class="n">pauli</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">},</span>
+            <span class="n">cut</span><span class="p">,</span>
+            <span class="n">resynthesis</span><span class="p">,</span>
+            <span class="n">max_bond_dimension</span><span class="p">,</span>
+            <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+            <span class="n">min_retained_weight</span><span class="o">=</span><span class="n">_MIN_RETAINED_WEIGHT</span><span class="p">,</span>
+            <span class="n">max_string_samples</span><span class="o">=</span><span class="n">_MAX_STRING_SAMPLES</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">retained</span> <span class="o">&gt;=</span> <span class="n">_MIN_RETAINED_WEIGHT</span> <span class="ow">and</span> <span class="n">planned</span> <span class="o">&lt;</span> <span class="n">variances</span><span class="p">[</span><span class="s2">&quot;pauli&quot;</span><span class="p">]:</span>
+            <span class="n">variances</span><span class="p">[</span><span class="s2">&quot;pauli&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">planned</span>
+            <span class="n">string_samples</span> <span class="o">=</span> <span class="n">samples</span>
+    <span class="c1"># Ties go to the simpler measurement, first in this order.</span>
+    <span class="n">measurement</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">variances</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">variances</span><span class="o">.</span><span class="n">get</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">measurement</span> <span class="o">!=</span> <span class="s2">&quot;pauli&quot;</span><span class="p">:</span>
+        <span class="n">string_samples</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">tail_variance</span> <span class="o">=</span> <span class="n">variances</span><span class="p">[</span><span class="n">measurement</span><span class="p">]</span>
+    <span class="n">n_two_qubit_gates</span> <span class="o">=</span> <span class="n">resynthesis</span><span class="o">.</span><span class="n">n_two_qubit_gates</span>
+    <span class="n">log_shots</span> <span class="o">=</span> <span class="n">_log_shots</span><span class="p">(</span><span class="n">tail_variance</span><span class="p">,</span> <span class="n">n_two_qubit_gates</span><span class="p">,</span> <span class="n">gamma</span><span class="p">,</span> <span class="n">epsilon</span> <span class="o">-</span> <span class="n">tail_bias</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">CutScore</span><span class="p">(</span>
+        <span class="n">cut</span><span class="o">=</span><span class="n">cut</span><span class="p">,</span>
+        <span class="n">last_equivalent_cut</span><span class="o">=</span><span class="n">last</span><span class="p">,</span>
+        <span class="n">tail_variance</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">tail_variance</span><span class="p">),</span>
+        <span class="n">measurement</span><span class="o">=</span><span class="n">measurement</span><span class="p">,</span>
+        <span class="n">n_two_qubit_gates</span><span class="o">=</span><span class="n">n_two_qubit_gates</span><span class="p">,</span>
+        <span class="n">log_shots</span><span class="o">=</span><span class="n">log_shots</span><span class="p">,</span>
+        <span class="n">shot_ratio</span><span class="o">=</span><span class="n">_exp</span><span class="p">(</span><span class="n">log_shots</span> <span class="o">-</span> <span class="n">original_log_shots</span><span class="p">),</span>
+        <span class="n">string_samples</span><span class="o">=</span><span class="n">string_samples</span><span class="p">,</span>
+        <span class="n">tail_bias</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">tail_bias</span><span class="p">),</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_log_shots</span><span class="p">(</span><span class="n">tail_variance</span><span class="p">,</span> <span class="n">n_two_qubit_gates</span><span class="p">,</span> <span class="n">gamma</span><span class="p">,</span> <span class="n">epsilon</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``ln(Var exp(2 gamma N_2q) / epsilon**2)``, the shots of Eq. (N).&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">tail_variance</span><span class="p">)</span> <span class="o">+</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">gamma</span> <span class="o">*</span> <span class="n">n_two_qubit_gates</span> <span class="o">-</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">epsilon</span><span class="p">)</span>
+    <span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_Span</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    A subspace of GF(2)**m grown one vector at a time, the vectors as Python</span>
+<span class="sd">    ints, kept in echelon form keyed by leading bit.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">basis</span> <span class="o">=</span> <span class="p">{}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">vector</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Add ``vector``; return 1 if it raised the dimension, else 0.&quot;&quot;&quot;</span>
+        <span class="k">while</span> <span class="n">vector</span><span class="p">:</span>
+            <span class="n">lead</span> <span class="o">=</span> <span class="n">vector</span><span class="o">.</span><span class="n">bit_length</span><span class="p">()</span> <span class="o">-</span> <span class="mi">1</span>
+            <span class="n">pivot</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">basis</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">lead</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">pivot</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">basis</span><span class="p">[</span><span class="n">lead</span><span class="p">]</span> <span class="o">=</span> <span class="n">vector</span>
+                <span class="k">return</span> <span class="mi">1</span>
+            <span class="n">vector</span> <span class="o">^=</span> <span class="n">pivot</span>
+        <span class="k">return</span> <span class="mi">0</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_bit_masks</span><span class="p">(</span><span class="n">generators</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The X and Z parts of each Pauli string as ints, qubit ``q`` at bit ``q``.&quot;&quot;&quot;</span>
+    <span class="n">x_bits</span><span class="p">,</span> <span class="n">z_bits</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">generator</span> <span class="ow">in</span> <span class="n">generators</span><span class="p">:</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="n">z</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="k">for</span> <span class="n">qubit</span><span class="p">,</span> <span class="n">letter</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">generator</span><span class="o">.</span><span class="n">upper</span><span class="p">()):</span>
+            <span class="k">if</span> <span class="n">letter</span> <span class="ow">in</span> <span class="s2">&quot;XY&quot;</span><span class="p">:</span>
+                <span class="n">x</span> <span class="o">|=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">qubit</span>
+            <span class="k">if</span> <span class="n">letter</span> <span class="ow">in</span> <span class="s2">&quot;ZY&quot;</span><span class="p">:</span>
+                <span class="n">z</span> <span class="o">|=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">qubit</span>
+        <span class="n">x_bits</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+        <span class="n">z_bits</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">z</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">x_bits</span><span class="p">,</span> <span class="n">z_bits</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_single_pauli</span><span class="p">(</span><span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The observable as one Pauli string; the recipe prices a single string.&quot;&quot;&quot;</span>
+    <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">constant</span> <span class="o">!=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">terms</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">&quot;The recipe takes a single Pauli string; run it on each term of a &quot;</span>
+            <span class="s2">&quot;Hamiltonian separately.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">terms</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_two_qubit_gates</span><span class="p">(</span><span class="n">circuit</span><span class="p">,</span> <span class="n">support</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Gates acting on two or more qubits in a qibo circuit, measurements aside.</span>
+<span class="sd">    With ``support``, only those in the backward causal cone of these qubits:</span>
+<span class="sd">    walking the circuit backwards, a gate enters the cone if it touches a qubit</span>
+<span class="sd">    of the cone, and its qubits join the cone.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">cone</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">support</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">set</span><span class="p">(</span><span class="n">support</span><span class="p">)</span>
+    <span class="n">count</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">):</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">gates</span><span class="o">.</span><span class="n">M</span><span class="p">):</span>
+            <span class="k">continue</span>
+        <span class="k">if</span> <span class="n">cone</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">cone</span><span class="o">.</span><span class="n">isdisjoint</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">):</span>
+                <span class="k">continue</span>
+            <span class="n">cone</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span>
+        <span class="n">count</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">2</span>
+    <span class="k">return</span> <span class="n">count</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_ranges</span><span class="p">(</span><span class="n">cuts</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="o">...</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Integers merged into sorted ``(first, last)`` runs of consecutive ones.&quot;&quot;&quot;</span>
+    <span class="n">runs</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">cut</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">cuts</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">runs</span> <span class="ow">and</span> <span class="n">cut</span> <span class="o">==</span> <span class="n">runs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">runs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">cut</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">runs</span><span class="o">.</span><span class="n">append</span><span class="p">([</span><span class="n">cut</span><span class="p">,</span> <span class="n">cut</span><span class="p">])</span>
+    <span class="k">return</span> <span class="nb">tuple</span><span class="p">((</span><span class="n">first</span><span class="p">,</span> <span class="n">last</span><span class="p">)</span> <span class="k">for</span> <span class="n">first</span><span class="p">,</span> <span class="n">last</span> <span class="ow">in</span> <span class="n">runs</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_score_ranges</span><span class="p">(</span><span class="n">scores</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="o">...</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The cuts of the equivalence classes of ``scores``, merged into runs.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">_ranges</span><span class="p">(</span>
+        <span class="n">cut</span>
+        <span class="k">for</span> <span class="n">score</span> <span class="ow">in</span> <span class="n">scores</span>
+        <span class="k">for</span> <span class="n">cut</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">score</span><span class="o">.</span><span class="n">cut</span><span class="p">,</span> <span class="n">score</span><span class="o">.</span><span class="n">last_equivalent_cut</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_ranges_text</span><span class="p">(</span><span class="n">ranges</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``(first, last)`` runs as text, e.g. ``&quot;k in [3, 7] U [9, 9]&quot;``.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">ranges</span><span class="p">:</span>
+        <span class="k">return</span> <span class="s2">&quot;no cut&quot;</span>
+    <span class="k">return</span> <span class="s2">&quot;k in &quot;</span> <span class="o">+</span> <span class="s2">&quot; U &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[</span><span class="si">{</span><span class="n">first</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">last</span><span class="si">}</span><span class="s2">]&quot;</span> <span class="k">for</span> <span class="n">first</span><span class="p">,</span> <span class="n">last</span> <span class="ow">in</span> <span class="n">ranges</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_exp</span><span class="p">(</span><span class="n">log_value</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``exp`` that returns ``inf`` instead of overflowing.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="n">log_value</span><span class="p">))</span> <span class="k">if</span> <span class="n">log_value</span> <span class="o">&lt;</span> <span class="mi">709</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;inf&quot;</span><span class="p">)</span>
+</pre></div>
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          
+          
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, Matteo Robbiati, Giulio Crognaletti, Mattia Robbiano, Roberto Di Lauro, Michele Grossi
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            <div class="icons">
+              <a class="muted-link " href="https://github.com/MatteoRobbiati/mpstab" aria-label="GitHub">
+                <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 16 16">
+                    <path fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path>
+                </svg>
+            </a>
+              
+            </div>
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer no-toc">
+      
+      
+      
+    </aside>
+  </div>
+</div><script src="../../../_static/documentation_options.js?v=d45e8c67"></script>
+    <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../../_static/scripts/furo.js?v=46bd48cc"></script>
+    <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../../_static/copybutton.js?v=f281be69"></script>
+    <script src="../../../_static/katex.min.js?v=5cc8ed51"></script>
+    <script src="../../../_static/auto-render.min.js?v=af98beb9"></script>
+    <script src="../../../_static/katex_autorenderer.js?v=bebc588a"></script>
+    <script crossorigin="anonymous" integrity="sha256-Ae2Vz/4ePdIu6ZyI/5ZGsYnb+m0JlOmKPjt6XZ9JJkA=" src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.4/require.min.js"></script>
+    </body>
+</html>
