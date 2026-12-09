@@ -184,7 +184,8 @@ Tips for Efficient Simulation
 Example: Adaptive Bond Dimension
 ---------------------------------
 
-::
+``method="mps_evolution"`` keeps the truncated MPS at every cap, so the
+fidelity shows what each one loses::
 
     from mpstab import HSMPO
     from mpstab.models.ansatze import HardwareEfficient
@@ -196,7 +197,9 @@ Example: Adaptive Bond Dimension
     # Start with low bond dimension
     for max_bd in [2, 4, 8, 16, 32]:
         simulator = HSMPO(ansatz=ansatz, max_bond_dimension=max_bd)
-        result, fidelity = simulator.expectation("Z" * 10, return_fidelity=True)
+        result, fidelity = simulator.expectation(
+            "Z" * 10, return_fidelity=True, method="mps_evolution"
+        )
 
         print(f"χ_max={max_bd}: result={result:.4f}, fidelity={fidelity:.4f}")
 
