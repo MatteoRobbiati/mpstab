@@ -82,8 +82,10 @@ On hardware, :class:`~mpstab.evolutors.hqsmpo.HQSMPO` measures a head circuit
 under many measurement settings. :class:`~mpstab.models.error_mitigation.VnCDRMitigation`
 plans the extra circuits that mitigate all of them at once: the head folded to
 several noise levels, low-magic training variants of it measured in their most
-informative settings, and six circuits calibrating the measurement layer. One
-vnCDR map, fitted on every training measurement, corrects every setting
+informative settings, and six circuits calibrating the measurement layer. The
+calibration corrects every shot (``measurement_correction="compensation"``, the
+default) or unfolds the outcomes of every Pauli string (``"ibu"``, see below).
+One vnCDR map, fitted on every training measurement, corrects every setting
 (``ansatz``, ``hamiltonian`` and ``noise`` stand for your own):
 
 .. code-block:: python
@@ -102,6 +104,25 @@ vnCDR map, fitted on every training measurement, corrects every setting
     counts = run_plan(plan, DensityMatrixNoiseSimulator(noise))  # or run plan.circuits on a device
     result = plan.estimate(counts)
     print(result.unmitigated, result.measurement_mitigated, result.value)
+
+Readout mitigation
+------------------
+
+A readout that reports a ``0`` as ``1`` with probability ``p0`` and a ``1`` as
+``0`` with probability ``p1`` is undone by iterative Bayesian unfolding (IBU):
+the measured distribution is unfolded through the response of each bit, one
+``2 x 2`` matrix per bit. Unlike an inversion of the response, every iterate is
+a probability distribution, which matters for heavy Pauli strings measured with
+few shots:
+
+::
+
+    from mpstab import iterative_bayesian_unfolding
+    from mpstab.models.error_mitigation import readout_response
+
+    responses = readout_response([0.02, 0.02], [0.15, 0.15])
+    frequencies = {"00": 930, "01": 25, "10": 30, "11": 15}
+    print(iterative_bayesian_unfolding(frequencies, responses))
 
 API
 ---
@@ -129,3 +150,9 @@ Noise amplification
 
 .. automodule:: mpstab.models.error_mitigation.folding
    :members: fold_circuit
+
+Readout
+^^^^^^^
+
+.. automodule:: mpstab.models.error_mitigation.readout
+   :members: iterative_bayesian_unfolding, readout_response, unfold

@@ -1,5 +1,8 @@
 """Tests for mpstab.models.error_mitigation.data_driven_methods.plan: vnCDR on HQSMPO plans."""
 
+from dataclasses import replace
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from qibo import Circuit, gates
@@ -13,7 +16,12 @@ from mpstab.models.error_mitigation import (
     VnCDRMitigation,
     mitigated_expectation_at_cut,
 )
-from mpstab.models.error_mitigation.data_driven_methods.plan import _spread
+from mpstab.models.error_mitigation.data_driven_methods.plan import (
+    _check_unfoldable,
+    _Measurement,
+    _spread,
+)
+from mpstab.models.error_mitigation.readout import MAX_UNFOLDED_OUTCOMES
 from mpstab.models.noise import DepolarizingError, NoiseModel, ReadoutError
 from mpstab.qibo_tools import DensityMatrixNoiseSimulator, StatevectorExactSimulator
 from mpstab.qpu import run_plan
@@ -184,6 +192,51 @@ def test_calibration_undoes_asymmetric_readout(model):
     reference = _plan_reference(model, plan)
     assert abs(result.unmitigated - reference) > 0.1
     assert abs(result.measurement_mitigated - reference) < 0.02
+
+
+def test_unfolding_undoes_asymmetric_readout_like_compensation(model):
+    readout_only = NoiseModel().add(ReadoutError(0.02, 0.15))
+    mitigation = VnCDRMitigation(
+        noise_levels=(1,),
+        n_training_circuits=3,
+        replacement_method="random",
+        training_settings=None,
+        calibration_shots=100000,
+        measurement_correction="ibu",
+    )
+    plan = mitigation.build_plan(model, OBSERVABLE, _cut(model), n_shots=200000, seed=0)
+    assert plan.measurement_correction == "ibu"
+    counts = run_plan(plan, DensityMatrixNoiseSimulator(readout_only, seed=0))
+    unfolded = plan.estimate(counts)
+    compensated = replace(plan, measurement_correction="compensation").estimate(counts)
+    reference = _plan_reference(model, plan)
+    assert abs(unfolded.unmitigated - reference) > 0.1
+    assert abs(unfolded.measurement_mitigated - reference) < 0.02
+    assert unfolded.measurement_mitigated == pytest.approx(
+        compensated.measurement_mitigated, abs=5e-3
+    )
+
+
+def test_unfolding_needs_the_calibration():
+    with pytest.raises(ValueError, match="calibrated"):
+        VnCDRMitigation(measurement_correction="ibu", calibrate_measurement=False)
+
+
+@pytest.mark.parametrize(
+    "options", [{"measurement_correction": "inversion"}, {"ibu_iterations": -1}]
+)
+def test_measurement_correction_options_are_checked(options):
+    with pytest.raises(ValueError):
+        VnCDRMitigation(**options)
+
+
+def test_plan_refuses_to_unfold_too_many_outcomes():
+    weight = int(np.log2(MAX_UNFOLDED_OUTCOMES)) + 1
+    groups = [SimpleNamespace(members=("Z" * weight,))]
+    target = (_Measurement("target", 1, group=0),)
+    _check_unfoldable(groups, (MAX_UNFOLDED_OUTCOMES,), target)
+    with pytest.raises(ValueError, match="compensation"):
+        _check_unfoldable(groups, (MAX_UNFOLDED_OUTCOMES + 1,), target)
 
 
 def test_one_call_matches_the_stages(model):

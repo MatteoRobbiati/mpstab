@@ -17,7 +17,8 @@ running each circuit on hardware.
 The data-driven methods live in
 :mod:`~mpstab.models.error_mitigation.data_driven_methods`; noise amplification
 by folding, which other methods such as zero-noise extrapolation share, in
-:mod:`~mpstab.models.error_mitigation.folding`.
+:mod:`~mpstab.models.error_mitigation.folding`; readout mitigation by iterative
+Bayesian unfolding in :mod:`~mpstab.models.error_mitigation.readout`.
 """
 
 from mpstab.models.error_mitigation.data_driven_methods import (
@@ -32,6 +33,10 @@ from mpstab.models.error_mitigation.data_driven_methods import (
     vncdr,
 )
 from mpstab.models.error_mitigation.folding import fold_circuit
+from mpstab.models.error_mitigation.readout import (
+    iterative_bayesian_unfolding,
+    readout_response,
+)
 
 __all__ = [
     "MitigatedResult",
@@ -41,7 +46,9 @@ __all__ = [
     "MitigationNoiseMap",
     "cdr",
     "fold_circuit",
+    "iterative_bayesian_unfolding",
     "noisy_value",
+    "readout_response",
     "training_circuits",
     "vncdr",
 ]

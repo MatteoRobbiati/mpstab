@@ -30,9 +30,19 @@ sign partly cancel the noise in the sum.
 X, Y and Z bases on every qubit and measuring them in the same basis, six
 circuits in all. A noisy measurement of qubit ``q`` in basis ``B`` reads
 ``z' = c z + a`` on average, with an attenuation ``c`` and, for an asymmetric
-readout, an offset ``a``, both read off the two eigenstates. On estimation each
-factor ``z'_q`` of a shot's parity becomes ``(z'_q - a_q) / c_q``, which undoes
-the measurement noise exactly when it acts on each qubit independently.
+readout, an offset ``a``, both read off the two eigenstates. When the noise
+acts on each qubit independently, the calibration undoes it for each Pauli
+string ``P`` in one of two ways:
+
+- *compensation*: each factor ``z'_q`` of a shot's parity becomes
+  ``(z'_q - a_q) / c_q``, exact on average;
+- *iterative Bayesian unfolding* (IBU,
+  :mod:`~mpstab.models.error_mitigation.readout`): the outcomes on the support
+  of ``P`` are unfolded through the response of its qubits, then averaged.
+  Converged, it agrees with compensation wherever inverting the response
+  gives a probability distribution. Elsewhere, typically for heavy strings
+  measured with few shots, it stays a probability distribution, bounding
+  ``|<P>|`` by one, and has a smaller variance.
 """
 
 from __future__ import annotations
@@ -46,6 +56,11 @@ from qibo import Circuit, gates
 from mpstab.evolutors.hsmpo import HSMPO
 from mpstab.models.ansatze import CircuitAnsatz
 from mpstab.models.error_mitigation.folding import fold_circuit
+from mpstab.models.error_mitigation.readout import (
+    MAX_UNFOLDED_OUTCOMES,
+    readout_response,
+    unfold,
+)
 from mpstab.qibo_tools.utilized_backends.statevector_exact_simulator import (
     StatevectorExactSimulator,
 )
@@ -91,7 +106,9 @@ class MitigatedResult:
         cdr: the CDR-mitigated value, from level 1 only, for comparison: one
             factor rescaling every setting.
         stderr: standard error of ``value`` from the target's shots alone; the
-            uncertainty of the fitted map is not included.
+            uncertainty of the fitted map is not included. With IBU it is that
+            of compensation, which converged unfolding matches away from the
+            boundary of the probability simplex.
         settings: the mitigated value of each setting of the target, whose sum
             plus the observable's constant is ``value``.
         settings_noisy: each setting's measured value at every noise level,
@@ -142,6 +159,9 @@ class MitigationPlan:
         training_group_exact: noiseless value of each setting on each training
             circuit, shape ``(n_training, n_settings)``.
         training_circuits: the training circuits, without measurement.
+        measurement_correction: how the calibration undoes the measurement
+            layer, ``"compensation"`` or ``"ibu"``.
+        ibu_iterations: most Bayes iterations of IBU.
     """
 
     target: object
@@ -152,6 +172,8 @@ class MitigationPlan:
     training_exact: np.ndarray
     training_group_exact: np.ndarray = field(repr=False)
     training_circuits: tuple = field(default=(), repr=False)
+    measurement_correction: str = "compensation"
+    ibu_iterations: int = 1000
 
     def estimate(self, frequencies) -> MitigatedResult:
         """
@@ -178,7 +200,14 @@ class MitigationPlan:
             if kind == "calibration":
                 continue
             k = levels[level]
-            mean, variance = _group_value(groups[g], coefficients, freq, calibration)
+            mean, variance = _group_value(
+                groups[g],
+                coefficients,
+                freq,
+                calibration,
+                self.measurement_correction,
+                self.ibu_iterations,
+            )
             if kind == "target":
                 target[g, k], target_variance[g, k] = mean, variance
                 if level == 1:
@@ -236,9 +265,14 @@ class VnCDRMitigation:
         training_shots: shots per training circuit and noise level, split over
             its settings.
         calibrate_measurement: calibrate the measurement layer, attenuation
-            and offset of every qubit in every basis, and undo it on every
-            shot.
+            and offset of every qubit in every basis, and undo it.
         calibration_shots: shots per calibration circuit, six in all.
+        measurement_correction: how the calibration undoes the measurement
+            layer: ``"compensation"`` corrects every shot, ``"ibu"`` unfolds
+            the outcomes on the support of every Pauli string
+            (:func:`~mpstab.models.error_mitigation.readout.iterative_bayesian_unfolding`).
+        ibu_iterations: most Bayes iterations of IBU, which stops early once
+            converged; fewer regularize more, toward the measured distribution.
     """
 
     noise_levels: tuple = (1, 3, 5)
@@ -250,6 +284,8 @@ class VnCDRMitigation:
     training_shots: int = 2000
     calibrate_measurement: bool = True
     calibration_shots: int = 4000
+    measurement_correction: str = "compensation"
+    ibu_iterations: int = 1000
 
     def __post_init__(self):
         levels = tuple(self.noise_levels)
@@ -260,6 +296,17 @@ class VnCDRMitigation:
                 f"noise_levels must be odd integers starting at 1, got {levels}."
             )
         object.__setattr__(self, "noise_levels", tuple(int(level) for level in levels))
+        if self.measurement_correction not in ("compensation", "ibu"):
+            raise ValueError(
+                "measurement_correction must be 'compensation' or 'ibu', got "
+                f"{self.measurement_correction!r}."
+            )
+        if self.measurement_correction == "ibu" and not self.calibrate_measurement:
+            raise ValueError("IBU unfolds through the calibrated readout response.")
+        if self.ibu_iterations < 0:
+            raise ValueError(
+                f"ibu_iterations must be non-negative, got {self.ibu_iterations}."
+            )
 
     def build_plan(
         self,
@@ -351,6 +398,8 @@ class VnCDRMitigation:
                         _Measurement("calibration", basis=basis, eigenvalue=eigenvalue),
                     )
 
+        if self.measurement_correction == "ibu":
+            _check_unfoldable(groups, shots, measurements)
         return MitigationPlan(
             target=target,
             noise_levels=self.noise_levels,
@@ -360,6 +409,8 @@ class VnCDRMitigation:
             training_exact=exact,
             training_group_exact=group_exact,
             training_circuits=tuple(training),
+            measurement_correction=self.measurement_correction,
+            ibu_iterations=self.ibu_iterations,
         )
 
     def _training_set(self, head, groups, coefficients, model, seed):
@@ -560,16 +611,28 @@ def _calibration(measurements, frequencies, nqubits: int):
     }
 
 
-def _group_value(group, coefficients, freq, calibration) -> tuple:
+def _group_value(
+    group,
+    coefficients,
+    freq,
+    calibration,
+    correction: str = "compensation",
+    iterations: int = 0,
+) -> tuple:
     """
     Mean and variance over one setting's shots of ``sum_P c_P prod_q z_q``,
     each reading ``z_q = +-1`` of the support of ``P`` corrected to
     ``(z_q - a_q) / c_q`` with the calibration of its basis (left as is
-    without calibration).
+    without calibration). With ``correction="ibu"`` the mean is instead that
+    of the outcomes on each support unfolded with ``iterations`` Bayes
+    iterations; the variance stays that of compensation.
     """
     bitstrings = list(freq)
-    readings = 1 - 2 * np.array([[int(b) for b in s] for s in bitstrings], dtype=float)
+    bits = np.array([[int(b) for b in s] for s in bitstrings], dtype=int)
+    readings = 1 - 2 * bits.astype(float)
+    counts = np.array(list(freq.values()), dtype=float)
     values = np.zeros(len(bitstrings))
+    unfolded = 0.0
     for member in group.members:
         product = np.full(len(bitstrings), coefficients[member], dtype=float)
         for q, label in enumerate(member):
@@ -581,10 +644,57 @@ def _group_value(group, coefficients, freq, calibration) -> tuple:
                 c, a = calibration[label]
                 product *= (readings[:, q] - a[q]) / c[q]
         values += product
-    counts = list(freq.values())
+        if correction == "ibu" and calibration is not None:
+            unfolded += coefficients[member] * _unfolded_parity(
+                member, bits, counts, calibration, iterations
+            )
     mean, per_shot_variance = weighted_mean_and_variance(values, counts)
-    shots = sum(counts)
+    if correction == "ibu" and calibration is not None:
+        mean = unfolded
+    shots = counts.sum()
     return mean, (per_shot_variance / shots if shots > 1 else 0.0)
+
+
+def _unfolded_parity(member, bits, counts, calibration, iterations: int) -> float:
+    """
+    ``<prod_q z_q>`` over the support of the Pauli string ``member``, from the
+    outcomes there unfolded through the calibrated response of each qubit.
+    """
+    support = [q for q, label in enumerate(member) if label != "I"]
+    if not support:
+        return 1.0
+    outcomes, inverse = np.unique(bits[:, support], axis=0, return_inverse=True)
+    measured = np.bincount(inverse.ravel(), weights=counts, minlength=len(outcomes))
+    responses = []
+    for q in support:
+        c, a = calibration[member[q]]
+        p0 = np.clip((1 - c[q] - a[q]) / 2, 0.0, 1.0)
+        p1 = np.clip((1 - c[q] + a[q]) / 2, 0.0, 1.0)
+        responses.append(readout_response(p0, p1))
+    truth = unfold(outcomes, measured / measured.sum(), responses, iterations)
+    return float(truth @ np.prod(1 - 2 * outcomes, axis=1))
+
+
+def _check_unfoldable(groups, shots, measurements) -> None:
+    """
+    Refuse a plan whose IBU would unfold more than
+    :data:`~mpstab.models.error_mitigation.readout.MAX_UNFOLDED_OUTCOMES`
+    distinct outcomes of a Pauli string in one circuit, before any shot is
+    spent: a string of weight ``w`` measured ``n`` times has up to
+    ``min(n, 2**w)``.
+    """
+    for n, measurement in zip(shots, measurements):
+        if measurement.kind == "calibration":
+            continue
+        for member in groups[measurement.group].members:
+            weight = sum(label != "I" for label in member)
+            if min(n, 2**weight) > MAX_UNFOLDED_OUTCOMES:
+                raise ValueError(
+                    f"IBU would unfold up to {min(n, 2**weight)} outcomes of a "
+                    f"weight-{weight} string measured {n} times, more than "
+                    f"{MAX_UNFOLDED_OUTCOMES}; lower the shots per circuit or "
+                    "use measurement_correction='compensation'."
+                )
 
 
 __all__ = [
