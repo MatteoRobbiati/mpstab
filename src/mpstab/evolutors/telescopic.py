@@ -1,0 +1,320 @@
+"""
+Telescopic error estimate of the classical splits of an HQSMPO chain.
+
+The chain of the ``M`` dressed rotations in the light cone of a Pauli observable
+is cut at every position ``m = 0..M``: the head ``phi_m`` is the MPS of the first
+``m`` rotations, evolved at the bond cap ``chi``, and the tail ``O_m`` is the
+observable with the last ``M - m`` rotations folded in, at the same cap. The
+split at ``m`` gives ``v_m = <phi_m| O_m |phi_m>``.
+
+Every truncation is one jump. With ``pre`` the object one rotation before
+truncation (the exact step, no cap and no SVD cutoff):
+
+- tail jump ``t_m = <phi_m| O_m^pre |phi_m> - <phi_m| O_m |phi_m>``, where
+  ``O_m^pre`` folds rotation ``m`` into ``O_{m+1}`` exactly;
+- head jump ``h_m = <phi_m^pre| O_m |phi_m^pre> - <phi_m| O_m |phi_m>``, where
+  ``phi_m^pre`` applies rotation ``m - 1`` to ``phi_{m-1}`` exactly.
+
+The exact value minus ``v_m`` telescopes into these jumps,
+
+    <O> - v_m  ~=  sum_{s <= m} h_s  +  sum_{s >= m} t_s,
+
+an identity when the other side is exact (all ``t_s`` vanish, or all ``h_s``),
+and otherwise correct to first order: the residual is of the order of a head
+jump times the tail error, or a tail jump times the head error. Three uses:
+
+- ``conservative_errors``: ``sum |h_s| + sum |t_s|``, the error estimate of the
+  classical split at each cut, and its smallest value, the best classical cut;
+- ``tail_bias``: ``sum_{s >= m} |t_s|``, the bias of a truncated tail when the
+  head runs on a device (exact head), for a hybrid that cuts before ``k*``;
+- ``first_exact_cut``: the first cut whose tail never truncated, ``k*``.
+
+It is an estimate, not a certificate: the second-order residual can exceed it,
+typically by a factor up to a few when head and tail both truncate hard.
+Jumps are computed only at steps that lose weight, so an untruncated chain
+costs two sweeps and ``M + 1`` contractions; a truncating step adds one exact
+step (bond up to ``2 chi`` for the head, ``4 chi`` for the tail) and one
+contraction.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Callable
+
+import numpy as np
+
+from mpstab.qpu.measurement.pauli_expansion import fold_fidelity
+
+if TYPE_CHECKING:
+    from mpstab.evolutors.hqsmpo import HQSMPO
+
+__all__ = ["TelescopicScan", "telescopic_scan"]
+
+#: Weight one step may lose and still count as untruncated: rounding drift of
+#: an exact step is ~1e-14, a bond cap that bites loses more.
+_STEP_ROUNDOFF = 1e-12
+
+
+@dataclass(frozen=True)
+class TelescopicScan:
+    """
+    The classical splits of the light-cone chain at every position, with the
+    jumps of every truncation. Returned by
+    :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.telescopic_scan`.
+
+    Positions ``m = 0..M`` count the light-cone rotations in the head; cut
+    ``k`` of the full chain (``cut_index``) sits at position
+    :meth:`position` ``(k)``. Arrays indexed by position have length ``M + 1``;
+    :meth:`at_cuts` spreads one over the cuts ``k = 0..K``.
+
+    Attributes:
+        n_rotations: ``K``, the dressed rotations of the chain.
+        light_cone: the indices of the ``M`` rotations the observable sees.
+        max_bond_dimension: the cap ``chi`` of head and tail.
+        values: ``v_m``, the classical split at each position.
+        head_jumps: ``h_m`` (``h_0 = 0``).
+        tail_jumps: ``t_m`` (``t_M = 0``).
+        head_truncated: whether step ``m`` of the head lost weight.
+        tail_truncated: whether folding rotation ``m`` lost weight.
+        head_fidelity: squared norm of ``phi_m``, the weight the head kept.
+        seconds: wall-clock time of the scan.
+    """
+
+    n_rotations: int
+    light_cone: tuple[int, ...]
+    max_bond_dimension: int | None
+    values: np.ndarray
+    head_jumps: np.ndarray
+    tail_jumps: np.ndarray
+    head_truncated: np.ndarray
+    tail_truncated: np.ndarray
+    head_fidelity: np.ndarray
+    seconds: float
+
+    def position(self, cut: int) -> int:
+        """The position of cut ``k``: the light-cone rotations ``< k``."""
+        return int(np.searchsorted(np.asarray(self.light_cone), cut, side="left"))
+
+    def cut(self, position: int) -> int:
+        """The first cut at ``position``."""
+        return 0 if position == 0 else int(self.light_cone[position - 1]) + 1
+
+    def at_cuts(self, per_position: np.ndarray) -> np.ndarray:
+        """``per_position`` (length ``M + 1``) at every cut ``k = 0..K``."""
+        positions = np.searchsorted(
+            np.asarray(self.light_cone, dtype=int),
+            np.arange(self.n_rotations + 1),
+            side="left",
+        )
+        return np.asarray(per_position)[positions]
+
+    @property
+    def head_errors(self) -> np.ndarray:
+        """``sum_{s <= m} |h_s|``: the error the head has piled up."""
+        return np.cumsum(np.abs(self.head_jumps))
+
+    @property
+    def tail_bias(self) -> np.ndarray:
+        """``sum_{s >= m} |t_s|``: the bias of the tail with an exact head."""
+        return np.cumsum(np.abs(self.tail_jumps)[::-1])[::-1]
+
+    @property
+    def signed_errors(self) -> np.ndarray:
+        """``sum_{s <= m} h_s + sum_{s >= m} t_s``: first-order ``<O> - v_m``."""
+        return np.cumsum(self.head_jumps) + np.cumsum(self.tail_jumps[::-1])[::-1]
+
+    @property
+    def conservative_errors(self) -> np.ndarray:
+        """``sum |h_s| + sum |t_s|``: the error estimate of each split."""
+        return self.head_errors + self.tail_bias
+
+    @property
+    def head_truncated_upto(self) -> np.ndarray:
+        """Whether the head of position ``m`` lost weight at some step ``<= m``."""
+        return np.logical_or.accumulate(self.head_truncated)
+
+    @property
+    def tail_truncated_from(self) -> np.ndarray:
+        """Whether the tail of position ``m`` lost weight at some step ``>= m``."""
+        return np.logical_or.accumulate(self.tail_truncated[::-1])[::-1]
+
+    @property
+    def exact_positions(self) -> np.ndarray:
+        """The positions whose split truncated nothing: exact, not estimated."""
+        return ~self.head_truncated_upto & ~self.tail_truncated_from
+
+    @property
+    def best_position(self) -> int:
+        """The position of the smallest conservative error (the first, on ties)."""
+        return int(np.argmin(self.conservative_errors))
+
+    @property
+    def best_cut(self) -> int:
+        """The best classical cut ``k``."""
+        return self.cut(self.best_position)
+
+    @property
+    def best_error(self) -> float:
+        """Its conservative error estimate."""
+        return float(self.conservative_errors[self.best_position])
+
+    @property
+    def best_value(self) -> float:
+        """``<O>`` of the best classical split."""
+        return float(self.values[self.best_position])
+
+    @property
+    def first_exact_position(self) -> int:
+        """The first position from which no tail step truncated."""
+        truncated = np.flatnonzero(self.tail_truncated)
+        return 0 if truncated.size == 0 else int(truncated[-1]) + 1
+
+    @property
+    def first_exact_cut(self) -> int:
+        """``k*``: the first cut whose tail folds without truncation."""
+        return self.cut(self.first_exact_position)
+
+    def first_biased_cut(self, bias: float) -> int:
+        """The first cut whose tail bias is at most ``bias``."""
+        return self.cut(int(np.flatnonzero(self.tail_bias <= bias)[0]))
+
+
+def telescopic_scan(
+    model: HQSMPO,
+    pauli: str,
+    max_bond_dimension: int | None,
+    checkpoint: int | None = None,
+    on_tail: Callable | None = None,
+) -> TelescopicScan:
+    """
+    The telescopic scan of ``model`` for the Pauli string ``pauli``; see
+    :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.telescopic_scan`.
+
+    Args:
+        model: the HQSMPO instance (full Clifford frame).
+        pauli: a single Pauli string.
+        max_bond_dimension: the cap ``chi`` of head and tail.
+        checkpoint: keep one head MPS every ``checkpoint`` positions and
+            recompute the others during the backward sweep, for twice the head
+            evolution and about ``M / checkpoint + checkpoint`` heads in memory;
+            ``None`` keeps them all.
+        on_tail: called as ``on_tail(m, operator, bias)`` after each tail
+            fold, from ``m = M`` down, with the tail MPO of position ``m``
+            (rotations ``m..M-1`` folded) and its bias so far,
+            ``sum_{s >= m} |t_s|``.
+
+    Returns:
+        A :class:`TelescopicScan`.
+    """
+    start_time = time.perf_counter()
+    engine = model.tn_engine
+    cap = max_bond_dimension
+    rotations = model._dressed_rotations()
+    backpropagated, sign = model.stab_engine.backpropagate(
+        observable=pauli, clifford_circuit=model.clifford_circuit
+    )
+    light_cone = tuple(sorted(model._light_cone([backpropagated])))
+    chain = [rotations[index] for index in light_cone]
+    size = len(chain)
+    step = 1 if checkpoint is None else max(1, int(checkpoint))
+
+    def exact(function, *args):
+        """``function(*args)`` with no SVD cutoff: the step before truncation."""
+        cutoff = engine.svd_cutoff
+        engine.svd_cutoff = 0.0
+        try:
+            return function(*args)
+        finally:
+            engine.svd_cutoff = cutoff
+
+    def evolve(state, rotation):
+        state = engine.copy_state(state)
+        engine.pauli_rots(state, [rotation], cap)
+        return state
+
+    def exact_evolve(state, rotation):
+        state = engine.copy_state(state)
+        exact(engine.pauli_rots, state, [rotation], None)
+        return state
+
+    # Forward sweep: the head at every position, kept every `step`.
+    state = model.initial_mps()
+    head_fidelity = np.ones(size + 1)
+    head_fidelity[0] = float(np.real(engine.squared_norm(state)))
+    kept = {0: state}
+    for position, rotation in enumerate(chain, start=1):
+        state = evolve(state, rotation)
+        head_fidelity[position] = float(np.real(engine.squared_norm(state)))
+        if position % step == 0 or position == size:
+            kept[position] = state
+    head_truncated = np.zeros(size + 1, dtype=bool)
+    head_truncated[1:] = head_fidelity[:-1] - head_fidelity[1:] > _STEP_ROUNDOFF
+
+    segment = {}
+
+    def head(position):
+        """``phi_position``, recomputed from its checkpoint when not kept."""
+        if position in kept:
+            return kept[position]
+        if position not in segment:
+            segment.clear()
+            first = (position // step) * step
+            state = kept[first]
+            for index in range(first, min(first + step, size)):
+                state = evolve(state, chain[index])
+                segment[index + 1] = state
+        return segment[position]
+
+    # The observable in the frame, nothing folded yet (the cut K), in the
+    # canonical gauge every later fold starts from.
+    operator = engine.conjugate_operator_many(engine.pauli_mpo(backpropagated), [], cap)
+
+    def expectation(state, tail):
+        return sign * float(np.real(engine.expval(state_circuit=state, operator=tail)))
+
+    values = np.zeros(size + 1)
+    head_jumps = np.zeros(size + 1)
+    tail_jumps = np.zeros(size + 1)
+    tail_truncated = np.zeros(size + 1, dtype=bool)
+
+    def head_jump(position, tail):
+        if position > 0 and head_truncated[position]:
+            before = exact_evolve(head(position - 1), chain[position - 1])
+            head_jumps[position] = expectation(before, tail) - values[position]
+
+    values[size] = expectation(head(size), operator)
+    head_jump(size, operator)
+    weight = fold_fidelity(engine.operator_site_arrays(operator), model.nqubits)
+    bias = 0.0
+    if on_tail is not None:
+        on_tail(size, operator, bias)
+    for position in range(size - 1, -1, -1):
+        rotation = chain[position]
+        folded = engine.conjugate_operator_many(operator, [rotation], cap)
+        new_weight = fold_fidelity(engine.operator_site_arrays(folded), model.nqubits)
+        tail_truncated[position] = weight - new_weight > _STEP_ROUNDOFF
+        state = head(position)
+        values[position] = expectation(state, folded)
+        if tail_truncated[position]:
+            before = exact(engine.conjugate_operator_many, operator, [rotation], None)
+            tail_jumps[position] = expectation(state, before) - values[position]
+            bias += abs(tail_jumps[position])
+        head_jump(position, folded)
+        operator, weight = folded, new_weight
+        if on_tail is not None:
+            on_tail(position, operator, bias)
+
+    return TelescopicScan(
+        n_rotations=len(rotations),
+        light_cone=light_cone,
+        max_bond_dimension=cap,
+        values=values,
+        head_jumps=head_jumps,
+        tail_jumps=tail_jumps,
+        head_truncated=head_truncated,
+        tail_truncated=tail_truncated,
+        head_fidelity=head_fidelity,
+        seconds=time.perf_counter() - start_time,
+    )

@@ -59,6 +59,7 @@ from qibo import Circuit
 
 from mpstab.evolutors.hsmpo import HSMPO
 from mpstab.evolutors.recipe import CutRecipe, run_recipe
+from mpstab.evolutors.telescopic import TelescopicScan, telescopic_scan
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.pauli import pauli_light_cone, validate_pauli_string
 from mpstab.qibo_tools.utilized_backends.statevector_exact_simulator import (
@@ -235,9 +236,12 @@ class HQSMPO(HSMPO):
         n_cuts: Union[int, None] = 32,
         shot_tolerance: float = 2.0,
         max_shots: Union[float, None] = 1e8,
-        classical_check: str = "forward",
+        classical_check: str = "telescopic",
         classical_safety: float = 0.5,
         classical_min_fidelity: float = 0.99,
+        tail_bias: float = 0.0,
+        checkpoint: Union[int, None] = None,
+        classical_safety_both: float = 0.25,
     ) -> CutRecipe:
         """
         Decide whether ``observable`` on this circuit is best computed
@@ -296,15 +300,36 @@ class HQSMPO(HSMPO):
                 this factor of the fewest.
             max_shots: the shot budget; above it the verdict is
                 ``"infeasible"``. ``None`` sets no budget.
-            classical_check: ``"forward"`` (default) runs the forward HSMPO
-                check and the exact split; ``"bounds"`` relies on the bounds
-                and the backward fold alone.
-            classical_safety: the forward check is classical when
-                ``|<O>_chi - <O>_{chi/2}| <= classical_safety * epsilon``.
-            classical_min_fidelity: and when the truncation fidelity of the
-                run at ``chi_max`` is at least this. Two runs that both lose
-                most of the state can agree on a wrong value; the fidelity
-                says whether their difference measures the error.
+            classical_check: ``"telescopic"`` (default) runs
+                :meth:`telescopic_scan` at ``chi_max``: the classical split at
+                every cut with an estimate of its error, the best classical
+                cut, ``k*`` and the bias of every truncated tail, in one
+                forward and one backward sweep. ``"forward"`` runs HSMPO at
+                ``chi_max`` and ``chi_max // 2`` and the exact split at
+                ``k*``; ``"bounds"`` relies on the bounds and the backward
+                fold alone.
+            classical_safety_both: the telescopic threshold at the cuts where
+                head and tail both truncate, ``classical_safety_both *
+                epsilon``: there the first-order estimate can miss the error by
+                a factor of a few, so it is held to a tighter bound.
+            classical_safety: the check is classical when its error estimate
+                (telescopic: of the best classical cut; forward:
+                ``|<O>_chi - <O>_{chi/2}|``) is at most
+                ``classical_safety * epsilon``.
+            classical_min_fidelity: the forward check also needs the
+                truncation fidelity of the run at ``chi_max`` to be at least
+                this. Two runs that both lose most of the state can agree on a
+                wrong value; the fidelity says whether their difference
+                measures the error. The telescopic check does not use it.
+            tail_bias: the largest estimated bias of a truncated tail, as a
+                fraction of ``epsilon``, that a device cut may carry; its
+                shots are priced for the statistical error left,
+                ``epsilon - bias``. ``0`` (default) keeps the cuts
+                ``k >= k*``, whose tail is exact. Needs
+                ``classical_check="telescopic"``. The bias is an estimate, not
+                a certificate.
+            checkpoint: memory of the telescopic scan, see
+                :meth:`telescopic_scan`.
 
         Returns:
             A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
@@ -341,6 +366,47 @@ class HQSMPO(HSMPO):
             classical_check=classical_check,
             classical_safety=classical_safety,
             classical_min_fidelity=classical_min_fidelity,
+            tail_bias=tail_bias,
+            checkpoint=checkpoint,
+            classical_safety_both=classical_safety_both,
+        )
+
+    def telescopic_scan(
+        self,
+        observable: str,
+        max_bond_dimension: Union[int, None] = -1,
+        checkpoint: Union[int, None] = None,
+    ) -> TelescopicScan:
+        """
+        The classical split of ``observable`` at every cut, with a telescopic
+        estimate of its error, from one forward and one backward sweep.
+
+        The head of each cut is evolved at ``max_bond_dimension`` and its tail
+        folded at the same cap, on the rotations in the light cone of the
+        observable, as :meth:`split_scan` does; at every step that truncates,
+        the same step taken exactly gives a jump of the value. The exact value
+        minus the split at cut ``k`` is, to first order, the sum of the head
+        jumps up to ``k`` and of the tail jumps from ``k`` on (an identity
+        when either side is exact). Their absolute sum estimates the error of
+        each classical split; the tail jumps alone estimate the bias of a
+        truncated tail paired with an exact head, as in a hybrid run.
+
+        See :mod:`mpstab.evolutors.telescopic`.
+
+        Args:
+            observable: a single Pauli string (qubit-0-leftmost).
+            max_bond_dimension: the cap of head and tail; ``-1`` means
+                ``self.max_bond_dimension``.
+            checkpoint: keep one head MPS every ``checkpoint`` positions and
+                recompute the rest, trading a second head evolution for
+                memory; ``None`` (default) keeps them all.
+
+        Returns:
+            A :class:`~mpstab.evolutors.telescopic.TelescopicScan`.
+        """
+        validate_pauli_string(observable, self.nqubits)
+        return telescopic_scan(
+            self, observable, self._bond(max_bond_dimension), checkpoint=checkpoint
         )
 
     def build_post_head_mpo(
