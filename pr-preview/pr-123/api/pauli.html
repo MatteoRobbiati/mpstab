@@ -521,7 +521,7 @@ stay with their engine.</p>
 
 <dl class="py data">
 <dt class="sig sig-object py" id="mpstab.gates.IGNORED_GATES">
-<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">IGNORED_GATES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('measure',</span> <span class="pre">'id',</span> <span class="pre">'barrier')</span></span><a class="headerlink" href="#mpstab.gates.IGNORED_GATES" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">IGNORED_GATES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('measure',</span> <span class="pre">'id',</span> <span class="pre">'barrier',</span> <span class="pre">'global_phase')</span></span><a class="headerlink" href="#mpstab.gates.IGNORED_GATES" title="Link to this definition">¶</a></dt>
 <dd><p>Gates that leave the Pauli frame untouched and are simply dropped.</p>
 </dd></dl>
 
@@ -529,6 +529,14 @@ stay with their engine.</p>
 <dt class="sig sig-object py" id="mpstab.gates.PAULI_ROTATIONS">
 <span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">PAULI_ROTATIONS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('rx',</span> <span class="pre">'ry',</span> <span class="pre">'rz',</span> <span class="pre">'rxx',</span> <span class="pre">'ryy',</span> <span class="pre">'rzz')</span></span><a class="headerlink" href="#mpstab.gates.PAULI_ROTATIONS" title="Link to this definition">¶</a></dt>
 <dd><p>Pauli rotations <code class="docutils literal notranslate"><span class="pre">exp(-i</span> <span class="pre">theta/2</span> <span class="pre">P...P)</span></code>, Clifford at multiples of pi/2.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.gates.PHASE_GATES">
+<span class="sig-prename descclassname"><span class="pre">mpstab.gates.</span></span><span class="sig-name descname"><span class="pre">PHASE_GATES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('global_phase',)</span></span><a class="headerlink" href="#mpstab.gates.PHASE_GATES" title="Link to this definition">¶</a></dt>
+<dd><p>Gates that multiply the whole state by a phase, which no expectation value
+sees: qibo’s transpiler adds them since qibo 0.3.7. They are dropped from the
+partition, the circuit MPS and the QASM a device runs.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -671,6 +679,7 @@ term, so callers add it once instead of measuring it.</p>
 <li><a class="reference internal" href="#mpstab.gates.GATE_GENERATORS"><code class="docutils literal notranslate"><span class="pre">GATE_GENERATORS</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.gates.IGNORED_GATES"><code class="docutils literal notranslate"><span class="pre">IGNORED_GATES</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.gates.PAULI_ROTATIONS"><code class="docutils literal notranslate"><span class="pre">PAULI_ROTATIONS</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.gates.PHASE_GATES"><code class="docutils literal notranslate"><span class="pre">PHASE_GATES</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.gates.gate_angle"><code class="docutils literal notranslate"><span class="pre">gate_angle()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.gates.gate_generator"><code class="docutils literal notranslate"><span class="pre">gate_generator()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.gates.gate_matrix"><code class="docutils literal notranslate"><span class="pre">gate_matrix()</span></code></a></li>

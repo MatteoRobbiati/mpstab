@@ -300,6 +300,7 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">dataclasses</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
 
@@ -542,41 +543,15 @@
 <span class="sd">        size of the anti-Hermitian part that truncation leaves in the pooled</span>
 <span class="sd">        coefficients, projected out by :func:`_real_coefficients`.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
-        <span class="n">ensembles</span><span class="p">,</span> <span class="n">diagnostics</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
-        <span class="n">bond_truncation_l2</span> <span class="o">=</span> <span class="mf">0.0</span>
-        <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">coefficient</span> <span class="ow">in</span> <span class="n">terms</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">operator</span><span class="p">,</span> <span class="n">sign</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">build_post_head_mpo</span><span class="p">(</span>
-                <span class="n">pauli</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">max_bond_dimension</span>
-            <span class="p">)</span>
-            <span class="n">operator</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">operator_site_arrays</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
-            <span class="c1"># Measured whatever the bond cap: the SVD cutoff truncates too.</span>
-            <span class="n">bond_truncation_l2</span> <span class="o">+=</span> <span class="n">fold_truncation_l2</span><span class="p">(</span>
-                <span class="n">coefficient</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span>
-            <span class="p">)</span>
-            <span class="n">ensemble</span> <span class="o">=</span> <span class="n">sample_pauli_strings</span><span class="p">(</span>
-                <span class="n">operator</span><span class="p">,</span>
-                <span class="n">n_samples</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">n_string_samples</span><span class="p">,</span>
-                <span class="n">seed</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="o">**</span><span class="mi">32</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)),</span>
-            <span class="p">)</span>
-            <span class="n">ensembles</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">coefficient</span> <span class="o">*</span> <span class="n">sign</span><span class="p">,</span> <span class="n">ensemble</span><span class="p">))</span>
-            <span class="n">l1</span><span class="p">,</span> <span class="n">l2</span> <span class="o">=</span> <span class="n">truncation_error_estimate</span><span class="p">(</span><span class="n">ensemble</span><span class="p">)</span>
-            <span class="n">diagnostics</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">abs</span><span class="p">(</span><span class="n">coefficient</span><span class="p">),</span> <span class="n">l1</span><span class="p">,</span> <span class="n">l2</span><span class="p">,</span> <span class="n">ensemble</span><span class="o">.</span><span class="n">retained_weight</span><span class="p">))</span>
-
-        <span class="n">pooled</span> <span class="o">=</span> <span class="n">pool_pauli_terms</span><span class="p">(</span><span class="n">ensembles</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">is_identity</span><span class="p">(</span><span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_circuit</span><span class="p">):</span>
-            <span class="n">pooled</span> <span class="o">=</span> <span class="n">fold_pool_through_residual</span><span class="p">(</span>
-                <span class="n">pooled</span><span class="p">,</span> <span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_circuit</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span>
-            <span class="p">)</span>
-
+        <span class="n">grouping</span><span class="p">,</span> <span class="n">pooled</span><span class="p">,</span> <span class="n">diagnostics</span><span class="p">,</span> <span class="n">bond_truncation_l2</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_grouping</span><span class="p">(</span>
+            <span class="n">model</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_fold</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">),</span>
+            <span class="n">resynthesis</span><span class="p">,</span>
+            <span class="n">max_bond_dimension</span><span class="p">,</span>
+            <span class="n">seed</span><span class="p">,</span>
+        <span class="p">)</span>
         <span class="n">truncation_l1</span><span class="p">,</span> <span class="n">truncation_l2</span><span class="p">,</span> <span class="n">retained_weight</span> <span class="o">=</span> <span class="n">_aggregate_truncation</span><span class="p">(</span>
             <span class="n">diagnostics</span>
-        <span class="p">)</span>
-        <span class="c1"># A fold that lost weight beyond rounding, by bond cap or SVD cutoff,</span>
-        <span class="c1"># is not Hermitian: project, do not raise.</span>
-        <span class="n">truncated</span> <span class="o">=</span> <span class="n">max_bond_dimension</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">bond_truncation_l2</span> <span class="o">&gt;</span> <span class="mf">0.0</span>
-        <span class="n">grouping</span> <span class="o">=</span> <span class="n">build_measurement_plan</span><span class="p">(</span>
-            <span class="n">_real_coefficients</span><span class="p">(</span><span class="n">pooled</span><span class="p">,</span> <span class="n">check</span><span class="o">=</span><span class="ow">not</span> <span class="n">truncated</span><span class="p">)</span>
         <span class="p">)</span>
         <span class="k">if</span> <span class="n">epsilon</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">n_shots</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">grouping</span><span class="o">.</span><span class="n">shots_for_precision</span><span class="p">(</span><span class="n">epsilon</span><span class="p">)))</span>
@@ -597,6 +572,106 @@
             <span class="n">antihermitian_l2</span><span class="o">=</span><span class="n">_antihermitian_norm</span><span class="p">(</span><span class="n">pooled</span><span class="p">),</span>
         <span class="p">)</span></div>
 
+
+<div class="viewcode-block" id="PauliSampling.tail_variance">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.measurement.pauli.PauliSampling.tail_variance">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">tail_variance</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">model</span><span class="p">,</span>
+        <span class="n">terms</span><span class="p">,</span>
+        <span class="n">cut_index</span><span class="p">,</span>
+        <span class="n">resynthesis</span><span class="p">,</span>
+        <span class="n">max_bond_dimension</span><span class="p">,</span>
+        <span class="n">seed</span><span class="p">,</span>
+        <span class="n">min_retained_weight</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">max_string_samples</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The single-shot variance this method pays at ``cut_index``, without</span>
+<span class="sd">        building circuits: ``(sum_G sqrt(V_G))**2`` over the</span>
+<span class="sd">        qubit-wise-commuting groups :meth:`build_plan` would measure, the same</span>
+<span class="sd">        strings, residual fold and grouping for the same ``seed``.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            min_retained_weight: if given, sample four times as many strings</span>
+<span class="sd">                until they keep at least this fraction of each tail&#39;s</span>
+<span class="sd">                Frobenius weight, starting from ``n_string_samples``. The</span>
+<span class="sd">                tails are folded once for all the attempts.</span>
+<span class="sd">            max_string_samples: the most strings to sample per term when</span>
+<span class="sd">                ``min_retained_weight`` asks for more; ``n_string_samples``</span>
+<span class="sd">                by default.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``(variance, retained_weight, n_string_samples)``: the variance,</span>
+<span class="sd">            the fraction of the folded tail&#39;s Frobenius weight the sampled</span>
+<span class="sd">            strings keep (the strings left out are a bias the variance does</span>
+<span class="sd">            not see), and the samples per term that gave them: build the plan</span>
+<span class="sd">            with ``PauliSampling(n_string_samples=...)`` to measure as priced.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">folded</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_fold</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">)</span>
+        <span class="n">samples</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_string_samples</span>
+        <span class="n">limit</span> <span class="o">=</span> <span class="n">samples</span> <span class="k">if</span> <span class="n">max_string_samples</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">max_string_samples</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">method</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n_string_samples</span><span class="o">=</span><span class="n">samples</span><span class="p">)</span>
+            <span class="n">grouping</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">diagnostics</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">method</span><span class="o">.</span><span class="n">_grouping</span><span class="p">(</span>
+                <span class="n">model</span><span class="p">,</span> <span class="n">folded</span><span class="p">,</span> <span class="n">resynthesis</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">seed</span>
+            <span class="p">)</span>
+            <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">retained_weight</span> <span class="o">=</span> <span class="n">_aggregate_truncation</span><span class="p">(</span><span class="n">diagnostics</span><span class="p">)</span>
+            <span class="k">if</span> <span class="p">(</span>
+                <span class="n">min_retained_weight</span> <span class="ow">is</span> <span class="kc">None</span>
+                <span class="ow">or</span> <span class="n">retained_weight</span> <span class="o">&gt;=</span> <span class="n">min_retained_weight</span>
+                <span class="ow">or</span> <span class="mi">4</span> <span class="o">*</span> <span class="n">samples</span> <span class="o">&gt;</span> <span class="n">limit</span>
+            <span class="p">):</span>
+                <span class="k">return</span> <span class="n">grouping</span><span class="o">.</span><span class="n">shots_for_precision</span><span class="p">(</span><span class="mf">1.0</span><span class="p">),</span> <span class="n">retained_weight</span><span class="p">,</span> <span class="n">samples</span>
+            <span class="n">samples</span> <span class="o">*=</span> <span class="mi">4</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_fold</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Each term&#39;s tail MPO: ``[(coefficient, sign, site arrays)]``.&quot;&quot;&quot;</span>
+        <span class="n">folded</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">coefficient</span> <span class="ow">in</span> <span class="n">terms</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">operator</span><span class="p">,</span> <span class="n">sign</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">build_post_head_mpo</span><span class="p">(</span>
+                <span class="n">pauli</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">max_bond_dimension</span>
+            <span class="p">)</span>
+            <span class="n">folded</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="p">(</span><span class="n">coefficient</span><span class="p">,</span> <span class="n">sign</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">operator_site_arrays</span><span class="p">(</span><span class="n">operator</span><span class="p">))</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">folded</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_grouping</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">folded</span><span class="p">,</span> <span class="n">resynthesis</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">seed</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Sample each folded term, pool the strings, fold the residual, and</span>
+<span class="sd">        group them: ``(grouping, pooled, diagnostics, bond_truncation_l2)``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
+        <span class="n">ensembles</span><span class="p">,</span> <span class="n">diagnostics</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="n">bond_truncation_l2</span> <span class="o">=</span> <span class="mf">0.0</span>
+        <span class="k">for</span> <span class="n">coefficient</span><span class="p">,</span> <span class="n">sign</span><span class="p">,</span> <span class="n">operator</span> <span class="ow">in</span> <span class="n">folded</span><span class="p">:</span>
+            <span class="c1"># Measured whatever the bond cap: the SVD cutoff truncates too.</span>
+            <span class="n">bond_truncation_l2</span> <span class="o">+=</span> <span class="n">fold_truncation_l2</span><span class="p">(</span>
+                <span class="n">coefficient</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span>
+            <span class="p">)</span>
+            <span class="n">ensemble</span> <span class="o">=</span> <span class="n">sample_pauli_strings</span><span class="p">(</span>
+                <span class="n">operator</span><span class="p">,</span>
+                <span class="n">n_samples</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">n_string_samples</span><span class="p">,</span>
+                <span class="n">seed</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="o">**</span><span class="mi">32</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)),</span>
+            <span class="p">)</span>
+            <span class="n">ensembles</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">coefficient</span> <span class="o">*</span> <span class="n">sign</span><span class="p">,</span> <span class="n">ensemble</span><span class="p">))</span>
+            <span class="n">l1</span><span class="p">,</span> <span class="n">l2</span> <span class="o">=</span> <span class="n">truncation_error_estimate</span><span class="p">(</span><span class="n">ensemble</span><span class="p">)</span>
+            <span class="n">diagnostics</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="nb">abs</span><span class="p">(</span><span class="n">coefficient</span><span class="p">),</span> <span class="n">l1</span><span class="p">,</span> <span class="n">l2</span><span class="p">,</span> <span class="n">ensemble</span><span class="o">.</span><span class="n">retained_weight</span><span class="p">))</span>
+
+        <span class="n">pooled</span> <span class="o">=</span> <span class="n">pool_pauli_terms</span><span class="p">(</span><span class="n">ensembles</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">is_identity</span><span class="p">(</span><span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_circuit</span><span class="p">):</span>
+            <span class="n">pooled</span> <span class="o">=</span> <span class="n">fold_pool_through_residual</span><span class="p">(</span>
+                <span class="n">pooled</span><span class="p">,</span> <span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_circuit</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span>
+            <span class="p">)</span>
+        <span class="c1"># A fold that lost weight beyond rounding, by bond cap or SVD cutoff,</span>
+        <span class="c1"># is not Hermitian: project, do not raise.</span>
+        <span class="n">truncated</span> <span class="o">=</span> <span class="n">max_bond_dimension</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">bond_truncation_l2</span> <span class="o">&gt;</span> <span class="mf">0.0</span>
+        <span class="n">grouping</span> <span class="o">=</span> <span class="n">build_measurement_plan</span><span class="p">(</span>
+            <span class="n">_real_coefficients</span><span class="p">(</span><span class="n">pooled</span><span class="p">,</span> <span class="n">check</span><span class="o">=</span><span class="ow">not</span> <span class="n">truncated</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">grouping</span><span class="p">,</span> <span class="n">pooled</span><span class="p">,</span> <span class="n">diagnostics</span><span class="p">,</span> <span class="n">bond_truncation_l2</span>
 
 <div class="viewcode-block" id="PauliSampling.estimate">
 <a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.measurement.pauli.PauliSampling.estimate">[docs]</a>

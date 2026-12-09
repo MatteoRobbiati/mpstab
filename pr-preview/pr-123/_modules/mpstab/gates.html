@@ -323,8 +323,13 @@
 <span class="c1">#: Rotation angles of magic gates that carry no parameter.</span>
 <span class="n">FIXED_ANGLES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;t&quot;</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mi">4</span><span class="p">}</span>
 
+<span class="c1">#: Gates that multiply the whole state by a phase, which no expectation value</span>
+<span class="c1">#: sees: qibo&#39;s transpiler adds them since qibo 0.3.7. They are dropped from the</span>
+<span class="c1">#: partition, the circuit MPS and the QASM a device runs.</span>
+<span class="n">PHASE_GATES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;global_phase&quot;</span><span class="p">,)</span>
+
 <span class="c1">#: Gates that leave the Pauli frame untouched and are simply dropped.</span>
-<span class="n">IGNORED_GATES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;measure&quot;</span><span class="p">,</span> <span class="s2">&quot;id&quot;</span><span class="p">,</span> <span class="s2">&quot;barrier&quot;</span><span class="p">)</span>
+<span class="n">IGNORED_GATES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;measure&quot;</span><span class="p">,</span> <span class="s2">&quot;id&quot;</span><span class="p">,</span> <span class="s2">&quot;barrier&quot;</span><span class="p">)</span> <span class="o">+</span> <span class="n">PHASE_GATES</span>
 
 <span class="c1">#: Gate matrices are read on qibo&#39;s numpy backend, whatever the global one.</span>
 <span class="n">_QIBO_NUMPY</span> <span class="o">=</span> <span class="n">NumpyBackend</span><span class="p">()</span>

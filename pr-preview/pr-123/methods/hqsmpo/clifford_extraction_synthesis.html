@@ -346,26 +346,105 @@ end) and <em>absorption</em> (handle them classically).</p>
 </section>
 <section id="which-cnots">
 <h2>Which CNOTs<a class="headerlink" href="#which-cnots" title="Link to this heading">¶</a></h2>
-<p>Bringing a string of weight <code class="docutils literal notranslate"><span class="pre">w</span></code> onto one qubit takes <code class="docutils literal notranslate"><span class="pre">w</span> <span class="pre">-</span> <span class="pre">1</span></code> CNOTs, but
-there are many ways to choose them, and each choice changes the coming strings
-differently. A good choice makes them lighter, a bad one heavier. This choice
-is the whole difference between a short head and a long one.</p>
-<p>The rule used here is greedy. For the rotation in turn, among all the pairs
-(control, target) in its support, take the CNOT after which the next few
-strings touching those two qubits are</p>
+<p>Bringing a string of weight <code class="docutils literal notranslate"><span class="pre">w</span></code> onto one qubit takes <code class="docutils literal notranslate"><span class="pre">w</span> <span class="pre">-</span> <span class="pre">1</span></code> two-qubit
+gates, but there are many ways to choose them, and each choice changes the
+coming strings differently. A good choice makes them lighter, a bad one
+heavier. This choice is the whole difference between a short head and a long
+one.</p>
+<p>The gates are <em>controlled Paulis</em> <code class="docutils literal notranslate"><span class="pre">C(A,</span> <span class="pre">B)</span> <span class="pre">=</span> <span class="pre">(I</span> <span class="pre">+</span> <span class="pre">A_a)/2</span> <span class="pre">+</span> <span class="pre">(I</span> <span class="pre">-</span> <span class="pre">A_a)/2</span> <span class="pre">B_b</span></code>,
+nine per pair of qubits (the CNOT is <code class="docutils literal notranslate"><span class="pre">C(Z,</span> <span class="pre">X)</span></code>, the CZ <code class="docutils literal notranslate"><span class="pre">C(Z,</span> <span class="pre">Z)</span></code>): up to
+single-qubit gates every one is a CNOT, but each changes the coming strings
+differently. The rule is greedy and looks at all the rotations at once:</p>
 <ul class="simple">
-<li><p><strong>lightest</strong>: fewer sites, hence fewer CNOTs later;</p></li>
-<li><p><strong>most local</strong>: with a device connectivity, sites that are close on the
-chip, so that later CNOTs need no routing. A CNOT between distant qubits is
-itself charged the SWAPs that would route it.</p></li>
+<li><p>the <strong>front</strong> is every rotation that commutes with all the earlier ones
+still to place, so any of them could be placed now. A rotation of weight one
+is placed as soon as it is in the front;</p></li>
+<li><p>otherwise the gate taken is the one that lowers the total weight of the front
+most, the rotations after the front weighing in, discounted. One gate often
+lowers several strings at once: a layer of commuting rotations is brought
+down together, as the original circuit would, rather than one string at a
+time;</p></li>
+<li><p>when no gate lowers the front, the lightest rotation of the front is brought
+down to one qubit on its own;</p></li>
+<li><p>with a device connectivity, a gate is charged the SWAPs that would route it,
+and the best few are ranked again by how far the strings they leave spread
+on the chip.</p></li>
 </ul>
-<p>Two more degrees of freedom are used:</p>
+<p>Rotations about the same axis that can meet by commuting past the ones in
+between are merged first; rotations by multiples of <span class="math">\(\pi/2\)</span> are
+Cliffords, and go to the residual at no cost. Since no setting of the rule is
+best on every circuit, randomised variants of it run too (<code class="docutils literal notranslate"><span class="pre">restarts</span></code>) and the
+cheapest head is kept.</p>
+</section>
+<section id="the-input-state-is-free-too">
+<h2>The input state is free too<a class="headerlink" href="#the-input-state-is-free-too" title="Link to this heading">¶</a></h2>
+<p>The head always starts from <span class="math">\(|0\dots0\rangle\)</span>, and only the state it
+prepares matters, not the unitary. The synthesis keeps the stabilizer group of
+the state as it goes:</p>
 <ul class="simple">
-<li><p>rotations that commute may be reordered, the lightest first;</p></li>
-<li><p>no single setting of the rule is best on every circuit, so a handful are
-tried (<a class="reference internal" href="../../api/qpu.html#mpstab.qpu.synthesis.extraction.EXTRACTION_STRATEGIES" title="mpstab.qpu.synthesis.extraction.EXTRACTION_STRATEGIES"><code class="xref py py-data docutils literal notranslate"><span class="pre">EXTRACTION_STRATEGIES</span></code></a>) and
-the cheapest head is kept. A synthesis takes a fraction of a second.</p></li>
+<li><p>while a qubit is still in a single-qubit stabilizer state (at first, every
+qubit is in <span class="math">\(|0\rangle\)</span>), a controlled Pauli conditioned on it acts on
+the state as the identity, or as a Pauli. It is not run: it only goes to the
+residual. A string <code class="docutils literal notranslate"><span class="pre">X</span> <span class="pre">X</span></code> on two fresh qubits, for instance, is brought onto
+one qubit by a CNOT that costs nothing;</p></li>
+<li><p>a rotation is multiplied by the stabilizers it commutes with, if that makes
+it lighter: a <code class="docutils literal notranslate"><span class="pre">Z</span></code> on a fresh qubit simply drops out of the string, and a
+string made of such <code class="docutils literal notranslate"><span class="pre">Z</span></code> only is a global phase.</p></li>
 </ul>
+<p>A path of <code class="docutils literal notranslate"><span class="pre">X</span> <span class="pre">X</span></code> rotations on fresh qubits thus needs no two-qubit gate at
+all, and the first layer of most circuits is almost free.</p>
+<p>Finally every head, whatever the synthesiser, is cleaned up exactly
+(<a class="reference internal" href="../../api/qpu.html#mpstab.qpu.synthesis.optimize.optimize_head" title="mpstab.qpu.synthesis.optimize.optimize_head"><code class="xref py py-func docutils literal notranslate"><span class="pre">optimize_head()</span></code></a>): gates that meet their
+inverse cancel, gates acting trivially on <span class="math">\(|0\rangle\)</span> are dropped, and
+Clifford gates with no rotation after them move to the residual.</p>
+</section>
+<section id="a-prefix-of-the-original-circuit">
+<h2>A prefix of the original circuit<a class="headerlink" href="#a-prefix-of-the-original-circuit" title="Link to this heading">¶</a></h2>
+<p>On a deep circuit whose Clifford part scrambles the strings, the dressed
+rotations are dense, and a greedy synthesis of all of them does worse than the
+original circuit. The original circuit up to its <code class="docutils literal notranslate"><span class="pre">j</span></code>-th magic gate is itself
+a valid head for the first <code class="docutils literal notranslate"><span class="pre">j</span></code> rotations, and leaves the rest dressed only by
+the Clifford gates after that point, so light. <code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code> (with
+<code class="docutils literal notranslate"><span class="pre">original_prefix=True</span></code>, the default) tries a few such prefixes followed by an
+extraction of the rest, starting from the stabilizers of the state the prefix
+prepares, and keeps whichever head is shortest
+(<a class="reference internal" href="../../api/qpu.html#mpstab.qpu.synthesis.hybrid.original_then_extraction" title="mpstab.qpu.synthesis.hybrid.original_then_extraction"><code class="xref py py-func docutils literal notranslate"><span class="pre">original_then_extraction()</span></code></a>). The head is
+then never longer than the original circuit cut at the same place.</p>
+</section>
+<section id="spending-more-time">
+<h2>Spending more time<a class="headerlink" href="#spending-more-time" title="Link to this heading">¶</a></h2>
+<p>The greedy rule takes a fraction of a second. When the head is run on a device
+many times, minutes of classical search are cheap, and
+<code class="docutils literal notranslate"><span class="pre">&quot;search&quot;</span></code> (<a class="reference internal" href="../../api/qpu.html#mpstab.qpu.synthesis.search.SearchSynthesis" title="mpstab.qpu.synthesis.search.SearchSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">SearchSynthesis</span></code></a>) spends
+them:</p>
+<ul class="simple">
+<li><p><strong>beam search</strong>: instead of the single best gate, each step keeps the
+<code class="docutils literal notranslate"><span class="pre">beam_width</span></code> most promising partial heads, each trying its few best gates,
+ranked by CNOTs spent plus the weight still to remove;</p></li>
+<li><p><strong>suffix resynthesis</strong>: any head, cut after any gate, leaves a suffix whose
+Clifford gates can be pushed into the residual, turning it into Pauli
+rotations in the frame of the cut. Those are synthesised again from the
+stabilizers of the state the prefix prepares, and the new head is kept if
+shorter (<a class="reference internal" href="../../api/qpu.html#mpstab.qpu.synthesis.search.resynthesize_suffix" title="mpstab.qpu.synthesis.search.resynthesize_suffix"><code class="xref py py-func docutils literal notranslate"><span class="pre">resynthesize_suffix()</span></code></a>). Repeated
+on random cuts and settings until the budget runs out, this is a
+large-neighbourhood search that never makes a head worse; the original
+circuit is one of its starting points;</p></li>
+<li><p><strong>two-qubit blocks</strong>: every run of gates acting on one pair of qubits is a
+two-qubit unitary, which never needs more than three CNOTs. Its invariants
+say how many it does need, and a block that has more is written again with
+that many (<a class="reference internal" href="../../api/qpu.html#mpstab.qpu.synthesis.blocks.consolidate_blocks" title="mpstab.qpu.synthesis.blocks.consolidate_blocks"><code class="xref py py-func docutils literal notranslate"><span class="pre">consolidate_blocks()</span></code></a>).</p></li>
+</ul>
+<p>Every head is also cleaned up of its single-qubit Cliffords: they move forward
+through the rotations, changing only their axes, merge, and are written as the
+shortest word before the two-qubit gates that stop them, or join the residual.</p>
+<p>The search depends on the strings, not on the angles: <code class="docutils literal notranslate"><span class="pre">HQSMPO</span></code> caches the
+head by structure and evaluates it at the current angles, so the budget is
+spent once per circuit, not once per set of parameters.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu</span><span class="w"> </span><span class="kn">import</span> <span class="n">SearchSynthesis</span>
+
+<span class="n">hs</span> <span class="o">=</span> <span class="n">HQSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">,</span> <span class="n">head_synthesis</span><span class="o">=</span><span class="n">SearchSynthesis</span><span class="p">(</span><span class="n">time_budget</span><span class="o">=</span><span class="mi">120</span><span class="p">))</span>
+</pre></div>
+</div>
 </section>
 <section id="usage">
 <h2>Usage<a class="headerlink" href="#usage" title="Link to this heading">¶</a></h2>
@@ -410,33 +489,38 @@ whole chain (a sum of <code class="docutils literal notranslate"><span class="pr
 </section>
 <section id="what-to-expect">
 <h2>What to expect<a class="headerlink" href="#what-to-expect" title="Link to this heading">¶</a></h2>
-<p>Two-qubit gates after compilation to a line of CZ-native qubits, 16 qubits,
-head = 80% of the rotations (in brackets, the whole original circuit). The
-last column also drops the rotations outside the light cone of a <code class="docutils literal notranslate"><span class="pre">Z</span></code> on the
-central qubit:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>                                    rustiq  original,  QuCLEAR  extraction  extraction
-                                            truncated                       + light cone
-kicked Ising, 8 steps       (240)     303      180       149        81          50
-parametric kicked Ising     (240)     630      180       173       164          92
-Trotter Ising, 8 steps      (240)     413      203       206       188         129
-random brickwork, 6 layers  (390)     954      282       306       399         291
+<p>Two-qubit gates of the head, all-to-all connectivity, for heads of 25%, 50%,
+75% and 100% of the rotations, against the two-qubit gates of the <strong>whole</strong>
+original circuit:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>                            original   rustiq            HQSMPO (extraction + prefix)
+                             (whole)   25%  50%  75% 100%   25%  50%  75% 100%
+hardware efficient, 12q, 4L      48      0   17   38   65     0   12   24   36
+brickwork HEA, 10q, 3L           30     11   53   70   93     5   13   20   30
+parametric kicked Ising, 10q     72     14   46   85  124     9   27   45   63
+kicked Ising, 10q, 4 steps       72      0   18   32   49     0    9   18   27
+Hamming-weight preserving, 8q   128     16   54   93  134    12   24   48   61
+Floquet, 8q, 3L                  84     19   53   74  102     7   18   20   30
+Heisenberg Trotter, 10q          162     15   40   69  104     4   20   38   58
+QAOA MaxCut, 10q, p=2            60     13   27   46   59     9   21   35   48
+random Clifford+RZ, 16q          320    126  299  466  609    53  153  221  294
+all eleven (two not shown)     1100    230  665 1087 1500   104  334  530  742
 </pre></div>
 </div>
+<p>Over all of them the head costs 0.09, 0.30, 0.48 and 0.67 times the whole
+original circuit, against 0.21, 0.60, 0.99 and 1.36 for rustiq. On a line of
+qubits, counting the SWAPs that route each CNOT, the extraction head costs about
+40% less than a greedy extraction that ignores the input state and the front.</p>
 <ul class="simple">
-<li><p>It pays where the circuit has a Clifford structure to extract (the kicked
-Ising chain near its Clifford point): the head is far shorter than the
-original circuit cut at the same place.</p></li>
-<li><p>Where every gate is already a rotation (Trotter), there is nothing to
-extract, and the head is about as long as the original, slightly shorter.</p></li>
-<li><p>On a random brickwork the rule is still worse than the original circuit:
-compare the candidates and keep the shortest.</p></li>
-<li><p>The light cone helps most on shallow circuits: at 20 qubits and 4 steps of
-the kicked Ising chain, the same head goes from 42 to 10 two-qubit gates.</p></li>
+<li><p>The gain is largest where a layer of rotations commutes (brickwork,
+Floquet): one gate lowers many strings at once.</p></li>
+<li><p>The input state makes the first layers nearly free, so short heads cost
+little.</p></li>
+<li><p>On a deep random circuit the prefix of the original circuit does the heavy
+lifting, and the extraction of the rest still beats it.</p></li>
 </ul>
-<p>“Original, truncated” is the original circuit up to the cut, which is itself a
-valid head. It is the reference a synthesis has to beat. The light cone could
-be applied to it as well: the comparison of the last column with the others
-is not like for like.</p>
+<p>A shorter head can leave a heavier residual: folded into the observable, it
+can raise the number of measurement settings of the <code class="docutils literal notranslate"><span class="pre">&quot;pauli&quot;</span></code> route or the
+variance of the <code class="docutils literal notranslate"><span class="pre">&quot;shadows&quot;</span></code> route with <code class="docutils literal notranslate"><span class="pre">tail_handling=&quot;fold&quot;</span></code>.</p>
 </section>
 </section>
 
@@ -506,6 +590,9 @@ is not like for like.</p>
 <li><a class="reference internal" href="#the-problem">The problem</a></li>
 <li><a class="reference internal" href="#the-idea-do-not-undo">The idea: do not undo</a></li>
 <li><a class="reference internal" href="#which-cnots">Which CNOTs</a></li>
+<li><a class="reference internal" href="#the-input-state-is-free-too">The input state is free too</a></li>
+<li><a class="reference internal" href="#a-prefix-of-the-original-circuit">A prefix of the original circuit</a></li>
+<li><a class="reference internal" href="#spending-more-time">Spending more time</a></li>
 <li><a class="reference internal" href="#usage">Usage</a></li>
 <li><a class="reference internal" href="#the-light-cone-of-the-observable">The light cone of the observable</a></li>
 <li><a class="reference internal" href="#what-to-expect">What to expect</a></li>

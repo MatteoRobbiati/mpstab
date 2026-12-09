@@ -318,10 +318,12 @@
 <span class="sd">    frame and ``L`` is a CNOT ladder chaining the parity of the support onto its</span>
 <span class="sd">    last qubit. Every gate is placed exactly, so nothing is left over and the</span>
 <span class="sd">    residual is the identity -- at the cost of ``2*(w-1)`` CNOTs per weight-``w``</span>
-<span class="sd">    rotation and no cancellation across rotations.</span>
+<span class="sd">    rotation and no cancellation across rotations. It is the reference the</span>
+<span class="sd">    other syntheses are checked against, so its head is left as built.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">name</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;cnot_ladder&quot;</span>
+    <span class="n">optimize</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_synthesize</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">):</span>
         <span class="n">head</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
@@ -338,7 +340,7 @@
 
             <span class="n">ladder</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">support</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">support</span><span class="p">[</span><span class="mi">1</span><span class="p">:]))</span>
             <span class="n">head</span><span class="o">.</span><span class="n">extend</span><span class="p">((</span><span class="s2">&quot;CNOT&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">q0</span><span class="p">,</span> <span class="n">q1</span><span class="p">])</span> <span class="k">for</span> <span class="n">q0</span><span class="p">,</span> <span class="n">q1</span> <span class="ow">in</span> <span class="n">ladder</span><span class="p">)</span>
-            <span class="n">head</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="s2">&quot;RZ&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">support</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]],</span> <span class="nb">float</span><span class="p">(</span><span class="n">angle</span><span class="p">)))</span>
+            <span class="n">head</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="s2">&quot;RZ&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">support</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]],</span> <span class="n">angle</span><span class="p">))</span>
             <span class="n">head</span><span class="o">.</span><span class="n">extend</span><span class="p">((</span><span class="s2">&quot;CNOT&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">q0</span><span class="p">,</span> <span class="n">q1</span><span class="p">])</span> <span class="k">for</span> <span class="n">q0</span><span class="p">,</span> <span class="n">q1</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">ladder</span><span class="p">))</span>
 
             <span class="k">for</span> <span class="n">qubit</span> <span class="ow">in</span> <span class="n">support</span><span class="p">:</span>

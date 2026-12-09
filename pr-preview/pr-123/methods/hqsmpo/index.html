@@ -364,17 +364,31 @@ which can also be run separately.</p>
 Pauli strings, which a device cannot run as such. A synthesiser
 (<code class="docutils literal notranslate"><span class="pre">head_synthesis</span></code>) turns it into native gates. All of them leave a
 Clifford <em>residual</em> at the end, which is never run: like <span class="math">\(C\)</span>, it is
-folded into the observable by the tableau. Three synthesisers are available:</p>
+folded into the observable by the tableau. The head runs on
+<span class="math">\(|0\dots0\rangle\)</span> and only the state it prepares matters, which the
+synthesisers use. Five are available:</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">&quot;extraction&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">ExtractionSynthesis</span></code>):
-Clifford extraction, dependency-free and aware of the device
-connectivity; see <a class="reference internal" href="clifford_extraction_synthesis.html"><span class="doc">Head Synthesis by Clifford Extraction</span></a>;</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">&quot;rustiq&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">RustiqSynthesis</span></code>, the
-default): rustiq’s Pauli-network synthesis, an optional dependency; see
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;extraction&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">ExtractionSynthesis</span></code>,
+the default): Clifford extraction aware of the input state,
+dependency-free and aware of the device connectivity; see
+<a class="reference internal" href="clifford_extraction_synthesis.html"><span class="doc">Head Synthesis by Clifford Extraction</span></a>;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;best&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">BestSynthesis</span></code>): runs
+extraction with more restarts and rustiq, keeps the shortest head;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;search&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">SearchSynthesis</span></code>): spends a
+time budget (seconds to minutes) on a beam search and on resynthesising
+suffixes of the best head, then shortens its two-qubit blocks;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;rustiq&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">RustiqSynthesis</span></code>):
+rustiq’s Pauli-network synthesis, an optional dependency; see
 <a class="reference internal" href="rustiq_resynthesis.html"><span class="doc">Hardware Resynthesis with rustiq</span></a>;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;cnot_ladder&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">CnotLadderSynthesis</span></code>):
 the textbook decomposition, with no residual.</p></li>
 </ul>
+<p>With <code class="docutils literal notranslate"><span class="pre">original_prefix=True</span></code> (the default) the heads that run a prefix of
+the original circuit and synthesise the rest compete too, so the head is
+never longer than the original circuit up to the cut.</p>
+<p>A head depends on the angles only through which of their combinations are
+multiples of <span class="math">\(\pi/2\)</span>: it is synthesised once per structure and
+evaluated at the current angles, so new parameters cost no new synthesis.</p>
 </li>
 <li><p><strong>Measurement.</strong> The device cannot measure an MPO directly. Two methods
 turn <span class="math">\(O_{\rm tail}\)</span> into circuits and shots:</p>
@@ -384,7 +398,12 @@ samples Pauli strings from the MPO and groups them into qubit-wise
 commuting measurement settings;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;shadows&quot;</span></code> (<a class="reference internal" href="../../api/qpu.html#mpstab.qpu.measurement.shadows.ClassicalShadows" title="mpstab.qpu.measurement.shadows.ClassicalShadows"><code class="xref py py-class docutils literal notranslate"><span class="pre">ClassicalShadows</span></code></a>)
 measures random single-qubit bases and contracts each snapshot with the
-MPO.</p></li>
+MPO. With <code class="docutils literal notranslate"><span class="pre">basis_probabilities=&quot;optimal&quot;</span></code> each qubit draws its basis
+with the probabilities that minimise the variance on this particular
+tail (locally biased shadows): a qubit where the tail is mostly
+<span class="math">\(Z\)</span> is measured mostly in <span class="math">\(Z\)</span>, and the variance
+<span class="math">\(\sum_P c_P^2 \prod_q 1/\beta_q(P_q)\)</span> is never above the uniform
+<span class="math">\(\sum_P c_P^2\, 3^{|P|}\)</span>.</p></li>
 </ul>
 <p>Both return an <code class="xref py py-class docutils literal notranslate"><span class="pre">ExpectationResult</span></code> with an
 error bar, <code class="docutils literal notranslate"><span class="pre">total_error</span></code>.</p>
@@ -438,9 +457,11 @@ whether an observable is best computed on a laptop, on a device, or split
 between the two, and which cuts to use. It needs a classical budget
 <span class="math">\(\chi_{\max}\)</span> (<code class="docutils literal notranslate"><span class="pre">max_bond_dimension</span></code>), the error rate <span class="math">\(\gamma\)</span> of
 the device per two-qubit gate, in the model where noise damps the signal by
-<span class="math">\(e^{-\gamma N_{2q}}\)</span>, and a target accuracy <span class="math">\(\varepsilon\)</span>. All its
-steps run classically, on the rotations in the light cone of the observable:</p>
-<ol class="arabic simple">
+<span class="math">\(e^{-\gamma N_{2q}}\)</span>, and a target accuracy <span class="math">\(\varepsilon\)</span>. Every
+option is held to the same standard, an error within <span class="math">\(\varepsilon\)</span>: the
+laptop’s from truncation, the device’s from shot noise. All the steps run
+classically, on the rotations in the light cone of the observable:</p>
+<ol class="arabic">
 <li><p><strong>Bounds.</strong> Two upper bounds on the bond dimension at every cut <span class="math">\(k\)</span>,
 computed from the dressed generators alone, whatever the angles: one for
 the head, as an MPS grown from <span class="math">\(|0\rangle\)</span>, and one for the tail, as
@@ -449,20 +470,93 @@ both sides of a bond can at most double the state’s Schmidt rank there and
 quadruple the operator’s, and the rank never exceeds the number of
 independent Pauli directions, over GF(2), on either side. The head bound
 grows with <span class="math">\(k\)</span> and the tail bound shrinks: if both fit in
-<span class="math">\(\chi_{\max}\)</span> at some cut, the verdict is <strong>classical</strong>.</p></li>
+<span class="math">\(\chi_{\max}\)</span> at some cut, the verdict is <strong>classical</strong>. This is the
+cheap exit.</p></li>
+<li><p><strong>Forward check.</strong> The bounds are worst cases. HSMPO evolves the
+light-cone rotations forward at <span class="math">\(\chi_{\max}\)</span> and at
+<span class="math">\(\chi_{\max}/2\)</span>, in the Clifford frame <code class="docutils literal notranslate"><span class="pre">clifford_frame=&quot;auto&quot;</span></code>
+picks, and
+<span class="math">\(\varepsilon_{\rm cl} = |\langle O\rangle_{\chi_{\max}} -
+\langle O\rangle_{\chi_{\max}/2}|\)</span> estimates the error of the first
+(0 if it is untruncated). The verdict is <strong>classical</strong> if</p>
+<div class="math-wrapper docutils container">
+<div class="math">
+\[\varepsilon_{\rm cl} \le s\,\varepsilon
+\quad\text{and}\quad
+F_{\chi_{\max}} \ge F_{\min},\]</div>
+</div>
+<p>with the safety factor <span class="math">\(s\)</span> = <code class="docutils literal notranslate"><span class="pre">classical_safety</span></code> (0.5 by default),
+<span class="math">\(F_{\chi_{\max}}\)</span> the truncation fidelity of the run at
+<span class="math">\(\chi_{\max}\)</span> (the product of the weights kept at each truncation)
+and <span class="math">\(F_{\min}\)</span> = <code class="docutils literal notranslate"><span class="pre">classical_min_fidelity</span></code> (0.99 by default).</p>
+<p>The two conditions answer different questions. The fidelity bounds the
+error of any observable, <span class="math">\(|\langle O\rangle_{\chi} - \langle
+O\rangle| \le 2\lVert O\rVert\sqrt{1-F}\)</span>, but that bound is far too loose
+to be the criterion: at <span class="math">\(\varepsilon = 10^{-2}\)</span> it asks for
+<span class="math">\(F \ge 0.99998\)</span>, while a local observable is usually accurate long
+before. <span class="math">\(\varepsilon_{\rm cl}\)</span> is the realistic estimate, but it
+measures convergence in <span class="math">\(\chi\)</span>, not distance from the exact value:
+it is small whenever the two runs agree, and two runs that both lose most
+of the state can agree on a wrong value. On an 8-qubit kicked Ising chain
+at <span class="math">\(\chi_{\max} = 2\)</span>, the runs at 2 and 1 agree to <span class="math">\(10^{-5}\)</span>
+and both miss <span class="math">\(\langle Z\rangle\)</span> by 0.07, with
+<span class="math">\(F_{\chi_{\max}} = 0.93\)</span>. So the fidelity is the gate and
+<span class="math">\(\varepsilon_{\rm cl}\)</span> the measure: a fidelity close to 1 says the
+truncation is mild, the regime where the step from
+<span class="math">\(\chi_{\max}/2\)</span> to <span class="math">\(\chi_{\max}\)</span> tracks the remaining error.
+On kicked-Ising, Trotterised Ising, Floquet, Hamming-weight-preserving
+and hardware-efficient circuits of 6 to 24 qubits, every run that passed
+<span class="math">\(\varepsilon_{\rm cl} \le s\,\varepsilon\)</span> but missed the exact value
+by more than <span class="math">\(\varepsilon\)</span> had <span class="math">\(F &lt; 0.97\)</span>; the default 0.99
+leaves a margin. <code class="docutils literal notranslate"><span class="pre">classical_check=&quot;bounds&quot;</span></code> skips this step and the
+exact split of step 3.</p>
+</li>
 <li><p><strong>Backward fold.</strong> The tail rotations are folded into the observable one
 at a time, from the last, at <span class="math">\(\chi_{\max}\)</span>. The first cut
 <span class="math">\(k^\ast\)</span> whose tail folds without truncation is usually much earlier
-than the bound predicts; if the fold reaches <span class="math">\(k=0\)</span>, the verdict is
-again <strong>classical</strong>. The fold also gives the single-shot variance
-<span class="math">\(\mathrm{Var}(k)\)</span> of every tail with <span class="math">\(k \ge k^\ast\)</span>.</p></li>
+than the bound predicts; if the fold reaches <span class="math">\(k=0\)</span>, or if the head
+of <span class="math">\(k^\ast\)</span> also evolves untruncated at <span class="math">\(\chi_{\max}\)</span> (an exact
+split), the verdict is again <strong>classical</strong>. The fold also gives the
+single-shot variance <span class="math">\(\mathrm{Var}(k)\)</span> of every tail with
+<span class="math">\(k \ge k^\ast\)</span>, for the ways a device can measure it. Pauli
+sampling keeps the strings of the tail drawn with probability
+<span class="math">\(c_P^2/\sum_Q c_Q^2\)</span>, folds the resynthesis residual into them,
+groups them into qubit-wise-commuting settings and splits the shots
+across the groups <span class="math">\(G\)</span> in proportion to <span class="math">\(\sqrt{V_G}\)</span>, with
+<span class="math">\(V_G = \sum_{P\in G} c_P^2\)</span>: its variance is
+<span class="math">\(\big(\sum_G \sqrt{V_G}\big)^2\)</span>. The sweep only bounds it, by
+<span class="math">\(\lVert c\rVert_1^2 \le \prod_j (|\cos\theta_j| + |\sin\theta_j|)^2\)</span>
+over the tail rotations, a bound that doubles with every large-angle
+rotation; at each priced cut the recipe builds the plan and takes its
+variance instead. If the sampled strings carry less than 99% of the
+tail’s weight the plan would be biased, so the recipe samples four times
+as many, up to 12800, and keeps the bound only if that is still not
+enough; <code class="docutils literal notranslate"><span class="pre">recipe.scores[i].string_samples</span></code> gives the number to pass as
+<code class="docutils literal notranslate"><span class="pre">PauliSampling(n_string_samples=...)</span></code> to build the priced plan. Classical shadows
+measure every qubit in a random Pauli basis, with variance
+<span class="math">\(\sum_P c_P^2\, 3^{|P|}\)</span>, computed exactly from the folded MPO: it
+grows with the weight of the strings rather than with their number, so it
+stays small on long tails that remain local, and blows up on tails of
+heavy strings. Locally biased shadows lower it further, to
+<span class="math">\(\sum_P c_P^2 \prod_q 1/\beta_q(P_q)\)</span> at the per-qubit basis
+probabilities <span class="math">\(\beta_q\)</span> that minimise it for this tail. None of the
+three wins everywhere; <code class="docutils literal notranslate"><span class="pre">variance=&quot;best&quot;</span></code> (the default) prices each cut
+with the smallest, and <code class="docutils literal notranslate"><span class="pre">recipe.scores</span></code> records which, as
+<code class="docutils literal notranslate"><span class="pre">&quot;pauli&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;shadows&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;biased_shadows&quot;</span></code>
+(<code class="docutils literal notranslate"><span class="pre">ClassicalShadows(basis_probabilities=&quot;optimal&quot;)</span></code>).</p></li>
 <li><p><strong>Shots.</strong> The heads of the cuts <span class="math">\(k \ge k^\ast\)</span> are resynthesised
 with <code class="docutils literal notranslate"><span class="pre">head_synthesis</span></code>, and each cut needs about
 <span class="math">\(N(k) = \mathrm{Var}(k)\, e^{2\gamma N_{2q}(k)} / \varepsilon^2\)</span>
 shots, against <span class="math">\(e^{2\gamma N_{2q}^{\rm orig}} / \varepsilon^2\)</span> for the
-original circuit. If the cut with the fewest shots beats the original
-circuit, the verdict is <strong>hybrid</strong> at that cut; otherwise it is
-<strong>quantum</strong>: run the original circuit.</p></li>
+original circuit, with <span class="math">\(N_{2q}^{\rm orig}\)</span> the two-qubit gates in the
+backward causal cone of the observable. If the cut with the fewest shots
+beats the original circuit, the verdict is <strong>frame</strong> when that cut is
+<span class="math">\(K\)</span>, the whole chain compiled in the Clifford frame with nothing
+folded, and <strong>hybrid</strong> when it is a true split, <span class="math">\(k &lt; K\)</span>. Otherwise
+it is <strong>quantum</strong>: run the original circuit.</p></li>
+<li><p><strong>Budget.</strong> If the best of these options needs more than <code class="docutils literal notranslate"><span class="pre">max_shots</span></code>
+shots (<span class="math">\(10^8\)</span> by default; <code class="docutils literal notranslate"><span class="pre">None</span></code> sets no budget), the verdict is
+<strong>infeasible</strong>: no option reaches <span class="math">\(\varepsilon\)</span>.</p></li>
 </ol>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span><span class="p">,</span> <span class="n">gates</span>
@@ -494,19 +588,26 @@ circuit, the verdict is <strong>hybrid</strong> at that cut; otherwise it is
 <span class="nb">print</span><span class="p">(</span><span class="n">recipe</span><span class="o">.</span><span class="n">verdict</span><span class="p">,</span> <span class="n">recipe</span><span class="o">.</span><span class="n">cut</span><span class="p">,</span> <span class="n">recipe</span><span class="o">.</span><span class="n">optimal_cuts</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">recipe</span><span class="o">.</span><span class="n">summary</span><span class="p">())</span>
 
-<span class="k">if</span> <span class="n">recipe</span><span class="o">.</span><span class="n">verdict</span> <span class="o">==</span> <span class="s2">&quot;hybrid&quot;</span><span class="p">:</span>
+<span class="k">if</span> <span class="n">recipe</span><span class="o">.</span><span class="n">verdict</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;hybrid&quot;</span><span class="p">,</span> <span class="s2">&quot;frame&quot;</span><span class="p">):</span>
     <span class="n">result</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">expectation_at_cut</span><span class="p">(</span><span class="s2">&quot;IIZIII&quot;</span><span class="p">,</span> <span class="n">recipe</span><span class="o">.</span><span class="n">cut</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;pauli&quot;</span><span class="p">,</span>
                                    <span class="n">epsilon</span><span class="o">=</span><span class="mf">1e-2</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">recipe.cut</span></code> is the cut to use, and <code class="docutils literal notranslate"><span class="pre">recipe.optimal_cuts</span></code> the ranges of
-cuts that support the verdict: for a hybrid verdict, the cuts whose shots are
-within <code class="docutils literal notranslate"><span class="pre">shot_tolerance</span></code> (2 by default) of the fewest; for a classical one,
-the cuts both bounds certify. <code class="docutils literal notranslate"><span class="pre">recipe.scores</span></code> lists every priced cut with
-its variance, head gates and shots. Cuts with the same light-cone rotations in
-their head are equivalent, so each score covers a range of cuts, and
-<code class="docutils literal notranslate"><span class="pre">n_cuts</span></code> caps how many of these ranges are resynthesised. The recipe prices
-the light-cone head, which is the one <code class="docutils literal notranslate"><span class="pre">HQSMPO(...,</span> <span class="pre">light_cone=True)</span></code> runs. It
+<p>Here HSMPO at <span class="math">\(\chi_{\max} = 2\)</span> is within <span class="math">\(10^{-4}\)</span> of the exact
+value, so the verdict is classical, although no bound certifies a classical
+cut. <code class="docutils literal notranslate"><span class="pre">recipe.classical_error</span></code>, <code class="docutils literal notranslate"><span class="pre">recipe.classical_fidelity</span></code> and
+<code class="docutils literal notranslate"><span class="pre">recipe.classical_seconds</span></code> hold the forward check. <code class="docutils literal notranslate"><span class="pre">recipe.cut</span></code> is the cut
+to use, and <code class="docutils literal notranslate"><span class="pre">recipe.optimal_cuts</span></code> the ranges of cuts that support the
+verdict: for a hybrid or frame verdict, the cuts whose shots are within
+<code class="docutils literal notranslate"><span class="pre">shot_tolerance</span></code> (2 by default) of the fewest; for a classical one, the cuts
+both bounds certify, <span class="math">\(K\)</span> for the forward check, or the cuts equivalent
+to <span class="math">\(k^\ast\)</span> for an exact split. <code class="docutils literal notranslate"><span class="pre">recipe.scores</span></code> lists every priced cut
+with its variance, head gates and shots. Cuts with the same light-cone
+rotations in their head are equivalent, so each score covers a range of cuts,
+and <code class="docutils literal notranslate"><span class="pre">n_cuts</span></code> caps how many of these ranges are resynthesised. The recipe
+prices the light-cone head, which is the one <code class="docutils literal notranslate"><span class="pre">HQSMPO(...,</span> <span class="pre">light_cone=True)</span></code>
+runs, and the original circuit on its causal cone;
+<code class="docutils literal notranslate"><span class="pre">recipe.original_two_qubit_gates_total</span></code> counts all its two-qubit gates. It
 takes a single Pauli string: for a Hamiltonian, run it on each term.</p>
 </section>
 </section>

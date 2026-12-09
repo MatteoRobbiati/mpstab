@@ -294,41 +294,71 @@
         <article role="main" id="furo-main-content">
           <h1>Source code for mpstab.qpu.synthesis.extraction</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">Head synthesis by Clifford extraction (the idea of QuCLEAR, arXiv:2408.13316).</span>
+<span class="sd">Head synthesis by Clifford extraction (the idea of QuCLEAR, arXiv:2408.13316),</span>
+<span class="sd">aware of the input state.</span>
 
-<span class="sd">Each rotation is reduced to a single qubit by a Clifford that is never undone</span>
-<span class="sd">but pushed through the rotations still to come. It needs no extra dependency and</span>
-<span class="sd">can be told the device connectivity, so that the CNOTs it chooses stay local.</span>
+<span class="sd">The Cliffords that bring the rotations down to single qubits are never undone:</span>
+<span class="sd">they are pushed through the rotations still to come and end up in the residual,</span>
+<span class="sd">folded into the observable. On top of that the synthesis knows the head starts</span>
+<span class="sd">from ``|0...0&gt;``: while a qubit is still in a single-qubit stabilizer state, a</span>
+<span class="sd">controlled Pauli conditioned on it is free, and a rotation axis that acts on it</span>
+<span class="sd">as its stabilizer drops from the rotation. It needs no extra dependency and can</span>
+<span class="sd">be told the device connectivity.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">HeadSynthesis</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">place_rotations</span>
-
-<span class="c1">#: The inverse of each Clifford gate an extraction skeleton is made of.</span>
-<span class="n">_EXTRACTION_INVERSE</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;H&quot;</span><span class="p">:</span> <span class="s2">&quot;H&quot;</span><span class="p">,</span> <span class="s2">&quot;SqrtX&quot;</span><span class="p">:</span> <span class="s2">&quot;SqrtXd&quot;</span><span class="p">,</span> <span class="s2">&quot;CNOT&quot;</span><span class="p">:</span> <span class="s2">&quot;CNOT&quot;</span><span class="p">}</span>
-
-
-<span class="c1">#: What :class:`ExtractionSynthesis` tries, keeping the cheapest:</span>
-<span class="c1">#: ``locality`` weighs how far apart the sites of the coming strings end up (it</span>
-<span class="c1">#: only matters with a connectivity), ``reorder`` lets a rotation overtake the</span>
-<span class="c1">#: ones it commutes with, ``lookahead`` is how many coming strings a CNOT is</span>
-<span class="c1">#: judged on. No single setting wins on every circuit.</span>
-<span class="n">EXTRACTION_STRATEGIES</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="p">{</span><span class="s2">&quot;locality&quot;</span><span class="p">:</span> <span class="mf">2.0</span><span class="p">,</span> <span class="s2">&quot;reorder&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">&quot;lookahead&quot;</span><span class="p">:</span> <span class="mi">8</span><span class="p">},</span>
-    <span class="p">{</span><span class="s2">&quot;locality&quot;</span><span class="p">:</span> <span class="mf">2.0</span><span class="p">,</span> <span class="s2">&quot;reorder&quot;</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span> <span class="s2">&quot;lookahead&quot;</span><span class="p">:</span> <span class="mi">8</span><span class="p">},</span>
-    <span class="p">{</span><span class="s2">&quot;locality&quot;</span><span class="p">:</span> <span class="mf">2.0</span><span class="p">,</span> <span class="s2">&quot;reorder&quot;</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span> <span class="s2">&quot;lookahead&quot;</span><span class="p">:</span> <span class="mi">4</span><span class="p">},</span>
-    <span class="p">{</span><span class="s2">&quot;locality&quot;</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span> <span class="s2">&quot;reorder&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">&quot;lookahead&quot;</span><span class="p">:</span> <span class="mi">8</span><span class="p">},</span>
-    <span class="p">{</span><span class="s2">&quot;locality&quot;</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span> <span class="s2">&quot;reorder&quot;</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span> <span class="s2">&quot;lookahead&quot;</span><span class="p">:</span> <span class="mi">8</span><span class="p">},</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.paulis</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">CODE</span><span class="p">,</span>
+    <span class="n">CONTROLLED_PAULIS</span><span class="p">,</span>
+    <span class="n">LABEL</span><span class="p">,</span>
+    <span class="n">PAIR_IMAGE</span><span class="p">,</span>
+    <span class="n">PAIR_SIGN</span><span class="p">,</span>
+    <span class="n">PAIR_WEIGHT_CHANGE</span><span class="p">,</span>
+    <span class="n">PHASE</span><span class="p">,</span>
+    <span class="n">controlled_pauli_gates</span><span class="p">,</span>
+    <span class="n">pauli_gates</span><span class="p">,</span>
+    <span class="n">pauli_rotation_gates</span><span class="p">,</span>
 <span class="p">)</span>
-
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.stabilizers</span><span class="w"> </span><span class="kn">import</span> <span class="n">StabilizerGroup</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">quarter_turns</span>
 
 <span class="c1">#: A CNOT between qubits at distance ``d`` costs about ``d - 1`` SWAPs more.</span>
 <span class="n">_SWAP_COST</span> <span class="o">=</span> <span class="mf">3.0</span>
+
+<span class="c1">#: The settings of the deterministic run; the restarts draw around them.</span>
+<span class="n">_DEFAULT_SETTINGS</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">&quot;lookahead_weight&quot;</span><span class="p">:</span> <span class="mf">0.3</span><span class="p">,</span>
+    <span class="s2">&quot;discount&quot;</span><span class="p">:</span> <span class="mf">0.85</span><span class="p">,</span>
+    <span class="s2">&quot;window&quot;</span><span class="p">:</span> <span class="mi">48</span><span class="p">,</span>
+    <span class="s2">&quot;locality&quot;</span><span class="p">:</span> <span class="mf">2.0</span><span class="p">,</span>
+<span class="p">}</span>
+
+<span class="c1">#: With a connectivity, how many of the best gates by weight are ranked again</span>
+<span class="c1">#: with the spread of the strings on the device.</span>
+<span class="n">_RERANK</span> <span class="o">=</span> <span class="mi">24</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_keep_first_table</span><span class="p">():</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    ``table[p, q, g]``: the controlled Pauli ``g`` on a pair carrying ``p, q``</span>
+<span class="sd">    leaves ``p`` alone on the first qubit.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">table</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">4</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">CONTROLLED_PAULIS</span><span class="p">)),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">):</span>
+            <span class="k">for</span> <span class="n">g</span><span class="p">,</span> <span class="p">(</span><span class="n">a_code</span><span class="p">,</span> <span class="n">b_code</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">CONTROLLED_PAULIS</span><span class="p">):</span>
+                <span class="n">table</span><span class="p">[</span><span class="n">p</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">g</span><span class="p">]</span> <span class="o">=</span> <span class="n">b_code</span> <span class="o">==</span> <span class="n">q</span> <span class="ow">and</span> <span class="n">a_code</span> <span class="o">!=</span> <span class="n">p</span>
+    <span class="k">return</span> <span class="n">table</span>
+
+
+<span class="n">_KEEP_FIRST</span> <span class="o">=</span> <span class="n">_keep_first_table</span><span class="p">()</span>
 
 
 <div class="viewcode-block" id="connectivity_distances">
@@ -336,7 +366,7 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">connectivity_distances</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    All-pairs distances of a device connectivity, as a ``nqubits x nqubits``</span>
-<span class="sd">    list, or ``None`` for all-to-all.</span>
+<span class="sd">    array, or ``None`` for all-to-all.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        connectivity: ``None`` (all-to-all), ``&quot;line&quot;`` (qubit ``q`` next to</span>
@@ -373,135 +403,540 @@
         <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">d</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">row</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;The connectivity graph is not connected.&quot;</span><span class="p">)</span>
         <span class="n">distances</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">distances</span></div>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">distances</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span></div>
 
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_extraction_skeleton</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">distances</span><span class="p">,</span> <span class="n">locality</span><span class="p">,</span> <span class="n">reorder</span><span class="p">,</span> <span class="n">lookahead</span><span class="p">,</span> <span class="n">discount</span><span class="o">=</span><span class="mf">0.7</span><span class="p">):</span>
+<div class="viewcode-block" id="merge_rotations">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.extraction.merge_rotations">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">merge_rotations</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The Clifford skeleton of one extraction strategy, and its estimated cost in</span>
-<span class="sd">    two-qubit gates on the device (a CNOT at distance ``d`` counts as</span>
-<span class="sd">    ``1 + 3 * (d - 1)``).</span>
+<span class="sd">    Merge every rotation into an earlier one about the same axis that it can</span>
+<span class="sd">    reach by commuting past the rotations in between, and drop the rotations</span>
+<span class="sd">    whose angle is a multiple of ``2 pi``.</span>
 
-<span class="sd">    Every string is carried as two bit masks (``x`` and ``z`` parts). For the</span>
-<span class="sd">    rotation in turn: single-qubit Cliffords take its string to all-``Z``, then</span>
-<span class="sd">    CNOTs between two sites of its support remove one site each until one is</span>
-<span class="sd">    left. Each CNOT is the one that leaves the coming strings touching those</span>
-<span class="sd">    sites lightest (and, with a connectivity, most local).</span>
+<span class="sd">    Whether a merged rotation is a Clifford, or the identity, is the one place</span>
+<span class="sd">    its angle matters (:func:`~mpstab.qpu.synthesis.utils.quarter_turns`, which</span>
+<span class="sd">    records the decision on symbolic angles).</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(codes, angles, turns)``: the merged rotations as an ``(m, nqubits)``</span>
+<span class="sd">        array of Pauli codes, their angles, and their quarter turns (``None``</span>
+<span class="sd">        unless a Clifford), in order.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">nqubits</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
-    <span class="n">xs</span> <span class="o">=</span> <span class="p">[</span><span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">q</span> <span class="k">for</span> <span class="n">q</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">&quot;XY&quot;</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">]</span>
-    <span class="n">zs</span> <span class="o">=</span> <span class="p">[</span><span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">q</span> <span class="k">for</span> <span class="n">q</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">&quot;ZY&quot;</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paulis</span><span class="p">]</span>
-    <span class="n">remaining</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">)))</span>
-    <span class="n">skeleton</span><span class="p">:</span> <span class="nb">list</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="n">estimated_cost</span> <span class="o">=</span> <span class="mf">0.0</span>
-    <span class="n">spread_cache</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="n">xs</span><span class="p">,</span> <span class="n">zs</span><span class="p">,</span> <span class="n">labels</span><span class="p">,</span> <span class="n">merged</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[],</span> <span class="p">[],</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">):</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">q</span> <span class="k">for</span> <span class="n">q</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">&quot;XY&quot;</span><span class="p">)</span>
+        <span class="n">z</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">q</span> <span class="k">for</span> <span class="n">q</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">&quot;ZY&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">x</span> <span class="o">|</span> <span class="n">z</span><span class="p">:</span>
+            <span class="k">continue</span>  <span class="c1"># a global phase</span>
+        <span class="n">target</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">labels</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">xs</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">==</span> <span class="n">x</span> <span class="ow">and</span> <span class="n">zs</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">==</span> <span class="n">z</span><span class="p">:</span>
+                <span class="n">target</span> <span class="o">=</span> <span class="n">k</span>
+                <span class="k">break</span>
+            <span class="k">if</span> <span class="p">((</span><span class="n">xs</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">z</span><span class="p">)</span><span class="o">.</span><span class="n">bit_count</span><span class="p">()</span> <span class="o">+</span> <span class="p">(</span><span class="n">zs</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">bit_count</span><span class="p">())</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="k">break</span>
+        <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">xs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+            <span class="n">zs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">z</span><span class="p">)</span>
+            <span class="n">labels</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">pauli</span><span class="o">.</span><span class="n">ljust</span><span class="p">(</span><span class="n">nqubits</span><span class="p">,</span> <span class="s2">&quot;I&quot;</span><span class="p">))</span>
+            <span class="n">merged</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">angle</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">merged</span><span class="p">[</span><span class="n">target</span><span class="p">]</span> <span class="o">=</span> <span class="n">merged</span><span class="p">[</span><span class="n">target</span><span class="p">]</span> <span class="o">+</span> <span class="n">angle</span>
+    <span class="n">turns</span> <span class="o">=</span> <span class="p">[</span><span class="n">quarter_turns</span><span class="p">(</span><span class="n">angle</span><span class="p">)</span> <span class="k">for</span> <span class="n">angle</span> <span class="ow">in</span> <span class="n">merged</span><span class="p">]</span>
+    <span class="n">keep</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">turn</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">turns</span><span class="p">)</span> <span class="k">if</span> <span class="n">turn</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">]</span>
+    <span class="n">codes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+        <span class="p">[[</span><span class="n">CODE</span><span class="p">[</span><span class="n">c</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">labels</span><span class="p">[</span><span class="n">i</span><span class="p">]]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">keep</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">keep</span><span class="p">),</span> <span class="n">nqubits</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">codes</span><span class="p">,</span> <span class="p">[</span><span class="n">merged</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">keep</span><span class="p">],</span> <span class="p">[</span><span class="n">turns</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">keep</span><span class="p">]</span></div>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">spread</span><span class="p">(</span><span class="n">mask</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Length of a tree joining the support of ``mask`` on the device.&quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="n">distances</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span> <span class="mi">0</span>
-        <span class="k">if</span> <span class="n">mask</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">spread_cache</span><span class="p">:</span>
-            <span class="n">sites</span> <span class="o">=</span> <span class="p">[</span><span class="n">q</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nqubits</span><span class="p">)</span> <span class="k">if</span> <span class="p">(</span><span class="n">mask</span> <span class="o">&gt;&gt;</span> <span class="n">q</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">]</span>
-            <span class="n">joined</span><span class="p">,</span> <span class="n">total</span> <span class="o">=</span> <span class="n">sites</span><span class="p">[:</span><span class="mi">1</span><span class="p">],</span> <span class="mi">0</span>
-            <span class="n">pending</span> <span class="o">=</span> <span class="n">sites</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_anticommutation</span><span class="p">(</span><span class="n">codes</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``(m, m)`` boolean matrix of which rotations anticommute.&quot;&quot;&quot;</span>
+    <span class="n">x</span> <span class="o">=</span> <span class="p">(</span><span class="n">codes</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+    <span class="n">z</span> <span class="o">=</span> <span class="p">(</span><span class="n">codes</span> <span class="o">&gt;&gt;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">((</span><span class="n">x</span> <span class="o">@</span> <span class="n">z</span><span class="o">.</span><span class="n">T</span> <span class="o">+</span> <span class="n">z</span> <span class="o">@</span> <span class="n">x</span><span class="o">.</span><span class="n">T</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">bool</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_anticommuting_rows</span><span class="p">(</span><span class="n">codes</span><span class="p">,</span> <span class="n">pauli</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Which rows of ``codes`` anticommute with the Pauli string ``pauli``.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="p">((</span><span class="n">codes</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">pauli</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:]</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">codes</span> <span class="o">!=</span> <span class="n">pauli</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:]))</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+        <span class="o">&amp;</span> <span class="mi">1</span>
+    <span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">bool</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_Extraction</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    One greedy run. The rotations still to place are carried, as Pauli codes</span>
+<span class="sd">    and signs, in the frame of the circuit emitted so far: placing them in that</span>
+<span class="sd">    frame and then the residual gives the target state.</span>
+
+<span class="sd">    At each step every rotation of weight one (after dropping the qubits on</span>
+<span class="sd">    which it acts as the stabilizer of a product qubit) is placed. Otherwise a</span>
+<span class="sd">    controlled Pauli is chosen that lowers the total weight of the front, the</span>
+<span class="sd">    rotations that commute with every earlier one still to place; the rotations</span>
+<span class="sd">    after the front weigh in, discounted. A controlled Pauli conditioned on a</span>
+<span class="sd">    product qubit leaves the state as it is, up to a Pauli: it goes to the</span>
+<span class="sd">    residual and costs nothing. When no gate lowers the front, the lightest</span>
+<span class="sd">    rotation of the front is brought down to one qubit.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">codes</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">turns</span><span class="p">,</span> <span class="n">distances</span><span class="p">,</span> <span class="n">settings</span><span class="p">,</span> <span class="n">rng</span><span class="p">,</span> <span class="n">stabilizers</span><span class="o">=</span><span class="kc">None</span>
+    <span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">codes</span> <span class="o">=</span> <span class="n">codes</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">signs</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">codes</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">angles</span> <span class="o">=</span> <span class="n">angles</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span> <span class="o">=</span> <span class="n">codes</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">distances</span> <span class="o">=</span> <span class="n">distances</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">settings</span> <span class="o">=</span> <span class="n">settings</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">rng</span> <span class="o">=</span> <span class="n">rng</span>
+
+        <span class="n">anticommuting</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">tril</span><span class="p">(</span><span class="n">_anticommutation</span><span class="p">(</span><span class="n">codes</span><span class="p">),</span> <span class="n">k</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">blockers</span> <span class="o">=</span> <span class="n">anticommuting</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">blocks</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">nonzero</span><span class="p">(</span><span class="n">anticommuting</span><span class="p">[:,</span> <span class="n">i</span><span class="p">])[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">codes</span><span class="p">))]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">alive</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">codes</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">quarter_turns</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">turns</span><span class="p">)</span>
+
+        <span class="c1"># what is known of the state: a group of its stabilizers</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">stabilizers</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">StabilizerGroup</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span> <span class="k">if</span> <span class="n">stabilizers</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">stabilizers</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">powers</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">object</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_spread_cache</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">head</span><span class="p">:</span> <span class="nb">list</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">residual_blocks</span><span class="p">:</span> <span class="nb">list</span> <span class="o">=</span> <span class="p">[]</span>  <span class="c1"># the last appended is applied first</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">depth</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">cost</span> <span class="o">=</span> <span class="mf">0.0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">focus</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">stalled</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">retired</span> <span class="o">=</span> <span class="mi">0</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">copy</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;An independent copy of the run, for a search to branch from.&quot;&quot;&quot;</span>
+        <span class="n">other</span> <span class="o">=</span> <span class="nb">object</span><span class="o">.</span><span class="fm">__new__</span><span class="p">(</span><span class="n">_Extraction</span><span class="p">)</span>
+        <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;codes&quot;</span><span class="p">,</span> <span class="s2">&quot;signs&quot;</span><span class="p">,</span> <span class="s2">&quot;blockers&quot;</span><span class="p">,</span> <span class="s2">&quot;alive&quot;</span><span class="p">,</span> <span class="s2">&quot;depth&quot;</span><span class="p">):</span>
+            <span class="nb">setattr</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">copy</span><span class="p">())</span>
+        <span class="n">other</span><span class="o">.</span><span class="n">head</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">head</span><span class="p">)</span>
+        <span class="n">other</span><span class="o">.</span><span class="n">residual_blocks</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">residual_blocks</span><span class="p">)</span>
+        <span class="n">other</span><span class="o">.</span><span class="n">stabilizers</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stabilizers</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">other</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">done</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">return</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">alive</span><span class="o">.</span><span class="n">any</span><span class="p">()</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">remaining_weight</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Sum of the weights beyond one of the rotations still to place.&quot;&quot;&quot;</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">alive</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">weights</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">key</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;How finished runs are ranked: CNOTs on the device, depth, gates.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cost</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">depth</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">initial</span><span class="o">=</span><span class="mi">0</span><span class="p">)),</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">head</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">result</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;``(head, residual)`` of a finished run.&quot;&quot;&quot;</span>
+        <span class="n">residual</span> <span class="o">=</span> <span class="p">[</span><span class="n">gate</span> <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">residual_blocks</span><span class="p">)</span> <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">block</span><span class="p">]</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">head</span><span class="p">,</span> <span class="n">residual</span>
+
+    <span class="c1"># ----------------------------------------------------------------- frame</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_conjugate</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">g</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Conjugate every rotation by the controlled Pauli ``g`` on ``(a, b)``.&quot;&quot;&quot;</span>
+        <span class="n">pair</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[:,</span> <span class="n">a</span><span class="p">]</span> <span class="o">+</span> <span class="mi">4</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[:,</span> <span class="n">b</span><span class="p">]</span>
+        <span class="n">image</span> <span class="o">=</span> <span class="n">PAIR_IMAGE</span><span class="p">[</span><span class="n">g</span><span class="p">,</span> <span class="n">pair</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">signs</span> <span class="o">*=</span> <span class="n">PAIR_SIGN</span><span class="p">[</span><span class="n">g</span><span class="p">,</span> <span class="n">pair</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[:,</span> <span class="n">a</span><span class="p">]</span> <span class="o">=</span> <span class="n">image</span> <span class="o">&amp;</span> <span class="mi">3</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[:,</span> <span class="n">b</span><span class="p">]</span> <span class="o">=</span> <span class="n">image</span> <span class="o">&gt;&gt;</span> <span class="mi">2</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_retire</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">alive</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">blockers</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">blocks</span><span class="p">[</span><span class="n">i</span><span class="p">]]</span> <span class="o">-=</span> <span class="mi">1</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">retired</span> <span class="o">+=</span> <span class="mi">1</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_absorb_clifford_rotation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i</span><span class="p">,</span> <span class="n">quarter_turns</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Move the Clifford rotation ``i`` into the residual: the rotations after</span>
+<span class="sd">        it are conjugated by it.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">pauli</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="n">k</span> <span class="o">=</span> <span class="n">quarter_turns</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">signs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="p">(</span><span class="o">-</span><span class="n">quarter_turns</span><span class="p">)</span> <span class="o">%</span> <span class="mi">4</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">residual_blocks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">pauli_rotation_gates</span><span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">k</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_retire</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nonzero</span><span class="p">(</span><span class="n">_anticommuting_rows</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">,</span> <span class="n">pauli</span><span class="p">)</span> <span class="o">&amp;</span> <span class="bp">self</span><span class="o">.</span><span class="n">alive</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">k</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">signs</span><span class="p">[</span><span class="n">rows</span><span class="p">]</span> <span class="o">*=</span> <span class="o">-</span><span class="mi">1</span>
+        <span class="k">elif</span> <span class="n">k</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">):</span>
+            <span class="c1"># R^dag Q R = -i sin(theta) Q P, for every Q anticommuting with P</span>
+            <span class="n">phase</span> <span class="o">=</span> <span class="n">PHASE</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">rows</span><span class="p">],</span> <span class="n">pauli</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:]]</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+            <span class="n">total</span> <span class="o">=</span> <span class="p">(</span><span class="n">phase</span> <span class="o">+</span> <span class="mi">3</span> <span class="o">+</span> <span class="p">(</span><span class="mi">2</span> <span class="k">if</span> <span class="n">k</span> <span class="o">==</span> <span class="mi">3</span> <span class="k">else</span> <span class="mi">0</span><span class="p">))</span> <span class="o">%</span> <span class="mi">4</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">signs</span><span class="p">[</span><span class="n">rows</span><span class="p">]</span> <span class="o">*=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">total</span> <span class="o">==</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">rows</span><span class="p">]</span> <span class="o">^=</span> <span class="n">pauli</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:]</span>
+
+    <span class="c1"># ------------------------------------------------------------- placement</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_reduced</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Rotation ``i`` as the lightest Pauli ``(x, z, sign)`` found acting on</span>
+<span class="sd">        the current state as it does.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">codes</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="nb">int</span><span class="p">((</span><span class="bp">self</span><span class="o">.</span><span class="n">powers</span> <span class="o">*</span> <span class="p">(</span><span class="n">codes</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+        <span class="n">z</span> <span class="o">=</span> <span class="nb">int</span><span class="p">((</span><span class="bp">self</span><span class="o">.</span><span class="n">powers</span> <span class="o">*</span> <span class="p">(</span><span class="n">codes</span> <span class="o">&gt;&gt;</span> <span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">stabilizers</span><span class="o">.</span><span class="n">reduce</span><span class="p">((</span><span class="n">x</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">signs</span><span class="p">[</span><span class="n">i</span><span class="p">])))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_effective_weight</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reduced</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">x</span> <span class="o">|</span> <span class="n">z</span><span class="p">)</span><span class="o">.</span><span class="n">bit_count</span><span class="p">()</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_place</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i</span><span class="p">):</span>
+        <span class="n">x</span><span class="p">,</span> <span class="n">z</span><span class="p">,</span> <span class="n">sign</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reduced</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_retire</span><span class="p">(</span><span class="n">i</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">x</span> <span class="o">|</span> <span class="n">z</span><span class="p">:</span>
+            <span class="k">return</span>  <span class="c1"># a global phase on the current state</span>
+        <span class="n">q</span> <span class="o">=</span> <span class="p">((</span><span class="n">x</span> <span class="o">|</span> <span class="n">z</span><span class="p">)</span> <span class="o">&amp;</span> <span class="o">-</span><span class="p">(</span><span class="n">x</span> <span class="o">|</span> <span class="n">z</span><span class="p">))</span><span class="o">.</span><span class="n">bit_length</span><span class="p">()</span> <span class="o">-</span> <span class="mi">1</span>
+        <span class="n">code</span> <span class="o">=</span> <span class="p">((</span><span class="n">x</span> <span class="o">&gt;&gt;</span> <span class="n">q</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">)</span> <span class="o">|</span> <span class="p">(((</span><span class="n">z</span> <span class="o">&gt;&gt;</span> <span class="n">q</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">)</span> <span class="o">&lt;&lt;</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">head</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="s2">&quot;R&quot;</span> <span class="o">+</span> <span class="n">LABEL</span><span class="p">[</span><span class="n">code</span><span class="p">],</span> <span class="p">[</span><span class="n">q</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">angles</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">*</span> <span class="nb">int</span><span class="p">(</span><span class="n">sign</span><span class="p">)))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">stabilizers</span><span class="o">.</span><span class="n">apply_rotation</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">code</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_drain</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Place every rotation of the front that is ready, until none is.&quot;&quot;&quot;</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">front</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nonzero</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">alive</span> <span class="o">&amp;</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">blockers</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[</span><span class="mi">0</span><span class="p">]</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">front</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">return</span>
+            <span class="n">cliffords</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">front</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">quarter_turns</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">cliffords</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_absorb_clifford_rotation</span><span class="p">(</span>
+                    <span class="n">cliffords</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">quarter_turns</span><span class="p">[</span><span class="n">cliffords</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span>
+                <span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="n">raw</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">front</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+            <span class="n">ready</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="n">i</span>
+                <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">front</span><span class="p">,</span> <span class="n">raw</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">w</span> <span class="o">&lt;=</span> <span class="mi">1</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_effective_weight</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">1</span>
+            <span class="p">]</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">ready</span><span class="p">:</span>
+                <span class="k">return</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_place</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">ready</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
+
+    <span class="c1"># ------------------------------------------------------------------ gates</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_free</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">a_code</span><span class="p">,</span> <span class="n">b_code</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        ``None`` if the controlled Pauli changes the state, else the Pauli</span>
+<span class="sd">        ``(code, qubit)`` it amounts to on it (code ``0``: the identity).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">local</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stabilizers</span><span class="o">.</span><span class="n">local</span>
+        <span class="k">if</span> <span class="n">local</span><span class="p">[</span><span class="n">a</span><span class="p">]</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">local</span><span class="p">[</span><span class="n">a</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">a_code</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">(</span><span class="n">b_code</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span> <span class="k">if</span> <span class="n">local</span><span class="p">[</span><span class="n">a</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">local</span><span class="p">[</span><span class="n">b</span><span class="p">]</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">local</span><span class="p">[</span><span class="n">b</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">b_code</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">(</span><span class="n">a_code</span><span class="p">,</span> <span class="n">a</span><span class="p">)</span> <span class="k">if</span> <span class="n">local</span><span class="p">[</span><span class="n">b</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">a</span><span class="p">)</span>
+        <span class="k">return</span> <span class="kc">None</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_apply</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">g</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">):</span>
+        <span class="n">a_code</span><span class="p">,</span> <span class="n">b_code</span> <span class="o">=</span> <span class="n">CONTROLLED_PAULIS</span><span class="p">[</span><span class="n">g</span><span class="p">]</span>
+        <span class="n">gates</span> <span class="o">=</span> <span class="n">controlled_pauli_gates</span><span class="p">(</span><span class="n">a_code</span><span class="p">,</span> <span class="n">b_code</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+        <span class="n">free</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_free</span><span class="p">(</span><span class="n">a_code</span><span class="p">,</span> <span class="n">b_code</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_conjugate</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">residual_blocks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">gates</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">free</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">pauli</span><span class="p">,</span> <span class="n">qubit</span> <span class="o">=</span> <span class="n">free</span>
+            <span class="k">if</span> <span class="n">pauli</span><span class="p">:</span>
+                <span class="n">codes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+                <span class="n">codes</span><span class="p">[</span><span class="n">qubit</span><span class="p">]</span> <span class="o">=</span> <span class="n">pauli</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">signs</span><span class="p">[</span><span class="n">_anticommuting_rows</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">,</span> <span class="n">codes</span><span class="p">)]</span> <span class="o">*=</span> <span class="o">-</span><span class="mi">1</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">residual_blocks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">pauli_gates</span><span class="p">(</span><span class="n">codes</span><span class="p">))</span>
+            <span class="k">return</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">head</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">gates</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">stabilizers</span><span class="o">.</span><span class="n">apply_controlled_pauli</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
+        <span class="n">level</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">depth</span><span class="p">[</span><span class="n">a</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">depth</span><span class="p">[</span><span class="n">b</span><span class="p">])</span> <span class="o">+</span> <span class="mi">1</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">depth</span><span class="p">[</span><span class="n">a</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">depth</span><span class="p">[</span><span class="n">b</span><span class="p">]</span> <span class="o">=</span> <span class="n">level</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">cost</span> <span class="o">+=</span> <span class="mf">1.0</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">distances</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">cost</span> <span class="o">+=</span> <span class="n">_SWAP_COST</span> <span class="o">*</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">distances</span><span class="p">[</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_scores</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">front</span><span class="p">,</span> <span class="n">later</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Weight change of the front, and of the front plus the discounted</span>
+<span class="sd">        rotations after it, under every controlled Pauli on every ordered pair:</span>
+<span class="sd">        two ``(n, n, 9)`` arrays.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">settings</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">settings</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">front</span><span class="p">,</span> <span class="n">later</span><span class="p">])</span>
+        <span class="n">lookahead</span> <span class="o">=</span> <span class="n">settings</span><span class="p">[</span><span class="s2">&quot;lookahead_weight&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">settings</span><span class="p">[</span><span class="s2">&quot;discount&quot;</span><span class="p">]</span> <span class="o">**</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span>
+            <span class="nb">len</span><span class="p">(</span><span class="n">later</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
+            <span class="p">[</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">r_</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">front</span><span class="p">)),</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">later</span><span class="p">))],</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">r_</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">front</span><span class="p">)),</span> <span class="n">lookahead</span><span class="p">],</span>
+            <span class="p">]</span>
+        <span class="p">)</span>
+        <span class="n">onehot</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">eye</span><span class="p">(</span><span class="mi">4</span><span class="p">)[</span><span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">rows</span><span class="p">]]</span>  <span class="c1"># (r, n, 4)</span>
+        <span class="n">histogram</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span>
+            <span class="s2">&quot;wr,rai,rbj-&gt;wabji&quot;</span><span class="p">,</span> <span class="n">weights</span><span class="p">,</span> <span class="n">onehot</span><span class="p">,</span> <span class="n">onehot</span><span class="p">,</span> <span class="n">optimize</span><span class="o">=</span><span class="kc">True</span>
+        <span class="p">)</span>
+        <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span>
+        <span class="n">change</span> <span class="o">=</span> <span class="n">histogram</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="mi">16</span><span class="p">)</span> <span class="o">@</span> <span class="n">PAIR_WEIGHT_CHANGE</span><span class="o">.</span><span class="n">T</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_scored</span> <span class="o">=</span> <span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">weights</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+        <span class="k">return</span> <span class="n">change</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">change</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_free_mask</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="n">a_codes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">a</span> <span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">CONTROLLED_PAULIS</span><span class="p">])</span>
+        <span class="n">b_codes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">b</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">CONTROLLED_PAULIS</span><span class="p">])</span>
+        <span class="n">local</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span> <span class="k">if</span> <span class="n">l</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">l</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">stabilizers</span><span class="o">.</span><span class="n">local</span><span class="p">])</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">local</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">==</span> <span class="n">a_codes</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="p">:])</span> <span class="o">|</span> <span class="p">(</span>
+            <span class="n">local</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">==</span> <span class="n">b_codes</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="p">:]</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_ranked</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">front_change</span><span class="p">,</span> <span class="n">total_change</span><span class="p">,</span> <span class="n">free</span><span class="p">,</span> <span class="n">paid</span><span class="p">,</span> <span class="n">count</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The ``count`` best gates ``(g, a, b)``: among the ``free`` candidates by</span>
+<span class="sd">        the weight change, if any, else among the ``paid`` ones by the weight</span>
+<span class="sd">        change per CNOT. With a connectivity the best few are ranked again with</span>
+<span class="sd">        the spread of the strings on the device (:meth:`_locality_change`).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span>
+        <span class="n">noise</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">settings</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;noise&quot;</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+        <span class="n">cost</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">((</span><span class="n">n</span><span class="p">,</span> <span class="n">n</span><span class="p">))</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">distances</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="mf">1.0</span> <span class="o">+</span> <span class="n">_SWAP_COST</span> <span class="o">*</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">distances</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">free</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+            <span class="n">score</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">free</span><span class="p">,</span> <span class="n">total_change</span> <span class="o">-</span> <span class="mf">1e-6</span> <span class="o">*</span> <span class="n">front_change</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">)</span>
+            <span class="n">cost</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">((</span><span class="n">n</span><span class="p">,</span> <span class="n">n</span><span class="p">))</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">level</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">depth</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">depth</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:])</span>
+            <span class="n">score</span> <span class="o">=</span> <span class="n">total_change</span> <span class="o">/</span> <span class="n">cost</span><span class="p">[:,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">-</span> <span class="mf">1e-6</span> <span class="o">*</span> <span class="n">front_change</span>
+            <span class="n">score</span> <span class="o">=</span> <span class="n">score</span> <span class="o">+</span> <span class="mf">1e-3</span> <span class="o">*</span> <span class="n">level</span><span class="p">[:,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span>
+            <span class="n">score</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">paid</span><span class="p">,</span> <span class="n">score</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">noise</span><span class="p">:</span>
+            <span class="n">score</span> <span class="o">=</span> <span class="n">score</span> <span class="o">+</span> <span class="n">noise</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">rng</span><span class="o">.</span><span class="n">random</span><span class="p">(</span><span class="n">score</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+        <span class="n">flat</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">argsort</span><span class="p">(</span><span class="n">score</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="kc">None</span><span class="p">)[:</span> <span class="nb">max</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="n">_RERANK</span><span class="p">)]</span>
+        <span class="n">flat</span> <span class="o">=</span> <span class="n">flat</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">score</span><span class="o">.</span><span class="n">ravel</span><span class="p">()[</span><span class="n">flat</span><span class="p">])]</span>
+        <span class="n">ranked</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">rows</span><span class="p">,</span> <span class="n">weights</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scored</span>
+        <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">flat</span><span class="p">:</span>
+            <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">g</span> <span class="o">=</span> <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">unravel_index</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">score</span><span class="o">.</span><span class="n">shape</span><span class="p">))</span>
+            <span class="n">value</span> <span class="o">=</span> <span class="n">score</span><span class="p">[</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">g</span><span class="p">]</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">distances</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">):</span>
+                <span class="n">locality</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_locality_change</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">weights</span><span class="p">)</span>
+                <span class="n">value</span> <span class="o">+=</span> <span class="bp">self</span><span class="o">.</span><span class="n">settings</span><span class="p">[</span><span class="s2">&quot;locality&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">locality</span> <span class="o">/</span> <span class="n">cost</span><span class="p">[</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">]</span>
+            <span class="n">ranked</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">value</span><span class="p">,</span> <span class="n">g</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">))</span>
+        <span class="n">ranked</span><span class="o">.</span><span class="n">sort</span><span class="p">()</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">gate</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">ranked</span><span class="p">[:</span><span class="n">count</span><span class="p">]]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_spread</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mask</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Length of a tree joining the support ``mask`` on the device, beyond the</span>
+<span class="sd">        ``w - 1`` of adjacent sites: the routing a string would need.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">mask</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_spread_cache</span><span class="p">:</span>
+            <span class="n">sites</span> <span class="o">=</span> <span class="p">[</span><span class="n">q</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span> <span class="k">if</span> <span class="p">(</span><span class="n">mask</span> <span class="o">&gt;&gt;</span> <span class="n">q</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">]</span>
+            <span class="n">total</span><span class="p">,</span> <span class="n">joined</span><span class="p">,</span> <span class="n">pending</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span> <span class="n">sites</span><span class="p">[:</span><span class="mi">1</span><span class="p">],</span> <span class="n">sites</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
             <span class="k">while</span> <span class="n">pending</span><span class="p">:</span>  <span class="c1"># Prim: attach the closest site left</span>
-                <span class="n">best</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">pending</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">q</span><span class="p">:</span> <span class="nb">min</span><span class="p">(</span><span class="n">distances</span><span class="p">[</span><span class="n">q</span><span class="p">][</span><span class="n">j</span><span class="p">]</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">joined</span><span class="p">))</span>
-                <span class="n">total</span> <span class="o">+=</span> <span class="nb">min</span><span class="p">(</span><span class="n">distances</span><span class="p">[</span><span class="n">best</span><span class="p">][</span><span class="n">j</span><span class="p">]</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">joined</span><span class="p">)</span>
+                <span class="n">distance</span><span class="p">,</span> <span class="n">best</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span>
+                    <span class="p">(</span><span class="nb">min</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">distances</span><span class="p">[</span><span class="n">q</span><span class="p">,</span> <span class="n">j</span><span class="p">]</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">joined</span><span class="p">),</span> <span class="n">q</span><span class="p">)</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">pending</span>
+                <span class="p">)</span>
+                <span class="n">total</span> <span class="o">+=</span> <span class="n">distance</span>
                 <span class="n">joined</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">best</span><span class="p">)</span>
                 <span class="n">pending</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">best</span><span class="p">)</span>
-            <span class="n">spread_cache</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span> <span class="o">=</span> <span class="n">total</span>
-        <span class="k">return</span> <span class="n">spread_cache</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_spread_cache</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span> <span class="o">=</span> <span class="n">total</span> <span class="o">-</span> <span class="nb">max</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">sites</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_spread_cache</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">string_cost</span><span class="p">(</span><span class="n">mask</span><span class="p">):</span>
-        <span class="n">weight</span> <span class="o">=</span> <span class="n">mask</span><span class="o">.</span><span class="n">bit_count</span><span class="p">()</span>
-        <span class="k">if</span> <span class="n">weight</span> <span class="o">&lt;</span> <span class="mi">2</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">locality</span> <span class="ow">or</span> <span class="n">distances</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">weight</span>
-        <span class="k">return</span> <span class="n">weight</span> <span class="o">+</span> <span class="n">locality</span> <span class="o">*</span> <span class="p">(</span><span class="n">spread</span><span class="p">(</span><span class="n">mask</span><span class="p">)</span> <span class="o">-</span> <span class="p">(</span><span class="n">weight</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_locality_change</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">g</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">weights</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Weighted change of the spread of ``rows`` under the gate.&quot;&quot;&quot;</span>
+        <span class="n">codes</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">rows</span><span class="p">]</span>
+        <span class="n">touched</span> <span class="o">=</span> <span class="p">(</span><span class="n">codes</span><span class="p">[:,</span> <span class="n">a</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span> <span class="o">|</span> <span class="p">(</span><span class="n">codes</span><span class="p">[:,</span> <span class="n">b</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span>
+        <span class="n">change</span> <span class="o">=</span> <span class="mf">0.0</span>
+        <span class="k">for</span> <span class="n">row</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nonzero</span><span class="p">(</span><span class="n">touched</span><span class="p">)[</span><span class="mi">0</span><span class="p">],</span> <span class="n">weights</span><span class="p">[</span><span class="n">touched</span><span class="p">]):</span>
+            <span class="n">support</span> <span class="o">=</span> <span class="n">codes</span><span class="p">[</span><span class="n">row</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">0</span>
+            <span class="n">before</span> <span class="o">=</span> <span class="nb">int</span><span class="p">((</span><span class="bp">self</span><span class="o">.</span><span class="n">powers</span> <span class="o">*</span> <span class="n">support</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+            <span class="n">pair</span> <span class="o">=</span> <span class="n">codes</span><span class="p">[</span><span class="n">row</span><span class="p">,</span> <span class="n">a</span><span class="p">]</span> <span class="o">+</span> <span class="mi">4</span> <span class="o">*</span> <span class="n">codes</span><span class="p">[</span><span class="n">row</span><span class="p">,</span> <span class="n">b</span><span class="p">]</span>
+            <span class="n">image</span> <span class="o">=</span> <span class="n">PAIR_IMAGE</span><span class="p">[</span><span class="n">g</span><span class="p">,</span> <span class="n">pair</span><span class="p">]</span>
+            <span class="n">after</span> <span class="o">=</span> <span class="n">before</span> <span class="o">&amp;</span> <span class="o">~</span><span class="p">((</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">a</span><span class="p">)</span> <span class="o">|</span> <span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">b</span><span class="p">))</span>
+            <span class="n">after</span> <span class="o">|=</span> <span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">a</span><span class="p">)</span> <span class="k">if</span> <span class="n">image</span> <span class="o">&amp;</span> <span class="mi">3</span> <span class="k">else</span> <span class="mi">0</span>
+            <span class="n">after</span> <span class="o">|=</span> <span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">b</span><span class="p">)</span> <span class="k">if</span> <span class="n">image</span> <span class="o">&gt;&gt;</span> <span class="mi">2</span> <span class="k">else</span> <span class="mi">0</span>
+            <span class="n">change</span> <span class="o">+=</span> <span class="n">weight</span> <span class="o">*</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_spread</span><span class="p">(</span><span class="n">after</span><span class="p">)</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">_spread</span><span class="p">(</span><span class="n">before</span><span class="p">))</span>
+        <span class="k">return</span> <span class="n">change</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">apply</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">qubits</span><span class="p">,</span> <span class="n">strings</span><span class="p">):</span>
-        <span class="n">skeleton</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">name</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">qubits</span><span class="p">)))</span>
-        <span class="k">if</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;H&quot;</span><span class="p">:</span>
-            <span class="n">bit</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">qubits</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">strings</span><span class="p">:</span>
-                <span class="k">if</span> <span class="nb">bool</span><span class="p">(</span><span class="n">xs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">bit</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">zs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">bit</span><span class="p">):</span>
-                    <span class="n">xs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">^=</span> <span class="n">bit</span>
-                    <span class="n">zs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">^=</span> <span class="n">bit</span>
-        <span class="k">elif</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;SqrtX&quot;</span><span class="p">:</span>  <span class="c1"># X -&gt; X, Y -&gt; Z, Z -&gt; Y, up to signs</span>
-            <span class="n">bit</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">qubits</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">strings</span><span class="p">:</span>
-                <span class="k">if</span> <span class="n">zs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">bit</span><span class="p">:</span>
-                    <span class="n">xs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">^=</span> <span class="n">bit</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_focus_gates</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rows</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The controlled Paulis that take one qubit off the support of one of</span>
+<span class="sd">        ``rows``, as an ``(n, n, 9)`` mask.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span>
+        <span class="n">allowed</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">n</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">CONTROLLED_PAULIS</span><span class="p">)),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">:</span>
+            <span class="c1"># the raw support, whose weight each of these gates lowers by one</span>
+            <span class="n">codes</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+            <span class="n">support</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nonzero</span><span class="p">(</span><span class="n">codes</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+            <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">support</span><span class="p">:</span>
+                <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">support</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">a</span> <span class="o">!=</span> <span class="n">b</span><span class="p">:</span>
+                        <span class="c1"># keeps a: B is the Pauli on b, A anticommutes with the one on a</span>
+                        <span class="n">allowed</span><span class="p">[</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">]</span> <span class="o">|=</span> <span class="n">_KEEP_FIRST</span><span class="p">[</span><span class="n">codes</span><span class="p">[</span><span class="n">a</span><span class="p">],</span> <span class="n">codes</span><span class="p">[</span><span class="n">b</span><span class="p">]]</span>
+        <span class="k">return</span> <span class="n">allowed</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">candidates</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">count</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Place what is ready, then the ``count`` best next gates ``(g, a, b)``</span>
+<span class="sd">        (none once every rotation is placed).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_drain</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">done</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[]</span>
+        <span class="n">window</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">settings</span><span class="p">[</span><span class="s2">&quot;window&quot;</span><span class="p">]</span>
+        <span class="n">off_diagonal</span> <span class="o">=</span> <span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">eye</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)[:,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">focus</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">alive</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">focus</span><span class="p">]:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">focus</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="n">front</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nonzero</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">alive</span> <span class="o">&amp;</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">blockers</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="n">later</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nonzero</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">alive</span> <span class="o">&amp;</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">blockers</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">))[</span><span class="mi">0</span><span class="p">][:</span><span class="n">window</span><span class="p">]</span>
+        <span class="n">front_change</span><span class="p">,</span> <span class="n">total_change</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scores</span><span class="p">(</span><span class="n">front</span><span class="p">[:</span><span class="n">window</span><span class="p">],</span> <span class="n">later</span><span class="p">)</span>
+        <span class="c1"># progress: rotations retired, else steps without one</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">stalled</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="mi">0</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">retired</span> <span class="o">!=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;_seen&quot;</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">stalled</span> <span class="o">+</span> <span class="mi">1</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_seen</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">retired</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">focus</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">stalled</span> <span class="o">&gt;</span> <span class="mi">2</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">:</span>
+            <span class="n">weights</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_effective_weight</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">front</span><span class="p">[:</span><span class="n">window</span><span class="p">]]</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">focus</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">front</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">argmin</span><span class="p">(</span><span class="n">weights</span><span class="p">))])</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">focus</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">allowed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_focus_gates</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">focus</span><span class="p">])</span>
+            <span class="n">free</span><span class="p">,</span> <span class="n">paid</span> <span class="o">=</span> <span class="n">allowed</span> <span class="o">&amp;</span> <span class="bp">self</span><span class="o">.</span><span class="n">_free_mask</span><span class="p">(),</span> <span class="n">allowed</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="n">control</span><span class="p">,</span> <span class="n">target</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">qubits</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">qubits</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
-            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">strings</span><span class="p">:</span>
-                <span class="k">if</span> <span class="n">xs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">control</span><span class="p">:</span>
-                    <span class="n">xs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">^=</span> <span class="n">target</span>
-                <span class="k">if</span> <span class="n">zs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">target</span><span class="p">:</span>
-                    <span class="n">zs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">^=</span> <span class="n">control</span>
+            <span class="n">lowering</span> <span class="o">=</span> <span class="p">(</span><span class="n">front_change</span> <span class="o">&lt;</span> <span class="o">-</span><span class="mf">1e-9</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">off_diagonal</span>
+            <span class="n">free</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_free_mask</span><span class="p">()</span> <span class="o">&amp;</span> <span class="n">off_diagonal</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">settings</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;free_progress&quot;</span><span class="p">,</span> <span class="kc">True</span><span class="p">):</span>
+                <span class="c1"># a free gate that lowers one of the lightest rotations</span>
+                <span class="n">weights</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">front</span><span class="p">[:</span><span class="n">window</span><span class="p">]]</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+                <span class="n">lightest</span> <span class="o">=</span> <span class="n">front</span><span class="p">[:</span><span class="n">window</span><span class="p">][</span><span class="n">weights</span> <span class="o">==</span> <span class="n">weights</span><span class="o">.</span><span class="n">min</span><span class="p">()]</span>
+                <span class="n">free</span> <span class="o">&amp;=</span> <span class="n">lowering</span> <span class="o">|</span> <span class="bp">self</span><span class="o">.</span><span class="n">_focus_gates</span><span class="p">(</span><span class="n">lightest</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">free</span> <span class="o">&amp;=</span> <span class="n">lowering</span>
+            <span class="n">paid</span> <span class="o">=</span> <span class="n">lowering</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">free</span><span class="o">.</span><span class="n">any</span><span class="p">()</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">paid</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+                <span class="n">weights</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_effective_weight</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">front</span><span class="p">[:</span><span class="n">window</span><span class="p">]]</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">focus</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">front</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">argmin</span><span class="p">(</span><span class="n">weights</span><span class="p">))])</span>
+                <span class="n">paid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_focus_gates</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">focus</span><span class="p">])</span>
+                <span class="n">free</span> <span class="o">=</span> <span class="n">paid</span> <span class="o">&amp;</span> <span class="bp">self</span><span class="o">.</span><span class="n">_free_mask</span><span class="p">()</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ranked</span><span class="p">(</span><span class="n">front_change</span><span class="p">,</span> <span class="n">total_change</span><span class="p">,</span> <span class="n">free</span><span class="p">,</span> <span class="n">paid</span><span class="p">,</span> <span class="n">count</span><span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">anticommute</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">j</span><span class="p">):</span>
-        <span class="k">return</span> <span class="p">((</span><span class="n">xs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">zs</span><span class="p">[</span><span class="n">j</span><span class="p">])</span><span class="o">.</span><span class="n">bit_count</span><span class="p">()</span> <span class="o">+</span> <span class="p">(</span><span class="n">zs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&amp;</span> <span class="n">xs</span><span class="p">[</span><span class="n">j</span><span class="p">])</span><span class="o">.</span><span class="n">bit_count</span><span class="p">())</span> <span class="o">&amp;</span> <span class="mi">1</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">apply</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">gate</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Take the gate ``(g, a, b)``.&quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_apply</span><span class="p">(</span><span class="o">*</span><span class="n">gate</span><span class="p">)</span>
 
-    <span class="k">while</span> <span class="n">remaining</span><span class="p">:</span>
-        <span class="n">pick</span> <span class="o">=</span> <span class="mi">0</span>
-        <span class="k">if</span> <span class="n">reorder</span><span class="p">:</span>  <span class="c1"># a rotation may overtake the ones it commutes with</span>
-            <span class="n">front</span> <span class="o">=</span> <span class="p">[</span>
-                <span class="n">k</span>
-                <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">remaining</span><span class="p">[:</span><span class="mi">24</span><span class="p">])</span>
-                <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">anticommute</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">j</span><span class="p">)</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">remaining</span><span class="p">[:</span><span class="n">k</span><span class="p">])</span>
-            <span class="p">]</span>
-            <span class="c1"># the cheapest of them first: lightest, and with a connectivity</span>
-            <span class="c1"># most local, so that a commuting block is reduced from its easy end</span>
-            <span class="n">pick</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span>
-                <span class="n">front</span><span class="p">,</span>
-                <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">k</span><span class="p">:</span> <span class="p">(</span><span class="n">string_cost</span><span class="p">(</span><span class="n">xs</span><span class="p">[</span><span class="n">remaining</span><span class="p">[</span><span class="n">k</span><span class="p">]]</span> <span class="o">|</span> <span class="n">zs</span><span class="p">[</span><span class="n">remaining</span><span class="p">[</span><span class="n">k</span><span class="p">]]),</span> <span class="n">k</span><span class="p">),</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Greedy to the end: ``(head, residual)``.&quot;&quot;&quot;</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">gates</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">candidates</span><span class="p">()</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">gates</span><span class="p">:</span>
+                <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">result</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">gates</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_beam</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">width</span><span class="p">,</span> <span class="n">branch</span><span class="p">,</span> <span class="n">heuristic</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Beam search over the runs branching from ``root``: at each step every run</span>
+<span class="sd">    in the beam tries its ``branch`` best gates, and the ``width`` children of</span>
+<span class="sd">    least ``cost + heuristic * remaining weight`` are kept. The best finished</span>
+<span class="sd">    run.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">beam</span><span class="p">,</span> <span class="n">best</span> <span class="o">=</span> <span class="p">[</span><span class="n">root</span><span class="p">],</span> <span class="kc">None</span>
+    <span class="k">while</span> <span class="n">beam</span><span class="p">:</span>
+        <span class="n">children</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">run</span> <span class="ow">in</span> <span class="n">beam</span><span class="p">:</span>
+            <span class="n">gates</span> <span class="o">=</span> <span class="n">run</span><span class="o">.</span><span class="n">candidates</span><span class="p">(</span><span class="n">branch</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">gates</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">best</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">run</span><span class="o">.</span><span class="n">key</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">best</span><span class="o">.</span><span class="n">key</span><span class="p">():</span>
+                    <span class="n">best</span> <span class="o">=</span> <span class="n">run</span>
+                <span class="k">continue</span>
+            <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">gates</span><span class="p">:</span>
+                <span class="n">child</span> <span class="o">=</span> <span class="n">run</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+                <span class="n">child</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">gate</span><span class="p">)</span>
+                <span class="n">children</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">child</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">best</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">children</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">children</span> <span class="k">if</span> <span class="n">c</span><span class="o">.</span><span class="n">cost</span> <span class="o">&lt;</span> <span class="n">best</span><span class="o">.</span><span class="n">cost</span><span class="p">]</span>
+        <span class="n">scored</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">seen</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">children</span><span class="p">:</span>
+            <span class="n">value</span> <span class="o">=</span> <span class="n">child</span><span class="o">.</span><span class="n">cost</span> <span class="o">+</span> <span class="n">heuristic</span> <span class="o">*</span> <span class="n">child</span><span class="o">.</span><span class="n">remaining_weight</span><span class="p">()</span>
+            <span class="n">signature</span> <span class="o">=</span> <span class="p">(</span><span class="n">child</span><span class="o">.</span><span class="n">cost</span><span class="p">,</span> <span class="n">child</span><span class="o">.</span><span class="n">retired</span><span class="p">,</span> <span class="n">child</span><span class="o">.</span><span class="n">codes</span><span class="p">[</span><span class="n">child</span><span class="o">.</span><span class="n">alive</span><span class="p">]</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>
+            <span class="k">if</span> <span class="n">signature</span> <span class="ow">in</span> <span class="n">seen</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="n">seen</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">signature</span><span class="p">)</span>
+            <span class="n">scored</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">value</span><span class="p">,</span> <span class="nb">id</span><span class="p">(</span><span class="n">child</span><span class="p">),</span> <span class="n">child</span><span class="p">))</span>
+        <span class="n">scored</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">item</span><span class="p">:</span> <span class="n">item</span><span class="p">[:</span><span class="mi">2</span><span class="p">])</span>
+        <span class="n">beam</span> <span class="o">=</span> <span class="p">[</span><span class="n">child</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">child</span> <span class="ow">in</span> <span class="n">scored</span><span class="p">[:</span><span class="n">width</span><span class="p">]]</span>
+    <span class="k">return</span> <span class="n">best</span>
+
+
+<div class="viewcode-block" id="extract">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.extraction.extract">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">extract</span><span class="p">(</span>
+    <span class="n">paulis</span><span class="p">,</span>
+    <span class="n">angles</span><span class="p">,</span>
+    <span class="n">nqubits</span><span class="p">,</span>
+    <span class="n">connectivity</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">restarts</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+    <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+    <span class="n">stabilizers</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">beam_width</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+    <span class="n">beam_branch</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The cheapest head of two deterministic runs and of ``restarts`` randomised</span>
+<span class="sd">    ones, as ``(head, residual)``; cost is the two-qubit gates on the device,</span>
+<span class="sd">    then their depth, then the gate count.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        stabilizers: a :class:`~mpstab.qpu.synthesis.stabilizers.StabilizerGroup`</span>
+<span class="sd">            of the state the head starts from (default: that of ``|0...0&gt;``).</span>
+<span class="sd">        beam_width: with a positive width, also run a beam search of that</span>
+<span class="sd">            width from each deterministic setting (:func:`_beam`), each run</span>
+<span class="sd">            trying its ``beam_branch`` best gates.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">codes</span><span class="p">,</span> <span class="n">merged</span><span class="p">,</span> <span class="n">turns</span> <span class="o">=</span> <span class="n">merge_rotations</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
+    <span class="n">distances</span> <span class="o">=</span> <span class="n">connectivity_distances</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
+    <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
+    <span class="n">runs</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="nb">dict</span><span class="p">(</span><span class="n">_DEFAULT_SETTINGS</span><span class="p">,</span> <span class="n">free_progress</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
+        <span class="nb">dict</span><span class="p">(</span><span class="n">_DEFAULT_SETTINGS</span><span class="p">,</span> <span class="n">free_progress</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
+    <span class="p">]</span>
+    <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">restarts</span><span class="p">):</span>
+        <span class="n">runs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="nb">dict</span><span class="p">(</span>
+                <span class="n">lookahead_weight</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">([</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">])),</span>
+                <span class="n">discount</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">([</span><span class="mf">0.7</span><span class="p">,</span> <span class="mf">0.85</span><span class="p">,</span> <span class="mf">0.95</span><span class="p">])),</span>
+                <span class="n">window</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">([</span><span class="mi">16</span><span class="p">,</span> <span class="mi">48</span><span class="p">,</span> <span class="mi">128</span><span class="p">])),</span>
+                <span class="n">noise</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">([</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">])),</span>
+                <span class="n">free_progress</span><span class="o">=</span><span class="nb">bool</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">2</span><span class="p">)),</span>
+                <span class="n">locality</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">choice</span><span class="p">([</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">4.0</span><span class="p">])),</span>
             <span class="p">)</span>
-        <span class="n">current</span> <span class="o">=</span> <span class="n">remaining</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">pick</span><span class="p">)</span>
-        <span class="n">strings</span> <span class="o">=</span> <span class="p">[</span><span class="n">current</span><span class="p">]</span> <span class="o">+</span> <span class="n">remaining</span>
-        <span class="n">support</span> <span class="o">=</span> <span class="p">[</span><span class="n">q</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nqubits</span><span class="p">)</span> <span class="k">if</span> <span class="p">((</span><span class="n">xs</span><span class="p">[</span><span class="n">current</span><span class="p">]</span> <span class="o">|</span> <span class="n">zs</span><span class="p">[</span><span class="n">current</span><span class="p">])</span> <span class="o">&gt;&gt;</span> <span class="n">q</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">]</span>
-        <span class="k">for</span> <span class="n">qubit</span> <span class="ow">in</span> <span class="n">support</span><span class="p">:</span>
-            <span class="n">has_x</span><span class="p">,</span> <span class="n">has_z</span> <span class="o">=</span> <span class="p">(</span><span class="n">xs</span><span class="p">[</span><span class="n">current</span><span class="p">]</span> <span class="o">&gt;&gt;</span> <span class="n">qubit</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">1</span><span class="p">,</span> <span class="p">(</span><span class="n">zs</span><span class="p">[</span><span class="n">current</span><span class="p">]</span> <span class="o">&gt;&gt;</span> <span class="n">qubit</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">1</span>
-            <span class="k">if</span> <span class="n">has_x</span> <span class="ow">and</span> <span class="n">has_z</span><span class="p">:</span>
-                <span class="n">apply</span><span class="p">(</span><span class="s2">&quot;SqrtX&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">qubit</span><span class="p">],</span> <span class="n">strings</span><span class="p">)</span>
-            <span class="k">elif</span> <span class="n">has_x</span><span class="p">:</span>
-                <span class="n">apply</span><span class="p">(</span><span class="s2">&quot;H&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">qubit</span><span class="p">],</span> <span class="n">strings</span><span class="p">)</span>
+        <span class="p">)</span>
+    <span class="n">best</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">for</span> <span class="n">settings</span> <span class="ow">in</span> <span class="n">runs</span><span class="p">:</span>
+        <span class="n">run</span> <span class="o">=</span> <span class="n">_Extraction</span><span class="p">(</span><span class="n">codes</span><span class="p">,</span> <span class="n">merged</span><span class="p">,</span> <span class="n">turns</span><span class="p">,</span> <span class="n">distances</span><span class="p">,</span> <span class="n">settings</span><span class="p">,</span> <span class="n">rng</span><span class="p">,</span> <span class="n">stabilizers</span><span class="p">)</span>
+        <span class="n">run</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">best</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">run</span><span class="o">.</span><span class="n">key</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">best</span><span class="o">.</span><span class="n">key</span><span class="p">():</span>
+            <span class="n">best</span> <span class="o">=</span> <span class="n">run</span>
+    <span class="k">if</span> <span class="n">beam_width</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">settings</span> <span class="ow">in</span> <span class="n">runs</span><span class="p">[:</span><span class="mi">2</span><span class="p">]:</span>
+            <span class="k">for</span> <span class="n">heuristic</span> <span class="ow">in</span> <span class="p">(</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">):</span>
+                <span class="n">root</span> <span class="o">=</span> <span class="n">_Extraction</span><span class="p">(</span>
+                    <span class="n">codes</span><span class="p">,</span> <span class="n">merged</span><span class="p">,</span> <span class="n">turns</span><span class="p">,</span> <span class="n">distances</span><span class="p">,</span> <span class="n">settings</span><span class="p">,</span> <span class="n">rng</span><span class="p">,</span> <span class="n">stabilizers</span>
+                <span class="p">)</span>
+                <span class="n">found</span> <span class="o">=</span> <span class="n">_beam</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">beam_width</span><span class="p">,</span> <span class="n">beam_branch</span><span class="p">,</span> <span class="n">heuristic</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">found</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">found</span><span class="o">.</span><span class="n">key</span><span class="p">()</span> <span class="o">&lt;</span> <span class="n">best</span><span class="o">.</span><span class="n">key</span><span class="p">():</span>
+                    <span class="n">best</span> <span class="o">=</span> <span class="n">found</span>
+    <span class="k">return</span> <span class="n">best</span><span class="o">.</span><span class="n">result</span><span class="p">()</span></div>
 
-        <span class="k">while</span> <span class="nb">len</span><span class="p">(</span><span class="n">support</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">mask</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">q</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">support</span><span class="p">)</span>
-            <span class="n">touching</span> <span class="o">=</span> <span class="p">[</span><span class="n">j</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">remaining</span><span class="p">[:</span><span class="mi">400</span><span class="p">]</span> <span class="k">if</span> <span class="p">(</span><span class="n">xs</span><span class="p">[</span><span class="n">j</span><span class="p">]</span> <span class="o">|</span> <span class="n">zs</span><span class="p">[</span><span class="n">j</span><span class="p">])</span> <span class="o">&amp;</span> <span class="n">mask</span><span class="p">]</span>
-            <span class="n">touching</span> <span class="o">=</span> <span class="n">touching</span><span class="p">[:</span> <span class="mi">4</span> <span class="o">*</span> <span class="n">lookahead</span><span class="p">]</span>
-            <span class="n">best</span> <span class="o">=</span> <span class="kc">None</span>
-            <span class="k">for</span> <span class="n">control</span> <span class="ow">in</span> <span class="n">support</span><span class="p">:</span>
-                <span class="k">for</span> <span class="n">target</span> <span class="ow">in</span> <span class="n">support</span><span class="p">:</span>
-                    <span class="k">if</span> <span class="n">control</span> <span class="o">==</span> <span class="n">target</span><span class="p">:</span>
-                        <span class="k">continue</span>
-                    <span class="n">c_bit</span><span class="p">,</span> <span class="n">t_bit</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">control</span><span class="p">,</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="n">target</span>
-                    <span class="n">cost</span><span class="p">,</span> <span class="n">seen</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mi">0</span>
-                    <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">touching</span><span class="p">:</span>
-                        <span class="n">x</span><span class="p">,</span> <span class="n">z</span> <span class="o">=</span> <span class="n">xs</span><span class="p">[</span><span class="n">j</span><span class="p">],</span> <span class="n">zs</span><span class="p">[</span><span class="n">j</span><span class="p">]</span>
-                        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">x</span> <span class="o">|</span> <span class="n">z</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">c_bit</span> <span class="o">|</span> <span class="n">t_bit</span><span class="p">):</span>
-                            <span class="k">continue</span>
-                        <span class="n">before</span> <span class="o">=</span> <span class="n">string_cost</span><span class="p">(</span><span class="n">x</span> <span class="o">|</span> <span class="n">z</span><span class="p">)</span>
-                        <span class="k">if</span> <span class="n">x</span> <span class="o">&amp;</span> <span class="n">c_bit</span><span class="p">:</span>
-                            <span class="n">x</span> <span class="o">^=</span> <span class="n">t_bit</span>
-                        <span class="k">if</span> <span class="n">z</span> <span class="o">&amp;</span> <span class="n">t_bit</span><span class="p">:</span>
-                            <span class="n">z</span> <span class="o">^=</span> <span class="n">c_bit</span>
-                        <span class="n">cost</span> <span class="o">+=</span> <span class="n">discount</span><span class="o">**</span><span class="n">seen</span> <span class="o">*</span> <span class="p">(</span><span class="n">string_cost</span><span class="p">(</span><span class="n">x</span> <span class="o">|</span> <span class="n">z</span><span class="p">)</span> <span class="o">-</span> <span class="n">before</span><span class="p">)</span>
-                        <span class="n">seen</span> <span class="o">+=</span> <span class="mi">1</span>
-                        <span class="k">if</span> <span class="n">seen</span> <span class="o">==</span> <span class="n">lookahead</span><span class="p">:</span>
-                            <span class="k">break</span>
-                    <span class="k">if</span> <span class="n">distances</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                        <span class="n">cost</span> <span class="o">+=</span> <span class="n">locality</span> <span class="o">*</span> <span class="p">(</span><span class="n">distances</span><span class="p">[</span><span class="n">control</span><span class="p">][</span><span class="n">target</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
-                    <span class="k">if</span> <span class="n">best</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">cost</span> <span class="o">&lt;</span> <span class="n">best</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
-                        <span class="n">best</span> <span class="o">=</span> <span class="p">(</span><span class="n">cost</span><span class="p">,</span> <span class="n">control</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
-            <span class="n">_</span><span class="p">,</span> <span class="n">control</span><span class="p">,</span> <span class="n">target</span> <span class="o">=</span> <span class="n">best</span>
-            <span class="n">apply</span><span class="p">(</span><span class="s2">&quot;CNOT&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">control</span><span class="p">,</span> <span class="n">target</span><span class="p">],</span> <span class="n">strings</span><span class="p">)</span>
-            <span class="n">support</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">control</span><span class="p">)</span>
-            <span class="n">estimated_cost</span> <span class="o">+=</span> <span class="mf">1.0</span>
-            <span class="k">if</span> <span class="n">distances</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">estimated_cost</span> <span class="o">+=</span> <span class="n">_SWAP_COST</span> <span class="o">*</span> <span class="p">(</span><span class="n">distances</span><span class="p">[</span><span class="n">control</span><span class="p">][</span><span class="n">target</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">skeleton</span><span class="p">,</span> <span class="n">estimated_cost</span>
 
 
 <div class="viewcode-block" id="ExtractionSynthesis">
@@ -510,30 +945,43 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">ExtractionSynthesis</span><span class="p">(</span><span class="n">HeadSynthesis</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Synthesise a head circuit and its pure-Clifford residual by Clifford</span>
-<span class="sd">    extraction. Deterministic.</span>
+<span class="sd">    extraction from ``|0...0&gt;``. Deterministic for a given ``seed``.</span>
 
 <span class="sd">    A rotation of a weight-``w`` string needs ``w - 1`` CNOTs to bring it onto</span>
 <span class="sd">    one qubit, and the textbook circuit spends as many again to undo them.</span>
 <span class="sd">    Here they are not undone: the Clifford is pushed through the rotations</span>
 <span class="sd">    still to come, whose strings change accordingly, and what has accumulated</span>
 <span class="sd">    at the end is the residual, folded into the observable. This is the idea</span>
-<span class="sd">    of QuCLEAR (Liu et al., arXiv:2408.13316); the choice of each CNOT is our</span>
-<span class="sd">    own greedy rule, see :func:`_extraction_skeleton`.</span>
+<span class="sd">    of QuCLEAR (Liu et al., arXiv:2408.13316). Each two-qubit gate is the</span>
+<span class="sd">    controlled Pauli, among the nine per pair, that most lowers the weight of</span>
+<span class="sd">    all the rotations ready to be placed, the ones after them weighing in</span>
+<span class="sd">    discounted; rotations about the same axis that can meet are merged, and</span>
+<span class="sd">    rotations by multiples of ``pi / 2`` go to the residual.</span>
 
-<span class="sd">    Every strategy of ``strategies`` is run and the cheapest head kept, cost</span>
-<span class="sd">    being the two-qubit gates the device would need: with a ``connectivity`` a</span>
-<span class="sd">    CNOT between distant qubits is charged the SWAPs that route it.</span>
+<span class="sd">    The head runs on ``|0...0&gt;``, and the synthesis uses it: as long as a qubit</span>
+<span class="sd">    is in a single-qubit stabilizer state (untouched, at first), a two-qubit</span>
+<span class="sd">    gate conditioned on it is free, and a rotation axis acting on it as its</span>
+<span class="sd">    stabilizer drops from the rotation.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        connectivity: ``None`` (all-to-all), ``&quot;line&quot;``, or the edges</span>
 <span class="sd">            ``[(q0, q1), ...]`` of the device coupling graph, in the qubit</span>
-<span class="sd">            numbering of the strings. The CNOTs chosen stay local on it.</span>
-<span class="sd">        strategies: the settings to try, keeping the cheapest head, see</span>
-<span class="sd">            :data:`EXTRACTION_STRATEGIES`.</span>
+<span class="sd">            numbering of the strings. A CNOT between distant qubits is charged</span>
+<span class="sd">            the SWAPs that route it.</span>
+<span class="sd">        restarts: randomised runs on top of the deterministic ones; the</span>
+<span class="sd">            cheapest head is kept.</span>
+<span class="sd">        seed: seed of the randomised runs.</span>
+<span class="sd">        beam_width: with a positive width, also a beam search of that width</span>
+<span class="sd">            over the choices of gate, each run trying its ``beam_branch`` best</span>
+<span class="sd">            gates at every step. Slower, and never worse.</span>
+<span class="sd">        beam_branch: gates each run of the beam tries.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">connectivity</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="n">strategies</span><span class="p">:</span> <span class="nb">tuple</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="n">EXTRACTION_STRATEGIES</span><span class="p">,</span> <span class="nb">hash</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="nb">repr</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">restarts</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">8</span>
+    <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">beam_width</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">beam_branch</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3</span>
 
     <span class="n">name</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;extraction&quot;</span>
 
@@ -545,26 +993,16 @@
             <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;connectivity&quot;</span><span class="p">,</span> <span class="n">connectivity</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_synthesize</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">):</span>
-        <span class="n">distances</span> <span class="o">=</span> <span class="n">connectivity_distances</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">connectivity</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
-        <span class="n">best</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="n">tried</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
-        <span class="k">for</span> <span class="n">strategy</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">strategies</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">distances</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># locality has no meaning: skip the duplicates</span>
-                <span class="n">strategy</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">strategy</span><span class="p">,</span> <span class="s2">&quot;locality&quot;</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">}</span>
-            <span class="n">key</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">strategy</span><span class="o">.</span><span class="n">items</span><span class="p">()))</span>
-            <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">tried</span><span class="p">:</span>
-                <span class="k">continue</span>
-            <span class="n">tried</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
-            <span class="n">skeleton</span><span class="p">,</span> <span class="n">cost</span> <span class="o">=</span> <span class="n">_extraction_skeleton</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">distances</span><span class="p">,</span> <span class="o">**</span><span class="n">strategy</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">best</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">cost</span> <span class="o">&lt;</span> <span class="n">best</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
-                <span class="n">best</span> <span class="o">=</span> <span class="p">(</span><span class="n">cost</span><span class="p">,</span> <span class="n">skeleton</span><span class="p">)</span>
-        <span class="n">skeleton</span> <span class="o">=</span> <span class="n">best</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
-
-        <span class="n">head</span> <span class="o">=</span> <span class="n">place_rotations</span><span class="p">(</span><span class="n">skeleton</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
-        <span class="n">residual</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="p">(</span><span class="n">_EXTRACTION_INVERSE</span><span class="p">[</span><span class="n">name</span><span class="p">],</span> <span class="n">qubits</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">qubits</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">skeleton</span><span class="p">)</span>
-        <span class="p">]</span>
-        <span class="k">return</span> <span class="n">head</span><span class="p">,</span> <span class="n">residual</span></div>
+        <span class="k">return</span> <span class="n">extract</span><span class="p">(</span>
+            <span class="n">paulis</span><span class="p">,</span>
+            <span class="n">angles</span><span class="p">,</span>
+            <span class="n">nqubits</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">connectivity</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">restarts</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">seed</span><span class="p">,</span>
+            <span class="n">beam_width</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">beam_width</span><span class="p">,</span>
+            <span class="n">beam_branch</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">beam_branch</span><span class="p">,</span>
+        <span class="p">)</span></div>
 
 </pre></div>
         </article>

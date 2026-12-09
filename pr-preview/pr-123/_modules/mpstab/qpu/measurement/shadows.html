@@ -310,6 +310,15 @@
 <span class="sd">MPS ``omega`` of per-outcome estimator values (:func:`canonical_omega_seed`).</span>
 <span class="sd">Estimating is then a batched lookup of ``omega`` at every measured outcome</span>
 <span class="sd">(:func:`evaluate_omega`).</span>
+
+<span class="sd">Locally biased shadows (Hadfield et al., arXiv:2006.15788) measure qubit ``q``</span>
+<span class="sd">in basis ``s`` with probability ``beta_q(s)`` instead of ``1/3``. The effects</span>
+<span class="sd">become ``beta_q(s) (I +- P_s) / 2`` and the dual keeps the identity and puts</span>
+<span class="sd">``+-1 / beta_q(s)`` on the measured axis, still site by site</span>
+<span class="sd">(:func:`local_dual_map`): the estimate stays unbiased, and its variance is</span>
+<span class="sd">``sum_P c_P**2 prod_q 1 / beta_q(P_q)``, which</span>
+<span class="sd">:func:`~mpstab.qpu.measurement.pauli_expansion.optimal_shadow_probabilities`</span>
+<span class="sd">minimises for the folded tail.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -329,6 +338,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.measurement.pauli_expansion</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">fold_truncation_l2</span><span class="p">,</span>
     <span class="n">mpo_to_pauli_mps</span><span class="p">,</span>
+    <span class="n">optimal_shadow_probabilities</span><span class="p">,</span>
     <span class="n">shadow_variance_from_mpo</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">head_to_qibo_circuit</span>
@@ -368,6 +378,19 @@
 <span class="c1">#: it site-wise to a Pauli-coefficient MPS gives the canonical-dual ``omega``,</span>
 <span class="c1">#: see :func:`canonical_omega_seed`.</span>
 <span class="n">LOCAL_CANONICAL_DUAL_MAP</span> <span class="o">=</span> <span class="mi">6</span> <span class="o">*</span> <span class="n">LOCAL_EFFECT_MAP</span> <span class="o">@</span> <span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">])</span>
+
+
+<div class="viewcode-block" id="local_dual_map">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.measurement.shadows.local_dual_map">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">local_dual_map</span><span class="p">(</span><span class="n">probabilities</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    ``(6, 4)`` dual of one qubit measured in the ``X``, ``Y``, ``Z`` bases with</span>
+<span class="sd">    ``probabilities``: 1 on the identity and ``+-1 / beta(s)`` on the measured</span>
+<span class="sd">    axis. ``(1/3, 1/3, 1/3)`` gives :data:`LOCAL_CANONICAL_DUAL_MAP`.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">beta_x</span><span class="p">,</span> <span class="n">beta_y</span><span class="p">,</span> <span class="n">beta_z</span> <span class="o">=</span> <span class="n">probabilities</span>
+    <span class="k">return</span> <span class="mi">6</span> <span class="o">*</span> <span class="n">LOCAL_EFFECT_MAP</span> <span class="o">@</span> <span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">beta_x</span><span class="p">,</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">beta_y</span><span class="p">,</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">beta_z</span><span class="p">])</span></div>
+
 
 
 <div class="viewcode-block" id="real_pauli_mps">
@@ -441,9 +464,9 @@
 
 <div class="viewcode-block" id="canonical_omega_seed">
 <a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.measurement.shadows.canonical_omega_seed">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">canonical_omega_seed</span><span class="p">(</span><span class="n">pauli_mps</span><span class="p">:</span> <span class="nb">list</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">canonical_omega_seed</span><span class="p">(</span><span class="n">pauli_mps</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">probabilities</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The canonical-dual ``omega`` MPS of an operator: site tensors shaped</span>
+<span class="sd">    The dual ``omega`` MPS of an operator: site tensors shaped</span>
 <span class="sd">    ``(6, left, right)`` whose value at an outcome string is the classical-shadow</span>
 <span class="sd">    estimate of the operator from that single shot.</span>
 
@@ -451,10 +474,20 @@
 <span class="sd">        pauli_mps: the operator&#39;s Pauli-coefficient MPS, as</span>
 <span class="sd">            :func:`~mpstab.qpu.measurement.pauli_expansion.mpo_to_pauli_mps`</span>
 <span class="sd">            returns it; made real by :func:`real_pauli_mps` first.</span>
+<span class="sd">        probabilities: ``(n, 3)`` basis probabilities of biased shadows,</span>
+<span class="sd">            ordered ``X, Y, Z``; ``None`` for uniform, the canonical dual.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="p">[</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">&quot;kp,plr-&gt;klr&quot;</span><span class="p">,</span> <span class="n">LOCAL_CANONICAL_DUAL_MAP</span><span class="p">,</span> <span class="n">site</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="n">real_pauli_mps</span><span class="p">(</span><span class="n">pauli_mps</span><span class="p">)</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span>
+            <span class="s2">&quot;kp,plr-&gt;klr&quot;</span><span class="p">,</span>
+            <span class="p">(</span>
+                <span class="n">LOCAL_CANONICAL_DUAL_MAP</span>
+                <span class="k">if</span> <span class="n">probabilities</span> <span class="ow">is</span> <span class="kc">None</span>
+                <span class="k">else</span> <span class="n">local_dual_map</span><span class="p">(</span><span class="n">probabilities</span><span class="p">[</span><span class="n">site</span><span class="p">])</span>
+            <span class="p">),</span>
+            <span class="n">tensor</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">for</span> <span class="n">site</span><span class="p">,</span> <span class="n">tensor</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">real_pauli_mps</span><span class="p">(</span><span class="n">pauli_mps</span><span class="p">))</span>
     <span class="p">]</span></div>
 
 
@@ -519,7 +552,7 @@
 <span class="sd">        omega_of: maps a term&#39;s Pauli-coefficient MPS to its ``omega`` MPS.</span>
 <span class="sd">        n_shots: the shots to report, including any not averaged over.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">mpo_terms</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">plan</span><span class="o">.</span><span class="n">recombination</span>
+    <span class="n">mpo_terms</span> <span class="o">=</span> <span class="n">plan</span><span class="o">.</span><span class="n">recombination</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
     <span class="n">n</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
     <span class="n">value</span><span class="p">,</span> <span class="n">variance</span> <span class="o">=</span> <span class="n">plan</span><span class="o">.</span><span class="n">constant</span><span class="p">,</span> <span class="mf">0.0</span>
     <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">coefficient</span><span class="p">,</span> <span class="n">sign</span><span class="p">,</span> <span class="n">mpo</span> <span class="ow">in</span> <span class="n">mpo_terms</span><span class="p">:</span>
@@ -536,6 +569,9 @@
 
 <span class="c1">#: What :class:`ClassicalShadows` can do with a non-trivial Clifford residual.</span>
 <span class="n">TAIL_HANDLINGS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;append_to_head_circuit&quot;</span><span class="p">,</span> <span class="s2">&quot;fold&quot;</span><span class="p">)</span>
+
+<span class="c1">#: How :class:`ClassicalShadows` draws the measurement basis of each qubit.</span>
+<span class="n">BASIS_PROBABILITIES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;uniform&quot;</span><span class="p">,</span> <span class="s2">&quot;optimal&quot;</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="ClassicalShadows">
@@ -557,13 +593,20 @@
 <span class="sd">            :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.build_post_head_mpo`),</span>
 <span class="sd">            so the device runs the head alone at a possibly much higher shadow</span>
 <span class="sd">            variance.</span>
+<span class="sd">        basis_probabilities: ``&quot;uniform&quot;`` (default) draws ``X``, ``Y``,</span>
+<span class="sd">            ``Z`` with probability ``1/3`` on every qubit; ``&quot;optimal&quot;``</span>
+<span class="sd">            draws them with the per-qubit probabilities that minimise the</span>
+<span class="sd">            shadow variance of the folded tail</span>
+<span class="sd">            (:func:`~mpstab.qpu.measurement.pauli_expansion.optimal_shadow_probabilities`):</span>
+<span class="sd">            locally biased shadows, never noisier than uniform.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        ValueError: on an unknown ``tail_handling``.</span>
+<span class="sd">        ValueError: on an unknown ``tail_handling`` or ``basis_probabilities``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">shots_per_setting</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
     <span class="n">tail_handling</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;append_to_head_circuit&quot;</span>
+    <span class="n">basis_probabilities</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;uniform&quot;</span>
 
     <span class="n">name</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;shadows&quot;</span>
 
@@ -572,6 +615,11 @@
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;Unknown tail_handling </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tail_handling</span><span class="si">!r}</span><span class="s2">, expected one of &quot;</span>
                 <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">TAIL_HANDLINGS</span><span class="si">}</span><span class="s2">.&quot;</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">basis_probabilities</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">BASIS_PROBABILITIES</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Unknown basis_probabilities </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">basis_probabilities</span><span class="si">!r}</span><span class="s2">, &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;expected one of </span><span class="si">{</span><span class="n">BASIS_PROBABILITIES</span><span class="si">}</span><span class="s2">.&quot;</span>
             <span class="p">)</span>
 
 <div class="viewcode-block" id="ClassicalShadows.build_plan">
@@ -621,15 +669,31 @@
                 <span class="nb">list</span><span class="p">(</span><span class="n">resynthesis</span><span class="o">.</span><span class="n">residual_gates</span><span class="p">),</span> <span class="n">nqubits</span>
             <span class="p">)</span>
 
+        <span class="n">probabilities</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">basis_probabilities</span> <span class="o">==</span> <span class="s2">&quot;optimal&quot;</span><span class="p">:</span>
+            <span class="n">probabilities</span> <span class="o">=</span> <span class="n">optimal_shadow_probabilities</span><span class="p">(</span>
+                <span class="p">[</span><span class="n">mpo</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">mpo</span> <span class="ow">in</span> <span class="n">mpo_terms</span><span class="p">],</span>
+                <span class="n">weights</span><span class="o">=</span><span class="p">[</span><span class="nb">abs</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">mpo_terms</span><span class="p">],</span>
+            <span class="p">)</span>
+
         <span class="k">if</span> <span class="n">epsilon</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">variance</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span>
-                <span class="n">c</span><span class="o">**</span><span class="mi">2</span> <span class="o">*</span> <span class="n">shadow_variance_from_mpo</span><span class="p">(</span><span class="n">mpo</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">mpo</span> <span class="ow">in</span> <span class="n">mpo_terms</span>
+                <span class="nb">abs</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">shadow_variance_from_mpo</span><span class="p">(</span><span class="n">mpo</span><span class="p">,</span> <span class="n">probabilities</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">mpo</span> <span class="ow">in</span> <span class="n">mpo_terms</span>
             <span class="p">)</span>
             <span class="n">n_shots</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">variance</span> <span class="o">/</span> <span class="n">epsilon</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
 
         <span class="n">n_settings</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">n_shots</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">shots_per_setting</span><span class="p">))</span>
         <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
-        <span class="n">basis_indices</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="n">n_settings</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">probabilities</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">basis_indices</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span>
+                <span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="n">size</span><span class="o">=</span><span class="p">(</span><span class="n">n_settings</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">draws</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">random</span><span class="p">((</span><span class="n">n_settings</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+            <span class="n">basis_indices</span> <span class="o">=</span> <span class="p">(</span><span class="n">draws</span> <span class="o">&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">cumsum</span><span class="p">(</span><span class="n">probabilities</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">])</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span>
+                <span class="n">axis</span><span class="o">=</span><span class="mi">2</span>
+            <span class="p">)</span>
         <span class="n">bases</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="s2">&quot;XYZ&quot;</span><span class="p">[</span><span class="n">b</span><span class="p">]</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">row</span><span class="p">)</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">basis_indices</span><span class="p">]</span>
         <span class="n">shots</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">shots_per_setting</span><span class="p">]</span> <span class="o">*</span> <span class="n">n_settings</span>
         <span class="k">if</span> <span class="n">n_settings</span><span class="p">:</span>
@@ -646,7 +710,7 @@
             <span class="n">method</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
             <span class="n">circuits</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">circuits</span><span class="p">[</span><span class="n">basis</span><span class="p">]</span> <span class="k">for</span> <span class="n">basis</span> <span class="ow">in</span> <span class="n">bases</span><span class="p">),</span>
             <span class="n">shots</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">shots</span><span class="p">),</span>
-            <span class="n">recombination</span><span class="o">=</span><span class="p">(</span><span class="nb">tuple</span><span class="p">(</span><span class="n">mpo_terms</span><span class="p">),</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">bases</span><span class="p">)),</span>
+            <span class="n">recombination</span><span class="o">=</span><span class="p">(</span><span class="nb">tuple</span><span class="p">(</span><span class="n">mpo_terms</span><span class="p">),</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">bases</span><span class="p">),</span> <span class="n">probabilities</span><span class="p">),</span>
             <span class="n">constant</span><span class="o">=</span><span class="n">constant</span><span class="p">,</span>
             <span class="n">truncation_l1</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
             <span class="n">truncation_l2</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">truncation_l2</span><span class="p">),</span>
@@ -657,13 +721,18 @@
 <a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.measurement.shadows.ClassicalShadows.estimate">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">estimate</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">plan</span><span class="p">,</span> <span class="n">frequencies</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ExpectationResult</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The canonical-dual estimate over every shot; ``seed`` is unused, nothing</span>
-<span class="sd">        is random.</span>
+<span class="sd">        The dual estimate over every shot, for the basis probabilities the</span>
+<span class="sd">        plan drew with; ``seed`` is unused, nothing is random.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">_</span><span class="p">,</span> <span class="n">bases</span> <span class="o">=</span> <span class="n">plan</span><span class="o">.</span><span class="n">recombination</span>
+        <span class="n">_</span><span class="p">,</span> <span class="n">bases</span><span class="p">,</span> <span class="n">probabilities</span> <span class="o">=</span> <span class="n">plan</span><span class="o">.</span><span class="n">recombination</span>
         <span class="n">outcomes</span><span class="p">,</span> <span class="n">counts</span> <span class="o">=</span> <span class="n">shots_to_outcomes</span><span class="p">(</span><span class="n">bases</span><span class="p">,</span> <span class="n">frequencies</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">estimate_with_omega</span><span class="p">(</span>
-            <span class="n">plan</span><span class="p">,</span> <span class="n">frequencies</span><span class="p">,</span> <span class="n">outcomes</span><span class="p">,</span> <span class="n">counts</span><span class="p">,</span> <span class="n">canonical_omega_seed</span><span class="p">,</span> <span class="n">counts</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+            <span class="n">plan</span><span class="p">,</span>
+            <span class="n">frequencies</span><span class="p">,</span>
+            <span class="n">outcomes</span><span class="p">,</span>
+            <span class="n">counts</span><span class="p">,</span>
+            <span class="k">lambda</span> <span class="n">pauli_mps</span><span class="p">:</span> <span class="n">canonical_omega_seed</span><span class="p">(</span><span class="n">pauli_mps</span><span class="p">,</span> <span class="n">probabilities</span><span class="p">),</span>
+            <span class="n">counts</span><span class="o">.</span><span class="n">sum</span><span class="p">(),</span>
         <span class="p">)</span></div>
 </div>
 

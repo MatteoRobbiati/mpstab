@@ -331,11 +331,12 @@
 <span class="sd">    - ``&quot;pauli&quot;``: ``(groups, coefficients)``, one :class:`~mpstab.qpu.measurement.pauli.QWCGroup` per circuit</span>
 <span class="sd">      in the same order, plus the ``{pauli_string: c_P}`` map the groups came</span>
 <span class="sd">      from.</span>
-<span class="sd">    - ``&quot;shadows&quot;``: ``(mpo_terms, bases)``, where ``mpo_terms``</span>
+<span class="sd">    - ``&quot;shadows&quot;``: ``(mpo_terms, bases, probabilities)``, where ``mpo_terms``</span>
 <span class="sd">      holds ``(label, coefficient, sign, mpo)`` per Hamiltonian term, the</span>
 <span class="sd">      folded tail ``mpo`` as its site arrays</span>
 <span class="sd">      (:meth:`~mpstab.engines.TensorNetworkEngine.operator_site_arrays`), and</span>
-<span class="sd">      ``bases`` has one basis string per circuit.</span>
+<span class="sd">      ``bases`` has one basis string per circuit, drawn with the ``(n, 3)``</span>
+<span class="sd">      basis ``probabilities`` (``None`` for uniform).</span>
 
 <span class="sd">    Attributes:</span>
 <span class="sd">        retained_weight: ``&quot;pauli&quot;`` only, ``None`` for ``&quot;shadows&quot;``</span>

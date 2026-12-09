@@ -344,9 +344,9 @@
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">OrderedDict</span><span class="p">,</span> <span class="n">namedtuple</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">lru_cache</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -379,6 +379,16 @@
     <span class="n">count_two_qubit_gates</span><span class="p">,</span>
     <span class="n">head_to_qibo_circuit</span><span class="p">,</span>
     <span class="n">resolve_synthesis</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.blocks</span><span class="w"> </span><span class="kn">import</span> <span class="n">consolidate_blocks</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">circuit_gates</span><span class="p">,</span> <span class="n">original_then_extraction</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.search</span><span class="w"> </span><span class="kn">import</span> <span class="n">SearchSynthesis</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">SymbolicAngle</span><span class="p">,</span>
+    <span class="n">decisions_hold</span><span class="p">,</span>
+    <span class="n">evaluate_angle</span><span class="p">,</span>
+    <span class="n">head_cost</span><span class="p">,</span>
+    <span class="n">record_decisions</span><span class="p">,</span>
 <span class="p">)</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
@@ -470,15 +480,23 @@
 <span class="sd">        head_synthesis: how the head is resynthesised, a</span>
 <span class="sd">            :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis` such as</span>
 <span class="sd">            ``ExtractionSynthesis(connectivity=&quot;line&quot;)``, or the name of one</span>
-<span class="sd">            with its default options: ``&quot;rustiq&quot;`` (default), ``&quot;extraction&quot;``</span>
-<span class="sd">            or ``&quot;cnot_ladder&quot;``.</span>
+<span class="sd">            with its default options: ``&quot;extraction&quot;`` (default), ``&quot;best&quot;``,</span>
+<span class="sd">            ``&quot;rustiq&quot;`` or ``&quot;cnot_ladder&quot;``.</span>
 <span class="sd">        light_cone: drop the rotations the observable cannot see, from the</span>
 <span class="sd">            head the device runs and from the tail that is folded, see</span>
 <span class="sd">            :meth:`relevant_rotations`. Exact, and off by default.</span>
+<span class="sd">        original_prefix: also try heads that run a prefix of the original</span>
+<span class="sd">            circuit and synthesise the rest</span>
+<span class="sd">            (:func:`~mpstab.qpu.synthesis.hybrid.original_then_extraction`),</span>
+<span class="sd">            keeping whichever head has the fewest two-qubit gates. With a light</span>
+<span class="sd">            cone, the magic gates outside it are dropped from the original</span>
+<span class="sd">            circuit too. Skipped for a synthesis bound to a connectivity and</span>
+<span class="sd">            for the CNOT ladder, which is kept as built.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="n">head_synthesis</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HeadSynthesis</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;rustiq&quot;</span>
+    <span class="n">head_synthesis</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HeadSynthesis</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;extraction&quot;</span>
     <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="n">original_prefix</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
 
 <div class="viewcode-block" id="HQSMPO.relevant_rotations">
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.relevant_rotations">[docs]</a>
@@ -521,28 +539,40 @@
         <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span>
         <span class="n">gamma</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.018</span><span class="p">,</span>
         <span class="n">epsilon</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-2</span><span class="p">,</span>
-        <span class="n">variance</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;pauli&quot;</span><span class="p">,</span>
+        <span class="n">variance</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;best&quot;</span><span class="p">,</span>
         <span class="n">n_cuts</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="mi">32</span><span class="p">,</span>
         <span class="n">shot_tolerance</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span><span class="p">,</span>
-        <span class="n">max_shots</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">max_shots</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="mf">1e8</span><span class="p">,</span>
+        <span class="n">classical_check</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;forward&quot;</span><span class="p">,</span>
+        <span class="n">classical_safety</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span>
+        <span class="n">classical_min_fidelity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.99</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CutRecipe</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Decide whether ``observable`` on this circuit is best computed</span>
 <span class="sd">        classically, on a device, or split between the two, and at which cuts.</span>
 
-<span class="sd">        Runs the five steps of :mod:`mpstab.evolutors.recipe`, all classical:</span>
-<span class="sd">        the light cone of the observable; a priori bounds on the bond</span>
-<span class="sd">        dimension of the head MPS and of the tail MPO at every cut</span>
+<span class="sd">        Runs the steps of :mod:`mpstab.evolutors.recipe`, all classical, and</span>
+<span class="sd">        holds every option to the same standard, an error within</span>
+<span class="sd">        ``epsilon``: the light cone of the observable; a priori bounds on the</span>
+<span class="sd">        bond dimension of the head MPS and of the tail MPO at every cut</span>
 <span class="sd">        (:func:`~mpstab.evolutors.recipe.cut_bounds`), which give a</span>
-<span class="sd">        ``&quot;classical&quot;`` verdict if a classical cut fits in the budget; one</span>
-<span class="sd">        backward fold of the tail at the budget, which gives the first cut</span>
-<span class="sd">        ``k*`` whose tail is exact and the single-shot variance ``Var(k)`` of</span>
-<span class="sd">        every later cut; the resynthesis of the heads of the cuts ``k &gt;= k*``</span>
-<span class="sd">        with ``head_synthesis``; and the shots of each cut,</span>
+<span class="sd">        ``&quot;classical&quot;`` verdict if a classical cut fits in the budget; a</span>
+<span class="sd">        forward HSMPO run at the budget and at half of it, which gives a</span>
+<span class="sd">        ``&quot;classical&quot;`` verdict if they agree within</span>
+<span class="sd">        ``classical_safety * epsilon`` and the run at the budget keeps a</span>
+<span class="sd">        truncation fidelity of at least ``classical_min_fidelity``; one backward fold of the tail at the</span>
+<span class="sd">        budget, which gives the first cut ``k*`` whose tail is exact and the</span>
+<span class="sd">        single-shot variance ``Var(k)`` of every later cut, and a</span>
+<span class="sd">        ``&quot;classical&quot;`` verdict if the head of ``k*`` is exact too; the</span>
+<span class="sd">        resynthesis of the heads of the cuts ``k &gt;= k*`` with</span>
+<span class="sd">        ``head_synthesis``; and the shots of each cut,</span>
 <span class="sd">        ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against the</span>
-<span class="sd">        ``exp(2 gamma N_2q^orig) / epsilon**2`` of the original circuit.</span>
-<span class="sd">        The verdict is ``&quot;hybrid&quot;`` at the cut with the fewest shots if it</span>
-<span class="sd">        beats the original circuit, and ``&quot;quantum&quot;`` otherwise.</span>
+<span class="sd">        ``exp(2 gamma N_2q^orig) / epsilon**2`` of the original circuit, on</span>
+<span class="sd">        the two-qubit gates in the causal cone of the observable. The verdict</span>
+<span class="sd">        is ``&quot;frame&quot;`` (the whole chain, cut ``K``) or ``&quot;hybrid&quot;`` (a split,</span>
+<span class="sd">        ``k &lt; K``) at the cut with the fewest shots if it beats the original</span>
+<span class="sd">        circuit, and ``&quot;quantum&quot;`` otherwise; ``&quot;infeasible&quot;`` if that best</span>
+<span class="sd">        option needs more than ``max_shots``.</span>
 
 <span class="sd">        Everything is computed on the rotations in the light cone of the</span>
 <span class="sd">        observable, so the head the recipe prices is the one</span>
@@ -554,19 +584,35 @@
 <span class="sd">                ``self.max_bond_dimension``. Must be finite.</span>
 <span class="sd">            gamma: error rate per two-qubit gate of the device, in the model</span>
 <span class="sd">                where noise damps the signal by ``exp(-gamma N_2q)``.</span>
-<span class="sd">            epsilon: the target accuracy; it scales every shot count by</span>
-<span class="sd">                ``1 / epsilon**2`` and does not change the verdict.</span>
+<span class="sd">            epsilon: the target accuracy, for the laptop and the device alike;</span>
+<span class="sd">                it scales every shot count by ``1 / epsilon**2``.</span>
 <span class="sd">            variance: the single-shot variance of a tail: ``&quot;pauli&quot;`` (Pauli</span>
-<span class="sd">                sampling, the bound ``prod_j (|cos theta_j| +</span>
-<span class="sd">                |sin theta_j|)**2`` over the tail rotations) or ``&quot;shadows&quot;``</span>
-<span class="sd">                (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO).</span>
+<span class="sd">                sampling, ``(sum_G sqrt(V_G))**2`` over the groups of the plan</span>
+<span class="sd">                :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at</span>
+<span class="sd">                the cut, or the bound ``prod_j (|cos theta_j| +</span>
+<span class="sd">                |sin theta_j|)**2`` where its strings keep less than 99% of the</span>
+<span class="sd">                tail&#39;s weight), ``&quot;shadows&quot;``</span>
+<span class="sd">                (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO),</span>
+<span class="sd">                ``&quot;biased_shadows&quot;`` (locally biased shadows,</span>
+<span class="sd">                ``sum_P c_P**2 prod_q 1 / beta_q(P_q)`` at the optimal</span>
+<span class="sd">                ``beta``) or ``&quot;best&quot;`` (default), the smallest of the three at</span>
+<span class="sd">                each cut; each score records the measurement it priced.</span>
 <span class="sd">            n_cuts: at most this many classes of equivalent cuts ``&gt;= k*`` are</span>
 <span class="sd">                resynthesised, evenly spread, the first and last always kept;</span>
 <span class="sd">                ``None`` prices them all.</span>
 <span class="sd">            shot_tolerance: a hybrid cut is optimal when its shots are within</span>
 <span class="sd">                this factor of the fewest.</span>
-<span class="sd">            max_shots: an optional shot budget; the result says whether the</span>
-<span class="sd">                chosen run fits in it.</span>
+<span class="sd">            max_shots: the shot budget; above it the verdict is</span>
+<span class="sd">                ``&quot;infeasible&quot;``. ``None`` sets no budget.</span>
+<span class="sd">            classical_check: ``&quot;forward&quot;`` (default) runs the forward HSMPO</span>
+<span class="sd">                check and the exact split; ``&quot;bounds&quot;`` relies on the bounds</span>
+<span class="sd">                and the backward fold alone.</span>
+<span class="sd">            classical_safety: the forward check is classical when</span>
+<span class="sd">                ``|&lt;O&gt;_chi - &lt;O&gt;_{chi/2}| &lt;= classical_safety * epsilon``.</span>
+<span class="sd">            classical_min_fidelity: and when the truncation fidelity of the</span>
+<span class="sd">                run at ``chi_max`` is at least this. Two runs that both lose</span>
+<span class="sd">                most of the state can agree on a wrong value; the fidelity</span>
+<span class="sd">                says whether their difference measures the error.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,</span>
@@ -576,7 +622,9 @@
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: for an observable that is not a single Pauli string, a</span>
 <span class="sd">                missing budget, or an invalid ``gamma``, ``epsilon``,</span>
-<span class="sd">                ``variance`` or ``shot_tolerance``.</span>
+<span class="sd">                ``variance``, ``shot_tolerance``, ``max_shots``,</span>
+<span class="sd">                ``classical_check``, ``classical_safety`` or</span>
+<span class="sd">                ``classical_min_fidelity``.</span>
 
 <span class="sd">        Example::</span>
 
@@ -598,6 +646,9 @@
             <span class="n">n_cuts</span><span class="o">=</span><span class="n">n_cuts</span><span class="p">,</span>
             <span class="n">shot_tolerance</span><span class="o">=</span><span class="n">shot_tolerance</span><span class="p">,</span>
             <span class="n">max_shots</span><span class="o">=</span><span class="n">max_shots</span><span class="p">,</span>
+            <span class="n">classical_check</span><span class="o">=</span><span class="n">classical_check</span><span class="p">,</span>
+            <span class="n">classical_safety</span><span class="o">=</span><span class="n">classical_safety</span><span class="p">,</span>
+            <span class="n">classical_min_fidelity</span><span class="o">=</span><span class="n">classical_min_fidelity</span><span class="p">,</span>
         <span class="p">)</span></div>
 
 
@@ -884,24 +935,68 @@
         <span class="n">synthesis</span> <span class="o">=</span> <span class="n">resolve_synthesis</span><span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">head_synthesis</span> <span class="k">if</span> <span class="n">synthesis</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">synthesis</span>
         <span class="p">)</span>
-        <span class="c1"># float() so the key hashes by value whatever the backend returns as an</span>
-        <span class="c1"># angle (a framework tensor would hash by identity, or not at all).</span>
-        <span class="n">dressed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">()[:</span><span class="n">cut_index</span><span class="p">]</span>
+        <span class="n">dressed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">()</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">angle</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span>
+        <span class="n">indices</span> <span class="o">=</span> <span class="nb">range</span><span class="p">(</span><span class="n">cut_index</span><span class="p">)</span>
+        <span class="n">keep</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">observable</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">relevant</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">relevant_rotations</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
-            <span class="n">dressed</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">relevant</span> <span class="k">if</span> <span class="n">index</span> <span class="o">&lt;</span> <span class="n">cut_index</span><span class="p">]</span>
-        <span class="n">rotations</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">((</span><span class="n">generator</span><span class="p">,</span> <span class="nb">float</span><span class="p">(</span><span class="n">angle</span><span class="p">))</span> <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">)</span>
-        <span class="n">cached</span> <span class="o">=</span> <span class="n">_resynthesize</span><span class="p">(</span><span class="n">rotations</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">)</span>
+            <span class="n">indices</span> <span class="o">=</span> <span class="n">keep</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">index</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">relevant</span> <span class="k">if</span> <span class="n">index</span> <span class="o">&lt;</span> <span class="n">cut_index</span><span class="p">)</span>
+        <span class="n">indices</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">indices</span><span class="p">)</span>
+        <span class="n">original</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">original_prefix</span>
+            <span class="ow">and</span> <span class="n">cut_index</span> <span class="o">&gt;</span> <span class="mi">0</span>
+            <span class="ow">and</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">optimize</span>
+            <span class="ow">and</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="s2">&quot;connectivity&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="p">):</span>
+            <span class="n">original</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_original_structure</span><span class="p">(</span><span class="n">cut_index</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span>
+        <span class="n">cached</span> <span class="o">=</span> <span class="n">_resynthesize</span><span class="p">(</span>
+            <span class="nb">tuple</span><span class="p">(</span><span class="n">dressed</span><span class="p">[</span><span class="n">index</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">indices</span><span class="p">),</span>
+            <span class="n">indices</span><span class="p">,</span>
+            <span class="n">values</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span>
+            <span class="n">cut_index</span><span class="p">,</span>
+            <span class="n">synthesis</span><span class="p">,</span>
+            <span class="n">original</span><span class="p">,</span>
+            <span class="n">keep</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">head</span> <span class="o">=</span> <span class="n">_evaluate</span><span class="p">(</span><span class="n">cached</span><span class="o">.</span><span class="n">head</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span>
+        <span class="n">n_two_qubit_gates</span> <span class="o">=</span> <span class="n">cached</span><span class="o">.</span><span class="n">n_two_qubit_gates</span>
+        <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="s2">&quot;consolidate&quot;</span><span class="p">,</span> <span class="kc">False</span><span class="p">):</span>
+            <span class="n">head</span> <span class="o">=</span> <span class="n">consolidate_blocks</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="s2">&quot;seed&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span>
+            <span class="n">n_two_qubit_gates</span> <span class="o">=</span> <span class="n">count_two_qubit_gates</span><span class="p">(</span><span class="n">head</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">ResynthesizedHead</span><span class="p">(</span>
-            <span class="n">circuit</span><span class="o">=</span><span class="n">head_to_qibo_circuit</span><span class="p">(</span><span class="n">cached</span><span class="o">.</span><span class="n">head</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
+            <span class="n">circuit</span><span class="o">=</span><span class="n">head_to_qibo_circuit</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
             <span class="n">residual_circuit</span><span class="o">=</span><span class="n">head_to_qibo_circuit</span><span class="p">(</span><span class="n">cached</span><span class="o">.</span><span class="n">residual_gates</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
             <span class="n">residual_gates</span><span class="o">=</span><span class="n">cached</span><span class="o">.</span><span class="n">residual_gates</span><span class="p">,</span>
-            <span class="n">n_gates</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">cached</span><span class="o">.</span><span class="n">head</span><span class="p">),</span>
-            <span class="n">n_two_qubit_gates</span><span class="o">=</span><span class="n">cached</span><span class="o">.</span><span class="n">n_two_qubit_gates</span><span class="p">,</span>
+            <span class="n">n_gates</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">head</span><span class="p">),</span>
+            <span class="n">n_two_qubit_gates</span><span class="o">=</span><span class="n">n_two_qubit_gates</span><span class="p">,</span>
             <span class="n">cut_index</span><span class="o">=</span><span class="n">cut_index</span><span class="p">,</span>
             <span class="n">method</span><span class="o">=</span><span class="n">cached</span><span class="o">.</span><span class="n">method</span><span class="p">,</span>
         <span class="p">)</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_original_structure</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">values</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The original circuit up to the cut as</span>
+<span class="sd">        :func:`~mpstab.qpu.synthesis.hybrid.circuit_gates`, the angle of each</span>
+<span class="sd">        magic gate written as the marker ``(&quot;angle&quot;, index, sign)`` of its</span>
+<span class="sd">        dressed angle, so that it depends on the structure alone; ``None`` if</span>
+<span class="sd">        it cannot be written so.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">markers</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">gate</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">[:</span><span class="n">cut_index</span><span class="p">]):</span>
+            <span class="n">own</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">parameters</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">parameters</span> <span class="k">else</span> <span class="kc">None</span>
+            <span class="k">if</span> <span class="n">own</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">np</span><span class="o">.</span><span class="n">isclose</span><span class="p">(</span><span class="n">own</span><span class="p">,</span> <span class="n">values</span><span class="p">[</span><span class="n">index</span><span class="p">]):</span>
+                <span class="n">markers</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="s2">&quot;angle&quot;</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+            <span class="k">elif</span> <span class="n">own</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">np</span><span class="o">.</span><span class="n">isclose</span><span class="p">(</span><span class="n">own</span><span class="p">,</span> <span class="o">-</span><span class="n">values</span><span class="p">[</span><span class="n">index</span><span class="p">]):</span>
+                <span class="n">markers</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="s2">&quot;angle&quot;</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">))</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">markers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">circuit_gates</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">[:</span><span class="n">cut_index</span><span class="p">],</span> <span class="n">markers</span>
+        <span class="p">)</span>
 
 <div class="viewcode-block" id="HQSMPO.expectation_at_cut">
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.expectation_at_cut">[docs]</a>
@@ -1111,29 +1206,103 @@
     <span class="n">method</span><span class="p">:</span> <span class="nb">str</span>
 
 
-<span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">_HeadCache</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The heads :meth:`HQSMPO.resynthesize_head` synthesised, by structure.</span>
+
+<span class="sd">    A synthesis looks at the values of the angles only to tell whether some</span>
+<span class="sd">    combinations of them are multiples of ``pi / 2``</span>
+<span class="sd">    (:func:`~mpstab.qpu.synthesis.utils.quarter_turns`). It runs on symbolic</span>
+<span class="sd">    angles (:class:`~mpstab.qpu.synthesis.utils.SymbolicAngle`) that record</span>
+<span class="sd">    those decisions, and a head is reused for new angles whenever they answer</span>
+<span class="sd">    every decision the same way: new parameters reuse the head, evaluated at</span>
+<span class="sd">    the new angles, and a synthesis that spends a time budget spends it once.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">maxsize</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">32</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">maxsize</span> <span class="o">=</span> <span class="n">maxsize</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">cache_clear</span><span class="p">()</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">cache_clear</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_entries</span> <span class="o">=</span> <span class="n">OrderedDict</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">hits</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">misses</span> <span class="o">=</span> <span class="mi">0</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">cache_info</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">_CacheInfo</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hits</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">misses</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_entries</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">compute</span><span class="p">):</span>
+        <span class="n">variants</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_entries</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="p">[])</span>
+        <span class="k">for</span> <span class="n">decisions</span><span class="p">,</span> <span class="n">head</span> <span class="ow">in</span> <span class="n">variants</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">decisions_hold</span><span class="p">(</span><span class="n">decisions</span><span class="p">,</span> <span class="n">values</span><span class="p">):</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">hits</span> <span class="o">+=</span> <span class="mi">1</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_entries</span><span class="o">.</span><span class="n">move_to_end</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+                <span class="k">return</span> <span class="n">head</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">misses</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="k">with</span> <span class="n">record_decisions</span><span class="p">()</span> <span class="k">as</span> <span class="n">decisions</span><span class="p">:</span>
+            <span class="n">head</span> <span class="o">=</span> <span class="n">compute</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_entries</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">variants</span> <span class="o">+</span> <span class="p">[(</span><span class="nb">frozenset</span><span class="p">(</span><span class="n">decisions</span><span class="p">),</span> <span class="n">head</span><span class="p">)]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_entries</span><span class="o">.</span><span class="n">move_to_end</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+        <span class="k">while</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_entries</span><span class="p">)</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">maxsize</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_entries</span><span class="o">.</span><span class="n">popitem</span><span class="p">(</span><span class="n">last</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">head</span>
+
+
+<span class="n">_CacheInfo</span> <span class="o">=</span> <span class="n">namedtuple</span><span class="p">(</span><span class="s2">&quot;_CacheInfo&quot;</span><span class="p">,</span> <span class="p">[</span><span class="s2">&quot;hits&quot;</span><span class="p">,</span> <span class="s2">&quot;misses&quot;</span><span class="p">,</span> <span class="s2">&quot;currsize&quot;</span><span class="p">])</span>
+<span class="n">_HEADS</span> <span class="o">=</span> <span class="n">_HeadCache</span><span class="p">()</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_resynthesize</span><span class="p">(</span>
-    <span class="n">rotations</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">],</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">paulis</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">indices</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span>
+    <span class="n">values</span><span class="p">,</span>
     <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
     <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
     <span class="n">synthesis</span><span class="p">:</span> <span class="n">HeadSynthesis</span><span class="p">,</span>
+    <span class="n">original</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">keep</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_CachedHead</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The synthesis behind :meth:`HQSMPO.resynthesize_head`, cached on its</span>
-<span class="sd">    arguments.</span>
-
-<span class="sd">    The key holds the head&#39;s dressed rotations and the (hashable) synthesis</span>
-<span class="sd">    rather than the evolutor, so a repeated call with the same rotations does</span>
-<span class="sd">    not synthesise again, and changing the circuit&#39;s parameters changes the</span>
-<span class="sd">    angles, hence the key: the cache never serves a stale head and needs no</span>
-<span class="sd">    invalidation. The value is a :class:`_CachedHead`, which nobody outside</span>
+<span class="sd">    The synthesis behind :meth:`HQSMPO.resynthesize_head`, cached by structure</span>
+<span class="sd">    (:class:`_HeadCache`): the dressed rotations ``paulis`` at the positions</span>
+<span class="sd">    ``indices`` of the dressed angles ``values``. The head&#39;s angles are</span>
+<span class="sd">    symbolic; the caller evaluates them at the current angles. The value is a</span>
+<span class="sd">    :class:`_CachedHead`, which nobody outside</span>
 <span class="sd">    :meth:`HQSMPO.resynthesize_head` sees: it builds the mutable objects it</span>
 <span class="sd">    returns afresh from it.</span>
+
+<span class="sd">    ``original``, the circuit from :meth:`HQSMPO._original_structure`, adds the</span>
+<span class="sd">    heads that run a prefix of it to the candidates, its magic gates</span>
+<span class="sd">    restricted to ``keep`` (the light cone) if given. A</span>
+<span class="sd">    :class:`~mpstab.qpu.synthesis.search.SearchSynthesis` then spends its time</span>
+<span class="sd">    budget improving the best head of all.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">paulis</span> <span class="o">=</span> <span class="p">[</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">]</span>
-    <span class="n">angles</span> <span class="o">=</span> <span class="p">[</span><span class="n">angle</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">]</span>
+    <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">indices</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">,</span> <span class="n">original</span><span class="p">,</span> <span class="n">keep</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">_HEADS</span><span class="p">(</span>
+        <span class="n">key</span><span class="p">,</span>
+        <span class="n">values</span><span class="p">,</span>
+        <span class="k">lambda</span><span class="p">:</span> <span class="n">_synthesize_head</span><span class="p">(</span>
+            <span class="n">paulis</span><span class="p">,</span> <span class="n">indices</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">,</span> <span class="n">original</span><span class="p">,</span> <span class="n">keep</span>
+        <span class="p">),</span>
+    <span class="p">)</span>
+
+
+<span class="n">_resynthesize</span><span class="o">.</span><span class="n">cache_clear</span> <span class="o">=</span> <span class="n">_HEADS</span><span class="o">.</span><span class="n">cache_clear</span>
+<span class="n">_resynthesize</span><span class="o">.</span><span class="n">cache_info</span> <span class="o">=</span> <span class="n">_HEADS</span><span class="o">.</span><span class="n">cache_info</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_synthesize_head</span><span class="p">(</span>
+    <span class="n">paulis</span><span class="p">,</span> <span class="n">indices</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">,</span> <span class="n">original</span><span class="p">,</span> <span class="n">keep</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_CachedHead</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;One synthesis for :func:`_resynthesize`, on symbolic angles.&quot;&quot;&quot;</span>
+    <span class="n">angles</span> <span class="o">=</span> <span class="p">[</span><span class="n">_symbolic</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">indices</span><span class="p">]</span>
+    <span class="n">searching</span> <span class="o">=</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="n">SearchSynthesis</span><span class="p">)</span> <span class="ow">and</span> <span class="n">original</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">synthesize</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">searching</span><span class="p">:</span>  <span class="c1"># the budget is spent once, on the best start below</span>
+            <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">synthesis</span><span class="o">.</span><span class="n">initial</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">paulis</span><span class="p">),</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span> <span class="k">if</span> <span class="n">paulis</span> <span class="k">else</span> <span class="p">([],</span> <span class="p">[])</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">synthesize</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">paulis</span><span class="p">),</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="n">RustiqSynthesis</span><span class="p">):</span>
             <span class="k">raise</span>
@@ -1146,14 +1315,67 @@
             <span class="n">stacklevel</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="n">synthesis</span> <span class="o">=</span> <span class="n">CnotLadderSynthesis</span><span class="p">()</span>
-        <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">synthesize</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
+        <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">synthesize</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">paulis</span><span class="p">),</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
+    <span class="n">method</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">name</span>
+
+    <span class="k">if</span> <span class="n">original</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">original</span> <span class="o">=</span> <span class="n">_with_symbols</span><span class="p">(</span><span class="n">original</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span>
+        <span class="n">points</span> <span class="o">=</span> <span class="mi">16</span> <span class="k">if</span> <span class="n">searching</span> <span class="k">else</span> <span class="mi">8</span>
+        <span class="n">splits</span> <span class="o">=</span> <span class="p">{</span><span class="nb">round</span><span class="p">(</span><span class="n">f</span> <span class="o">*</span> <span class="n">cut_index</span> <span class="o">/</span> <span class="n">points</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">points</span><span class="p">)}</span>
+        <span class="n">hybrid</span> <span class="o">=</span> <span class="n">original_then_extraction</span><span class="p">(</span>
+            <span class="n">original</span><span class="p">,</span>
+            <span class="n">cut_index</span><span class="p">,</span>
+            <span class="n">nqubits</span><span class="p">,</span>
+            <span class="n">splits</span><span class="p">,</span>
+            <span class="n">keep</span><span class="p">,</span>
+            <span class="n">restarts</span><span class="o">=</span><span class="mi">4</span> <span class="k">if</span> <span class="n">searching</span> <span class="k">else</span> <span class="mi">2</span><span class="p">,</span>
+            <span class="n">beam_width</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="s2">&quot;beam_width&quot;</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">head_cost</span><span class="p">(</span><span class="n">hybrid</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">nqubits</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">head_cost</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">):</span>
+            <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">hybrid</span>
+            <span class="n">method</span> <span class="o">=</span> <span class="s2">&quot;original+&quot;</span> <span class="o">+</span> <span class="n">method</span>
+        <span class="k">if</span> <span class="n">searching</span><span class="p">:</span>
+            <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">improve</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">_CachedHead</span><span class="p">(</span>
         <span class="n">head</span><span class="o">=</span><span class="n">_frozen_gates</span><span class="p">(</span><span class="n">head</span><span class="p">),</span>
         <span class="n">residual_gates</span><span class="o">=</span><span class="n">_frozen_gates</span><span class="p">(</span><span class="n">residual_gates</span><span class="p">),</span>
         <span class="n">n_two_qubit_gates</span><span class="o">=</span><span class="n">count_two_qubit_gates</span><span class="p">(</span><span class="n">head</span><span class="p">),</span>
-        <span class="n">method</span><span class="o">=</span><span class="n">synthesis</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+        <span class="n">method</span><span class="o">=</span><span class="n">method</span><span class="p">,</span>
     <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_symbolic</span><span class="p">(</span><span class="n">index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">sign</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SymbolicAngle</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``sign`` times dressed angle ``index``, as a symbolic angle.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">SymbolicAngle</span><span class="p">(</span><span class="n">sign</span> <span class="o">*</span> <span class="n">values</span><span class="p">[</span><span class="n">index</span><span class="p">],</span> <span class="p">((</span><span class="n">index</span><span class="p">,</span> <span class="n">sign</span><span class="p">),))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_with_symbols</span><span class="p">(</span><span class="n">circuit</span><span class="p">,</span> <span class="n">values</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Replace the angle markers of :meth:`HQSMPO._original_structure`.&quot;&quot;&quot;</span>
+    <span class="n">cliffords</span><span class="p">,</span> <span class="n">magics</span> <span class="o">=</span> <span class="n">circuit</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">angle</span><span class="p">(</span><span class="n">entry</span><span class="p">):</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span> <span class="o">==</span> <span class="mi">3</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="nb">tuple</span><span class="p">):</span>
+            <span class="n">_</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">sign</span> <span class="o">=</span> <span class="n">entry</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span>
+            <span class="k">return</span> <span class="p">(</span><span class="o">*</span><span class="n">entry</span><span class="p">[:</span><span class="mi">2</span><span class="p">],</span> <span class="n">_symbolic</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">sign</span><span class="p">))</span>
+        <span class="k">return</span> <span class="n">entry</span>
+
+    <span class="k">return</span> <span class="n">cliffords</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span>
+        <span class="p">(</span><span class="n">breakpoint_index</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">angle</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span> <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">gates</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">breakpoint_index</span><span class="p">,</span> <span class="n">gates</span> <span class="ow">in</span> <span class="n">magics</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_evaluate</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A cached head with its placeholder angles evaluated at ``values``.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="p">[</span>
+        <span class="p">(</span>
+            <span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="nb">list</span><span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span> <span class="n">evaluate_angle</span><span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="n">values</span><span class="p">))</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span> <span class="o">==</span> <span class="mi">3</span>
+            <span class="k">else</span> <span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="nb">list</span><span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="mi">1</span><span class="p">]))</span>
+        <span class="p">)</span>
+        <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">head</span>
+    <span class="p">]</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_frozen_gates</span><span class="p">(</span><span class="n">gates_list</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>

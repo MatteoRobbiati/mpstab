@@ -307,28 +307,51 @@
 <span class="sd">circuit, never with dense matrices.</span>
 
 <span class="sd">A synthesiser is a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`</span>
-<span class="sd">holding its own options. Three are available, one module each:</span>
+<span class="sd">holding its own options. The head runs on ``|0...0&gt;`` and only the state it</span>
+<span class="sd">prepares matters, which the synthesisers use. Five are available:</span>
 
+<span class="sd">- :class:`~mpstab.qpu.synthesis.extraction.ExtractionSynthesis`: Clifford</span>
+<span class="sd">  extraction aware of the input state, dependency-free and connectivity-aware.</span>
+<span class="sd">- :class:`~mpstab.qpu.synthesis.best.BestSynthesis`: runs several and keeps</span>
+<span class="sd">  the shortest head.</span>
+<span class="sd">- :class:`~mpstab.qpu.synthesis.search.SearchSynthesis`: spends a time budget</span>
+<span class="sd">  on a beam search and on resynthesising suffixes of the best head.</span>
 <span class="sd">- :class:`~mpstab.qpu.synthesis.rustiq.RustiqSynthesis`: rustiq&#39;s Pauli-network</span>
 <span class="sd">  synthesis (optional dependency, needed only when synthesising).</span>
-<span class="sd">- :class:`~mpstab.qpu.synthesis.extraction.ExtractionSynthesis`: Clifford</span>
-<span class="sd">  extraction, dependency-free and connectivity-aware.</span>
 <span class="sd">- :class:`~mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis`: the textbook</span>
 <span class="sd">  decomposition, with an identity residual.</span>
+
+<span class="sd">Every head but the CNOT ladder&#39;s is cleaned up by</span>
+<span class="sd">:func:`~mpstab.qpu.synthesis.optimize.optimize_head`.</span>
+<span class="sd">:mod:`~mpstab.qpu.synthesis.hybrid` builds the heads that run a prefix of the</span>
+<span class="sd">original circuit and synthesise the rest.</span>
 
 <span class="sd">``synthesize(paulis, angles)`` returns ``(head, residual_gates)``, both in the</span>
 <span class="sd">gate-list format of :mod:`~mpstab.qpu.synthesis.utils`.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">HeadSynthesis</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.best</span><span class="w"> </span><span class="kn">import</span> <span class="n">BestSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.cnot_ladder</span><span class="w"> </span><span class="kn">import</span> <span class="n">CnotLadderSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.extraction</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExtractionSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.rustiq</span><span class="w"> </span><span class="kn">import</span> <span class="n">RustiqSynthesis</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">count_two_qubit_gates</span><span class="p">,</span> <span class="n">head_to_qibo_circuit</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.search</span><span class="w"> </span><span class="kn">import</span> <span class="n">SearchSynthesis</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">count_two_qubit_gates</span><span class="p">,</span>
+    <span class="n">head_to_qibo_circuit</span><span class="p">,</span>
+    <span class="n">two_qubit_depth</span><span class="p">,</span>
+<span class="p">)</span>
 
 <span class="c1">#: The synthesisers by name, for the string shorthand of :func:`resolve_synthesis`.</span>
 <span class="n">SYNTHESES</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="bp">cls</span> <span class="k">for</span> <span class="bp">cls</span> <span class="ow">in</span> <span class="p">(</span><span class="n">RustiqSynthesis</span><span class="p">,</span> <span class="n">ExtractionSynthesis</span><span class="p">,</span> <span class="n">CnotLadderSynthesis</span><span class="p">)</span>
+    <span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="bp">cls</span>
+    <span class="k">for</span> <span class="bp">cls</span> <span class="ow">in</span> <span class="p">(</span>
+        <span class="n">RustiqSynthesis</span><span class="p">,</span>
+        <span class="n">ExtractionSynthesis</span><span class="p">,</span>
+        <span class="n">CnotLadderSynthesis</span><span class="p">,</span>
+        <span class="n">BestSynthesis</span><span class="p">,</span>
+        <span class="n">SearchSynthesis</span><span class="p">,</span>
+    <span class="p">)</span>
 <span class="p">}</span>
 
 
@@ -354,13 +377,16 @@
 
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">&quot;BestSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;CnotLadderSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ExtractionSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;HeadSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RustiqSynthesis&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;SearchSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;count_two_qubit_gates&quot;</span><span class="p">,</span>
     <span class="s2">&quot;head_to_qibo_circuit&quot;</span><span class="p">,</span>
     <span class="s2">&quot;resolve_synthesis&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;two_qubit_depth&quot;</span><span class="p">,</span>
 <span class="p">]</span>
 </pre></div>
         </article>

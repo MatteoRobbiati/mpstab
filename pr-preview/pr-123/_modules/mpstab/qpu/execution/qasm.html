@@ -304,6 +304,8 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">gates</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">PHASE_GATES</span>
+
 <span class="c1">#: The gates of the original OpenQASM 2 ``qelib1.inc`` (Cross et al., 2017),</span>
 <span class="c1">#: the set every OpenQASM 2 parser knows. Later additions such as ``sx`` are</span>
 <span class="c1">#: missing from some parsers&#39; default include (qiskit&#39;s needs</span>
@@ -357,6 +359,8 @@
         <span class="sa">f</span><span class="s2">&quot;creg c[</span><span class="si">{</span><span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span><span class="si">}</span><span class="s2">];&quot;</span><span class="p">,</span>
     <span class="p">]</span>
     <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="n">PHASE_GATES</span><span class="p">:</span>
+            <span class="k">continue</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">gates</span><span class="o">.</span><span class="n">M</span><span class="p">):</span>
             <span class="n">lines</span> <span class="o">+=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">&quot;measure q[</span><span class="si">{</span><span class="n">q</span><span class="si">}</span><span class="s2">] -&gt; c[</span><span class="si">{</span><span class="n">q</span><span class="si">}</span><span class="s2">];&quot;</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gate</span><span class="o">.</span><span class="n">target_qubits</span><span class="p">]</span>
             <span class="k">continue</span>

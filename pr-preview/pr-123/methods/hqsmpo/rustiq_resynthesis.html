@@ -316,25 +316,18 @@ state MPS, or – for this feature – to a statevector for verification).</p>
 </div>
 <section id="why-foldable">
 <h2>Why “foldable”?<a class="headerlink" href="#why-foldable" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">rustiq.pauli_network_synthesis</span></code> can synthesize a sequence of Pauli
-rotations two ways:</p>
-<ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">fix_clifford=False</span></code>: a circuit that implements the target unitary <strong>up
-to a trailing Clifford</strong> (cheaper);</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">fix_clifford=True</span></code>: the exact circuit, with no trailing ambiguity.</p></li>
-</ul>
-<p>The first is always a gate-for-gate <em>prefix</em> of the second, so the exact
-circuit is <code class="docutils literal notranslate"><span class="pre">head</span> <span class="pre">+</span> <span class="pre">tail</span></code>, where <code class="docutils literal notranslate"><span class="pre">tail</span></code> is a <strong>pure-Clifford</strong> correction.
-Unlike Qiskit’s <code class="docutils literal notranslate"><span class="pre">rustiq</span></code> high-level-synthesis plugin (which resynthesizes
-the exact and up-to-Clifford circuits independently, leaving a residual that
-is generally <em>not</em> Clifford), this property lets <code class="docutils literal notranslate"><span class="pre">tail</span></code> be reabsorbed
-<em>exactly</em> into an observable with a Clifford simulator (<code class="docutils literal notranslate"><span class="pre">stim</span></code>, via
-<code class="docutils literal notranslate"><span class="pre">StimEngine</span></code>) – no dense matrices, no tensor-network truncation:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">target</span> <span class="o">=</span> <span class="n">tail</span> <span class="o">.</span> <span class="n">head</span>                 <span class="c1"># tail applied last</span>
-<span class="o">&lt;</span><span class="n">target</span><span class="o">|</span><span class="n">O</span><span class="o">|</span><span class="n">target</span><span class="o">&gt;</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">head</span> <span class="mi">0</span><span class="o">|</span> <span class="n">tail</span><span class="o">^</span><span class="n">dagger</span> <span class="o">.</span> <span class="n">O</span> <span class="o">.</span> <span class="n">tail</span> <span class="o">|</span> <span class="n">head</span> <span class="mi">0</span><span class="o">&gt;</span>
+<p><code class="docutils literal notranslate"><span class="pre">rustiq.pauli_network_synthesis</span></code> with <code class="docutils literal notranslate"><span class="pre">fix_clifford=False</span></code> returns a
+Clifford skeleton into which the rotations are placed: the circuit implements
+the target <strong>up to a trailing Clifford</strong>, the inverse of the skeleton’s own
+Clifford. That <strong>pure-Clifford</strong> residual is reabsorbed <em>exactly</em> into an
+observable with a Clifford simulator (<code class="docutils literal notranslate"><span class="pre">stim</span></code>, via <code class="docutils literal notranslate"><span class="pre">StimEngine</span></code>) – no
+dense matrices, no tensor-network truncation:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">target</span> <span class="o">=</span> <span class="n">residual</span> <span class="o">.</span> <span class="n">head</span>             <span class="c1"># residual applied last</span>
+<span class="o">&lt;</span><span class="n">target</span><span class="o">|</span><span class="n">O</span><span class="o">|</span><span class="n">target</span><span class="o">&gt;</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">head</span> <span class="mi">0</span><span class="o">|</span> <span class="n">residual</span><span class="o">^</span><span class="n">dagger</span> <span class="o">.</span> <span class="n">O</span> <span class="o">.</span> <span class="n">residual</span> <span class="o">|</span> <span class="n">head</span> <span class="mi">0</span><span class="o">&gt;</span>
 </pre></div>
 </div>
-<p>so only <code class="docutils literal notranslate"><span class="pre">head</span></code> – the hardware-native circuit – needs to actually run.</p>
+<p>so only <code class="docutils literal notranslate"><span class="pre">head</span></code> – the hardware-native circuit – needs to actually run.
+<code class="docutils literal notranslate"><span class="pre">RustiqSynthesis(nshuffles=k)</span></code> lets rustiq try <code class="docutils literal notranslate"><span class="pre">k</span></code> qubit orderings.</p>
 </section>
 <section id="basic-usage">
 <h2>Basic usage<a class="headerlink" href="#basic-usage" title="Link to this heading">¶</a></h2>
@@ -342,7 +335,7 @@ is generally <em>not</em> Clifford), this property lets <code class="docutils li
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">HardwareEfficient</span>
 
 <span class="n">ansatz</span> <span class="o">=</span> <span class="n">HardwareEfficient</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">6</span><span class="p">,</span> <span class="n">nlayers</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<span class="n">hs</span> <span class="o">=</span> <span class="n">HQSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">)</span>
+<span class="n">hs</span> <span class="o">=</span> <span class="n">HQSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">,</span> <span class="n">head_synthesis</span><span class="o">=</span><span class="s2">&quot;rustiq&quot;</span><span class="p">)</span>
 
 <span class="c1"># Resynthesize ALL dressed rotations into a hardware-native circuit, and</span>
 <span class="c1"># measure it with a finite shot budget -- there is no exact route.</span>

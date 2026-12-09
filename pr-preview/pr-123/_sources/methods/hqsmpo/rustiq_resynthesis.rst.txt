@@ -15,27 +15,20 @@ Install the optional dependency (not on PyPI: it is built from source and needs 
 Why "foldable"?
 ---------------
 
-``rustiq.pauli_network_synthesis`` can synthesize a sequence of Pauli
-rotations two ways:
-
-- ``fix_clifford=False``: a circuit that implements the target unitary **up
-  to a trailing Clifford** (cheaper);
-- ``fix_clifford=True``: the exact circuit, with no trailing ambiguity.
-
-The first is always a gate-for-gate *prefix* of the second, so the exact
-circuit is ``head + tail``, where ``tail`` is a **pure-Clifford** correction.
-Unlike Qiskit's ``rustiq`` high-level-synthesis plugin (which resynthesizes
-the exact and up-to-Clifford circuits independently, leaving a residual that
-is generally *not* Clifford), this property lets ``tail`` be reabsorbed
-*exactly* into an observable with a Clifford simulator (``stim``, via
-``StimEngine``) -- no dense matrices, no tensor-network truncation:
+``rustiq.pauli_network_synthesis`` with ``fix_clifford=False`` returns a
+Clifford skeleton into which the rotations are placed: the circuit implements
+the target **up to a trailing Clifford**, the inverse of the skeleton's own
+Clifford. That **pure-Clifford** residual is reabsorbed *exactly* into an
+observable with a Clifford simulator (``stim``, via ``StimEngine``) -- no
+dense matrices, no tensor-network truncation:
 
 .. code-block:: python
 
-    target = tail . head                 # tail applied last
-    <target|O|target> = <head 0| tail^dagger . O . tail | head 0>
+    target = residual . head             # residual applied last
+    <target|O|target> = <head 0| residual^dagger . O . residual | head 0>
 
 so only ``head`` -- the hardware-native circuit -- needs to actually run.
+``RustiqSynthesis(nshuffles=k)`` lets rustiq try ``k`` qubit orderings.
 
 Basic usage
 -----------
@@ -46,7 +39,7 @@ Basic usage
     from mpstab.models.ansatze import HardwareEfficient
 
     ansatz = HardwareEfficient(nqubits=6, nlayers=2)
-    hs = HQSMPO(ansatz)
+    hs = HQSMPO(ansatz, head_synthesis="rustiq")
 
     # Resynthesize ALL dressed rotations into a hardware-native circuit, and
     # measure it with a finite shot budget -- there is no exact route.

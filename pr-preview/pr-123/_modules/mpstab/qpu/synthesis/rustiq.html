@@ -310,6 +310,17 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">HeadSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">place_rotations</span>
 
+<span class="c1">#: The inverse of each gate a rustiq skeleton is made of.</span>
+<span class="n">_INVERSE</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">&quot;CNOT&quot;</span><span class="p">:</span> <span class="s2">&quot;CNOT&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;CZ&quot;</span><span class="p">:</span> <span class="s2">&quot;CZ&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;H&quot;</span><span class="p">:</span> <span class="s2">&quot;H&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;S&quot;</span><span class="p">:</span> <span class="s2">&quot;Sd&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;Sd&quot;</span><span class="p">:</span> <span class="s2">&quot;S&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;SqrtX&quot;</span><span class="p">:</span> <span class="s2">&quot;SqrtXd&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;SqrtXd&quot;</span><span class="p">:</span> <span class="s2">&quot;SqrtX&quot;</span><span class="p">,</span>
+<span class="p">}</span>
+
 <span class="k">try</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">rustiq</span><span class="w"> </span><span class="kn">import</span> <span class="n">Metric</span><span class="p">,</span> <span class="n">pauli_network_synthesis</span>
 <span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>  <span class="c1"># optional dependency</span>
@@ -336,22 +347,20 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    rustiq&#39;s Pauli-network synthesis, which cancels gates across rotations.</span>
 
-<span class="sd">    ``rustiq.pauli_network_synthesis`` called with ``fix_clifford=False``</span>
-<span class="sd">    returns a skeleton that is a prefix of the one it returns with</span>
-<span class="sd">    ``fix_clifford=True``. The prefix becomes the head; what the longer version</span>
-<span class="sd">    appends is the residual. The residual gate list is non-deterministic across</span>
-<span class="sd">    runs (``fix_clifford=True`` draws randomly) even though the Clifford it</span>
-<span class="sd">    implements is unique, so compare Cliffords (e.g. with</span>
-<span class="sd">    :meth:`~mpstab.engines.StabilizersEngine.clifford_images`) rather than gate</span>
-<span class="sd">    lists.</span>
+<span class="sd">    ``rustiq.pauli_network_synthesis`` (with ``fix_clifford=False``) returns a</span>
+<span class="sd">    Clifford skeleton into which the rotations are placed. The head is the</span>
+<span class="sd">    skeleton with its rotations; the residual undoes the skeleton&#39;s Clifford,</span>
+<span class="sd">    its gates inverted in reverse order.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        metric: what rustiq minimises, ``&quot;count&quot;`` or ``&quot;depth&quot;``.</span>
 <span class="sd">        preserve_order: keep the (non-commuting) rotation order.</span>
+<span class="sd">        nshuffles: qubit-ordering shuffles rustiq tries, keeping the best.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">metric</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;count&quot;</span>
     <span class="n">preserve_order</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="n">nshuffles</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
 
     <span class="n">name</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;rustiq&quot;</span>
 
@@ -366,18 +375,11 @@
         <span class="n">_require_rustiq</span><span class="p">()</span>
         <span class="n">metric</span> <span class="o">=</span> <span class="n">Metric</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">metric</span><span class="p">)</span>
         <span class="n">skeleton</span> <span class="o">=</span> <span class="n">pauli_network_synthesis</span><span class="p">(</span>
-            <span class="n">paulis</span><span class="p">,</span> <span class="n">metric</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">preserve_order</span><span class="p">,</span> <span class="n">fix_clifford</span><span class="o">=</span><span class="kc">False</span>
+            <span class="n">paulis</span><span class="p">,</span> <span class="n">metric</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">preserve_order</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nshuffles</span><span class="p">,</span> <span class="n">fix_clifford</span><span class="o">=</span><span class="kc">False</span>
         <span class="p">)</span>
-        <span class="n">fixed</span> <span class="o">=</span> <span class="n">pauli_network_synthesis</span><span class="p">(</span>
-            <span class="n">paulis</span><span class="p">,</span> <span class="n">metric</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">preserve_order</span><span class="p">,</span> <span class="n">fix_clifford</span><span class="o">=</span><span class="kc">True</span>
-        <span class="p">)</span>
-        <span class="k">if</span> <span class="n">fixed</span><span class="p">[:</span> <span class="nb">len</span><span class="p">(</span><span class="n">skeleton</span><span class="p">)]</span> <span class="o">!=</span> <span class="n">skeleton</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
-                <span class="s2">&quot;rustiq returned a fix_clifford=True skeleton that does not extend &quot;</span>
-                <span class="s2">&quot;the fix_clifford=False one; cannot split off a Clifford residual.&quot;</span>
-            <span class="p">)</span>
         <span class="n">head</span> <span class="o">=</span> <span class="n">place_rotations</span><span class="p">(</span><span class="n">skeleton</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">head</span><span class="p">,</span> <span class="n">fixed</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">skeleton</span><span class="p">)</span> <span class="p">:]</span></div>
+        <span class="n">residual</span> <span class="o">=</span> <span class="p">[(</span><span class="n">_INVERSE</span><span class="p">[</span><span class="n">name</span><span class="p">],</span> <span class="n">qubits</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">qubits</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">skeleton</span><span class="p">)]</span>
+        <span class="k">return</span> <span class="n">head</span><span class="p">,</span> <span class="n">residual</span></div>
 
 </pre></div>
         </article>

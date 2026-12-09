@@ -300,6 +300,8 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ABC</span><span class="p">,</span> <span class="n">abstractmethod</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.optimize</span><span class="w"> </span><span class="kn">import</span> <span class="n">optimize_head</span>
+
 
 <div class="viewcode-block" id="HeadSynthesis">
 <a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.abstract.HeadSynthesis">[docs]</a>
@@ -317,13 +319,21 @@
     <span class="c1">#: :attr:`~mpstab.evolutors.hqsmpo.ResynthesizedHead.method`.</span>
     <span class="n">name</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
 
+    <span class="c1">#: Whether :meth:`synthesize` cleans the head up with</span>
+    <span class="c1">#: :func:`~mpstab.qpu.synthesis.optimize.optimize_head`.</span>
+    <span class="n">optimize</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+
 <div class="viewcode-block" id="HeadSynthesis.synthesize">
 <a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.abstract.HeadSynthesis.synthesize">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">synthesize</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">paulis</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">angles</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">],</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        Synthesise the rotations ``exp(-i angle P / 2)``, in order.</span>
+<span class="sd">        Synthesise the rotations ``exp(-i angle P / 2)``, in order, on</span>
+<span class="sd">        ``|0...0&gt;``: the head followed by the residual prepares the same state</span>
+<span class="sd">        as the rotations, not necessarily the same unitary. The head is then</span>
+<span class="sd">        cleaned up by :func:`~mpstab.qpu.synthesis.optimize.optimize_head`,</span>
+<span class="sd">        unless :attr:`optimize` is off.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            paulis: dressed Pauli axis strings (qubit-0-leftmost), in circuit</span>
@@ -342,10 +352,12 @@
         <span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">paulis</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="n">angles</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">nqubits</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">nqubits</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">paulis</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="k">if</span> <span class="n">paulis</span> <span class="k">else</span> <span class="mi">0</span>
-        <span class="n">head</span><span class="p">,</span> <span class="n">residual</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_synthesize</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span> <span class="k">if</span> <span class="n">paulis</span> <span class="k">else</span> <span class="p">([],</span> <span class="p">[])</span>
-        <span class="p">)</span>
-        <span class="k">return</span> <span class="n">head</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">residual</span><span class="p">)</span></div>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">paulis</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="n">head</span><span class="p">,</span> <span class="n">residual</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_synthesize</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">optimize</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">head</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">residual</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">optimize_head</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="n">residual</span><span class="p">)</span></div>
 
 
     <span class="nd">@abstractmethod</span>
