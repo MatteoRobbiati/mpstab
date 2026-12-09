@@ -68,7 +68,10 @@ def test_fidelity_faithfull(nqubits):
         stab_engine=StimEngine(),
         tn_engine=QuimbEngine(),
     )
-    _, fidelity = hs.expectation(observable, return_fidelity=True)
+    # The truncated MPS, whose fidelity truncation_fidelity tracks.
+    _, fidelity = hs.expectation(
+        observable, return_fidelity=True, method="mps_evolution"
+    )
 
     fidelity_check = hs.truncation_fidelity()
     fidelity_pure = hs.truncation_fidelity_pure_tn

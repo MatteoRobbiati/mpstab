@@ -14,6 +14,7 @@ from mpstab.engines import (
     StimEngine,
     TensorNetworkEngine,
 )
+from mpstab.evolutors import contraction
 from mpstab.evolutors.gradient import analytic_gradient
 from mpstab.evolutors.optimization import (
     DMRG_CUTOFF,
@@ -21,7 +22,7 @@ from mpstab.evolutors.optimization import (
     DMRG_TOLERANCE,
     minimize_expectation_dmrg,
 )
-from mpstab.gates import gate_angle, gate_generator
+from mpstab.gates import IGNORED_GATES, gate_angle, gate_generator, gate_matrix
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
 from mpstab.models.noise.compile import compile_noise
@@ -67,6 +68,13 @@ class HSMPO:
             are exact. A trial that stays exact is the result itself. The
             choice is in :attr:`last_frame`; the other methods use the full
             frame.
+
+    :meth:`expectation` evaluates the tensor-network part in one of two ways:
+    by evolving the MPS through the dressed rotations, truncated to
+    ``max_bond_dimension``, or by contracting the observable's light cone
+    exactly as one tensor network with cotengra
+    (:mod:`~mpstab.evolutors.contraction`). Its ``method`` argument chooses,
+    and :attr:`last_method` records the choice.
     """
 
     ansatz: Union[Ansatz, Circuit]
@@ -97,6 +105,7 @@ class HSMPO:
             )
         self.frame = "local" if self.clifford_frame == "local" else "full"
         self.last_frame = None
+        self.last_method = None
         for gate in self.initial_state.queue:
             if len(gate.qubits) > 1:
                 raise ValueError(
@@ -243,12 +252,23 @@ class HSMPO:
                 frames["local"] = self._local
         return frames
 
-    def _light_cone_expectation(self, observable, frames: dict, light_cone=True):
+    def _light_cone_expectation(
+        self, observable, frames: dict, light_cone=True, method="auto"
+    ):
         """
-        ``(expval, mps, frame)`` of ``observable``, evolving only the dressed
-        rotations in its light cone, in the best of ``frames`` (:meth:`_frames`).
+        ``(expval, mps, frame)`` of ``observable`` in the best of ``frames``
+        (:meth:`_frames`), by the ``method`` :meth:`expectation` describes. The
+        method used is stored in :attr:`last_method` and the frame in
+        :attr:`last_frame`.
 
-        With two frames, a frame whose bond dimension
+        The exact contraction (:meth:`_exact_contraction`) works term by term,
+        each on its own light cone, and returns ``mps = None``. ``"auto"``
+        tries it only when no frame's MPS provably stays within
+        ``max_bond_dimension``.
+
+        The MPS evolution keeps only the dressed rotations in the light cone of
+        all the terms together (unless ``light_cone`` is ``False``). With two
+        frames, a frame whose bond dimension
         :meth:`~mpstab.engines.TensorNetworkEngine.bond_bound` keeps
         within ``max_bond_dimension`` is exact, so it wins with no trial: the
         one with the lower bound if both are. Otherwise both are evolved at the
@@ -258,8 +278,9 @@ class HSMPO:
         or the trial cap is ``max_bond_dimension`` itself, its MPS is the
         result.
         """
+        _check_method(method)
         constant, terms = pauli_terms(observable, self.nqubits)
-        prepared = {}
+        chains, prepared = {}, {}
         for frame, (magic_gates, clifford_circuit, dressed) in frames.items():
             backpropagated = self.stab_engine.backpropagate_many(
                 terms, clifford_circuit
@@ -269,6 +290,7 @@ class HSMPO:
                 if dressed is not None
                 else self._dress(magic_gates, clifford_circuit)
             )
+            chains[frame] = (backpropagated, rotations)
             if light_cone:
                 kept = pauli_light_cone(
                     [generator for generator, _ in rotations],
@@ -278,14 +300,29 @@ class HSMPO:
                 rotations = [rotations[k] for k in kept]
             prepared[frame] = (backpropagated, rotations)
 
-        if len(prepared) == 1:
-            exact_frames, bounds = list(prepared), {}
-        else:
+        cap = self.max_bond_dimension or np.inf
+        bounds = {}
+        if len(prepared) > 1 or (method == "auto" and np.isfinite(cap)):
             bounds = {
                 frame: self.tn_engine.bond_bound(rotations)
                 for frame, (_, rotations) in prepared.items()
             }
-            cap = self.max_bond_dimension or np.inf
+        mps_is_exact = not np.isfinite(cap) or any(
+            2 ** bound[0] <= cap for bound in bounds.values()
+        )
+        if method == "exact_contraction" or (method == "auto" and not mps_is_exact):
+            flop_budget = (
+                contraction.EXACT_CONTRACTION_FLOP_BUDGET if method == "auto" else None
+            )
+            contracted = self._exact_contraction(constant, terms, chains, flop_budget)
+            if contracted is not None:
+                expval, frame = contracted
+                self.last_frame, self.last_method = frame, "exact_contraction"
+                return expval, None, frame
+
+        if len(prepared) == 1:
+            exact_frames = list(prepared)
+        else:
             exact_frames = [f for f in prepared if 2 ** bounds[f][0] <= cap]
         if exact_frames:
             frame = min(
@@ -313,9 +350,79 @@ class HSMPO:
                 mps = self.initial_mps()
                 self._apply_rotations(mps, rotations)
 
-        self.last_frame = frame
+        self.last_frame, self.last_method = frame, "mps_evolution"
         expval = constant + self._evaluate_terms(terms, backpropagated, mps)
         return expval, mps, frame
+
+    def _exact_contraction(self, constant, terms, chains, flop_budget):
+        """
+        ``(expval, frame)`` of ``constant + sum_P c_P <P>`` by exact
+        contraction (:mod:`~mpstab.evolutors.contraction`), or ``None`` if
+        every frame costs more than ``flop_budget``.
+
+        Each term is contracted on its own light cone, narrower than the union
+        an MPS has to evolve. The terms are planned from the widest light cone
+        down, so an observable over the budget is usually rejected at its first
+        term. With two frames, both are planned and the one whose contractions
+        cost the fewest flops in total is contracted.
+
+        Args:
+            constant: the observable's identity coefficient.
+            terms: ``{pauli: coefficient}`` of its other terms.
+            chains: ``{frame: (backpropagated terms, dressed rotations)}``,
+                the rotations not restricted to any light cone yet.
+            flop_budget: the most flops all the terms' contractions may cost
+                together, or ``None`` for no limit. With a limit, the search
+                for each order is cut short at the time the rest of the budget
+                would take to contract
+                (:func:`~mpstab.evolutors.contraction.plan_contraction`).
+        """
+        vectors = self._initial_vectors()
+        best = None
+        for frame, (backpropagated, rotations) in chains.items():
+            generators = [generator for generator, _ in rotations]
+            cones = [
+                (
+                    coefficient * sign,
+                    pauli,
+                    pauli_light_cone(generators, [pauli], self.nqubits),
+                )
+                for coefficient, (pauli, sign) in zip(terms.values(), backpropagated)
+            ]
+            cones.sort(key=lambda cone: len(cone[2]), reverse=True)
+            plans, flops = [], 0.0
+            for weight, pauli, kept in cones:
+                network = contraction.light_cone_network(
+                    [rotations[k] for k in kept], pauli, vectors
+                )
+                remaining = None if flop_budget is None else flop_budget - flops
+                tree = contraction.plan_contraction(network, remaining)
+                flops += tree.total_flops()
+                plans.append((weight, network, tree))
+                if flop_budget is not None and flops > flop_budget:
+                    break
+            else:  # every term planned within the budget
+                if best is None or flops < best[0]:
+                    best = (flops, frame, plans)
+        if best is None:
+            return None
+        _, frame, plans = best
+        expval = constant + sum(
+            weight * np.real(contraction.contract(network, tree))
+            for weight, network, tree in plans
+        )
+        return expval, frame
+
+    def _initial_vectors(self) -> list:
+        """The one-qubit vectors of the product state ``initial_state`` prepares."""
+        return contraction.product_state_vectors(
+            self.nqubits,
+            [
+                (gate.qubits[0], gate_matrix(gate))
+                for gate in self.initial_state.queue
+                if gate.name not in IGNORED_GATES
+            ],
+        )
 
     def _race(self, rotations: dict, bond: int) -> dict:
         """
@@ -407,32 +514,81 @@ class HSMPO:
         observable: Observable,
         return_fidelity: bool = False,
         light_cone: bool = True,
+        method: str = "auto",
     ):
         """
         Expectation value of ``observable`` on the simulator's state: the full
         circuit, with no magic-gate replacement, or the state
         :meth:`minimize_expectation` left once it has run.
 
+        The Clifford gates are always absorbed by the stabilizers engine; the
+        dressed rotations of the magic gates that remain are handled by one of
+        two methods, which ``method`` picks:
+
+        - ``"mps_evolution"``: apply the rotations in the observable's light
+          cone to an MPS, truncating it to ``max_bond_dimension``. Fast at any
+          depth, but exact only while the bond dimension stays within the cap;
+          ``return_fidelity`` tells how much the truncation lost.
+        - ``"exact_contraction"``: write each term's light cone as one tensor
+          network, with one hyperedge per dressed rotation and no MPS, and
+          contract it exactly with cotengra
+          (:mod:`~mpstab.evolutors.contraction`). There is no truncation: the
+          cost grows with the cross-section of the light cone instead of a
+          bond dimension, so it suits local observables at moderate depth on
+          any qubit geometry, and becomes unaffordable once the cone is both
+          wide and deep. The network is sliced to fit
+          :data:`~mpstab.evolutors.contraction.EXACT_CONTRACTION_MEMORY_BUDGET_BYTES`,
+          and the contraction runs however long it takes.
+        - ``"auto"`` (default): ``"mps_evolution"`` whenever the MPS provably
+          stays within ``max_bond_dimension``, always the case without a cap,
+          since it is then exact and cheap. Otherwise ``"exact_contraction"``
+          if all the terms together cost at most
+          :data:`~mpstab.evolutors.contraction.EXACT_CONTRACTION_FLOP_BUDGET`
+          floating-point operations, else the truncated ``"mps_evolution"``.
+
+        The method used is stored in :attr:`last_method`, and the Clifford
+        frame in :attr:`last_frame`.
+
         Args:
             observable: a Pauli string or any other format
                 :func:`~mpstab.hamiltonians.pauli_terms` accepts.
-            return_fidelity: also return the MPS's squared norm, which truncation
-                pushes below 1.
-            light_cone: on the circuit's state, evolve a fresh MPS through only
-                the dressed rotations that can affect the observable
-                (:func:`~mpstab.pauli.pauli_light_cone`), in the Clifford frame
-                ``clifford_frame`` picks. This is exact, and with a bond cap
-                also spares the other rotations' truncation error. Without it,
-                or once :meth:`minimize_expectation` has replaced the state,
-                the cached MPS is measured.
+            return_fidelity: also return the MPS's squared norm, which
+                truncation pushes below 1; ``1.0`` after an exact contraction.
+            light_cone: for ``"mps_evolution"`` on the circuit's state, evolve a
+                fresh MPS through only the dressed rotations that can affect
+                the observable (:func:`~mpstab.pauli.pauli_light_cone`), in the
+                Clifford frame ``clifford_frame`` picks. This is exact, and with
+                a bond cap also spares the other rotations' truncation error.
+                Without it, or once :meth:`minimize_expectation` has replaced
+                the state, the cached MPS is measured, and ``"auto"`` means
+                ``"mps_evolution"``. ``"exact_contraction"`` always keeps the
+                light cone of each term, which is exact.
+            method: ``"mps_evolution"``, ``"exact_contraction"`` or ``"auto"``,
+                as described above.
+
+        Raises:
+            ValueError: on an unknown ``method``; or for
+                ``method="exact_contraction"`` together with
+                ``light_cone=False`` or after :meth:`minimize_expectation`,
+                which both ask for the cached MPS.
         """
+        _check_method(method)
         if light_cone and not self.__dict__.get("_state_replaced"):
             expval, mps, _ = self._light_cone_expectation(
-                observable, self._cached_frames()
+                observable, self._cached_frames(), method=method
             )
             if return_fidelity:
-                return expval, self.tn_engine.squared_norm(mps)
+                fidelity = 1.0 if mps is None else self.tn_engine.squared_norm(mps)
+                return expval, fidelity
             return expval
+        if method == "exact_contraction":
+            raise ValueError(
+                "method='exact_contraction' contracts the circuit's light cone, "
+                "but light_cone=False or a state replaced by "
+                "minimize_expectation asks for the cached MPS: use "
+                "method='mps_evolution' or 'auto'."
+            )
+        self.last_method = "mps_evolution"
         constant, terms = pauli_terms(observable, self.nqubits)
         backpropagated = self.stab_engine.backpropagate_many(
             terms, self.clifford_circuit
@@ -586,6 +742,7 @@ class HSMPO:
         replacement_method: str = "closest",
         return_partitions: bool = False,
         light_cone: bool = True,
+        method: str = "auto",
     ):
         """
         Expectation value on a lower-magic circuit sampled from the ansatz.
@@ -602,18 +759,22 @@ class HSMPO:
                 observable (:func:`~mpstab.pauli.pauli_light_cone`). This is exact,
                 and with a bond-dimension cap it also spares those rotations'
                 truncation error.
+            method: ``"mps_evolution"``, ``"exact_contraction"`` or ``"auto"``,
+                as in :meth:`expectation`; the method used is stored in
+                :attr:`last_method`.
 
         Returns:
             ``(expval, partitions)``, with ``partitions`` ``None`` unless
             ``return_partitions``. The magic gates and Clifford part in it are
-            in the Clifford frame used, named under ``"frame"``.
+            in the Clifford frame used, named under ``"frame"``; its ``"mps"``
+            is ``None`` after an exact contraction.
         """
         (magic_gates, clifford_circuit), full_circuit = self._split(
             replacement_probability, replacement_method
         )
         frames = self._frames(magic_gates, clifford_circuit)
         expval, mps, frame = self._light_cone_expectation(
-            observable, frames, light_cone
+            observable, frames, light_cone, method
         )
 
         partitions = (
@@ -781,6 +942,9 @@ class HSMPO:
         )
 
 
+#: The values the ``method`` of :meth:`HSMPO.expectation` accepts.
+EXPECTATION_METHODS = ("mps_evolution", "exact_contraction", "auto")
+
 #: Bond-dimension cap of the trial runs ``clifford_frame="auto"`` compares.
 _FRAME_TRIAL_BOND = 16
 
@@ -793,6 +957,14 @@ _EXACT_TOLERANCE = 1e-12
 #: Rounds a race of trial runs takes, each advancing every frame by this
 #: fraction of its rotations.
 _RACE_STEPS = 64
+
+
+def _check_method(method: str):
+    """Raise ``ValueError`` unless ``method`` is one of :data:`EXPECTATION_METHODS`."""
+    if method not in EXPECTATION_METHODS:
+        raise ValueError(
+            f"Unknown method {method!r}, expected one of {EXPECTATION_METHODS}."
+        )
 
 
 def _localize_cliffords(magic_gates, clifford_circuit):

@@ -32,6 +32,18 @@ to an MPS as dressed Pauli rotations.
     print(f"Expectation value: {result}")
     print(f"Fidelity: {fidelity}")
 
+Exact light-cone contraction
+----------------------------
+
+The engine behind ``HSMPO.expectation(method="exact_contraction")``: the
+observable's light cone in the Clifford frame, written as one tensor network
+and contracted exactly with cotengra. See
+:doc:`../methods/exact_light_cone_contraction`.
+
+.. automodule:: mpstab.evolutors.contraction
+   :members:
+   :show-inheritance:
+
 HQSMPO: Head/Tail Split
 ---------------------------
 

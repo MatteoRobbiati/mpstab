@@ -186,6 +186,7 @@ Explore the documentation
 
    methods/theory_background
    methods/fidelity_and_approximation
+   methods/exact_light_cone_contraction
    methods/hqsmpo/index
 
 .. toctree::

@@ -32,6 +32,7 @@ dependencies = [
     "qibo>=0.3.6",
     "stim>=1.15.0",
     "quimb>=1.12.1",
+    "cotengra",
     "scipy",
 ]
 
