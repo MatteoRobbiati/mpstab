@@ -902,7 +902,7 @@ def _synthesize_head(
             nqubits,
             splits,
             keep,
-            restarts=4 if searching else 2,
+            restarts=4 if searching else 0,
             beam_width=getattr(synthesis, "beam_width", 0),
         )
         if head_cost(hybrid[0], nqubits) < head_cost(head, nqubits):

@@ -36,13 +36,35 @@ from mpstab.qpu.synthesis.utils import quarter_turns
 #: A CNOT between qubits at distance ``d`` costs about ``d - 1`` SWAPs more.
 _SWAP_COST = 3.0
 
-#: The settings of the deterministic run; the restarts draw around them.
+#: The settings every run of :func:`extract` starts from.
 _DEFAULT_SETTINGS = {
     "lookahead_weight": 0.3,
     "discount": 0.85,
     "window": 48,
     "locality": 2.0,
 }
+
+#: The deterministic runs of :func:`extract`: the few settings that, together,
+#: give the shortest head of a grid of 120 on light-cone heads of kicked and
+#: Trotterized Ising, Floquet Kitaev and t-V fermion circuits; any one of them
+#: alone is longer on some. A window of 256 helps the largest heads a little
+#: more (fermions, 6x6, three steps: 752 instead of 772), at twice the time.
+_PORTFOLIO = tuple(
+    dict(
+        _DEFAULT_SETTINGS,
+        lookahead_weight=lookahead_weight,
+        discount=discount,
+        window=window,
+        free_progress=free_progress,
+    )
+    for lookahead_weight, discount, window, free_progress in (
+        (0.3, 0.95, 128, True),
+        (0.6, 0.95, 128, False),
+        (0.6, 0.7, 16, False),
+        (0.1, 0.85, 48, True),
+        (0.1, 0.95, 48, False),
+    )
+)
 
 #: With a connectivity, how many of the best gates by weight are ranked again
 #: with the spread of the strings on the device.
@@ -590,8 +612,8 @@ def extract(
     beam_branch=3,
 ):
     """
-    The cheapest head of two deterministic runs and of ``restarts`` randomised
-    ones, as ``(head, residual)``; cost is the two-qubit gates on the device,
+    The cheapest head of the deterministic runs (:data:`_PORTFOLIO`) and of
+    ``restarts`` randomised ones, as ``(head, residual)``; cost is the two-qubit gates on the device,
     then their depth, then the gate count.
 
     Args:
@@ -604,10 +626,7 @@ def extract(
     codes, merged, turns = merge_rotations(paulis, angles, nqubits)
     distances = connectivity_distances(connectivity, nqubits)
     rng = np.random.default_rng(seed)
-    runs = [
-        dict(_DEFAULT_SETTINGS, free_progress=False),
-        dict(_DEFAULT_SETTINGS, free_progress=True),
-    ]
+    runs = [dict(settings) for settings in _PORTFOLIO]
     for _ in range(restarts):
         runs.append(
             dict(
