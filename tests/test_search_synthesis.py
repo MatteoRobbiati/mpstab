@@ -25,7 +25,12 @@ from mpstab.qpu.synthesis import (
 )
 from mpstab.qpu.synthesis.blocks import consolidate_blocks, minimum_cnots
 from mpstab.qpu.synthesis.extraction import merge_rotations
-from mpstab.qpu.synthesis.optimize import push_single_qubit_cliffords
+from mpstab.qpu.synthesis.optimize import (
+    merge_diagonal_blocks,
+    optimize_head,
+    push_single_qubit_cliffords,
+    push_trailing_cliffords,
+)
 from mpstab.qpu.synthesis.search import resynthesize_suffix, rotation_cuts
 from mpstab.qpu.synthesis.utils import SymbolicAngle, decisions_hold, record_decisions
 
@@ -122,6 +127,54 @@ def test_push_single_qubit_cliffords_is_exact():
     )
     single = [g for g in pushed if len(g) == 2 and len(g[1]) == 1]
     assert len(single) < sum(1 for g in head if len(g) == 2 and len(g[1]) == 1)
+
+
+@pytest.mark.parametrize(
+    "middle",
+    [[], [("S", [1])], [("Z", [1])], [("Sd", [1])], [("S", [1]), ("Z", [1])]],
+)
+def test_merge_diagonal_blocks_keeps_the_unitary(middle):
+    def unitary(gate_list):
+        return np.asarray(head_to_qibo_circuit(gate_list, 3).unitary())
+
+    head = [("H", [0]), ("RY", [1], 0.4), ("CNOT", [0, 1]), *middle]
+    head += [("RZ", [0], 0.3), ("RX", [2], 0.2), ("CNOT", [0, 1]), ("RX", [1], 0.7)]
+    merged = merge_diagonal_blocks(head)
+    before, after = unitary(head), unitary(merged)
+    phase = np.vdot(after.ravel(), before.ravel()) / 8
+    assert abs(phase) == pytest.approx(1.0, abs=1e-12)
+    assert np.allclose(after * phase, before, atol=1e-12)
+    assert count_two_qubit_gates(merged) == (
+        1 if sum({"S": 1, "Z": 2, "Sd": 3}[g[0]] for g in middle) % 2 else 0
+    )
+
+
+def test_trailing_cliffords_leave_a_commuting_layer_to_the_light_cone():
+    """
+    A kicked-Ising chain whose only rotations near the end are on the last two
+    qubits: of the layer of ZZ bonds, written as CNOT, Sd, CNOT, only the bond
+    touching them stays, as one CZ.
+    """
+    n = 6
+    head = [g for q in (4, 5) for g in (("H", [q]), ("RZ", [q], 0.4), ("H", [q]))]
+    for q in range(n - 1):
+        head += [("CNOT", [q, q + 1]), ("Sd", [q + 1]), ("CNOT", [q, q + 1])]
+    head += [("H", [5]), ("RZ", [5], 0.3), ("H", [5])]
+    new_head, residual = optimize_head(head, [])
+    assert count_two_qubit_gates(new_head) == 1
+    assert abs(
+        np.vdot(_state(head, n), _state(new_head + residual, n))
+    ) == pytest.approx(1.0, abs=1e-9)
+
+
+def test_push_trailing_cliffords_passes_commuting_gates():
+    head = [("H", [q]) for q in range(4)]
+    head += [("CZ", [0, 1]), ("CZ", [1, 2]), ("CZ", [2, 3]), ("RX", [3], 0.4)]
+    kept, residual = push_trailing_cliffords(head, [])
+    assert [g[0] for g in kept if len(g[1]) == 2] == ["CZ"]
+    assert abs(np.vdot(_state(head, 4), _state(kept + residual, 4))) == pytest.approx(
+        1.0, abs=1e-9
+    )
 
 
 def test_decisions_on_symbolic_angles():

@@ -2,10 +2,13 @@
 Exact clean-up passes on a synthesised head, run after every synthesiser.
 
 The head runs on ``|0...0>`` and is followed by its Clifford residual, which is
-folded into the observable. Four things are therefore free to change:
+folded into the observable. Five things are therefore free to change:
 
-- a Clifford gate with no rotation after it on its qubits moves into the
-  residual (:func:`push_trailing_cliffords`);
+- a Clifford gate that commutes with every gate kept after it on its qubits
+  moves into the residual (:func:`push_trailing_cliffords`), so that a layer
+  of commuting gates is trimmed to the light cone of the rotations;
+- two CNOTs on one pair with diagonal Clifford gates on the target between
+  them are one CZ, or none (:func:`merge_diagonal_blocks`);
 - a gate that leaves ``|0...0>`` as it is, before anything else touched its
   qubits, is dropped (:func:`drop_trivial_on_zero`);
 - two equal self-inverse gates that meet, past gates they commute with, cancel
@@ -17,6 +20,8 @@ folded into the observable. Four things are therefore free to change:
 """
 
 from __future__ import annotations
+
+from bisect import bisect_right
 
 import numpy as np
 
@@ -127,19 +132,104 @@ def cancel_pairs(head: list) -> list:
 
 def push_trailing_cliffords(head: list, residual: list) -> tuple:
     """
-    Move every Clifford gate with no rotation after it on its qubits (through
-    the gates it would have to pass) to the front of the residual.
+    Move every Clifford gate that commutes with all the gates kept after it on
+    its qubits (the sufficient test of :func:`_commute`) to the front of the
+    residual, the gates moved in their order.
+
+    Only the gates kept after it matter, so the test needs, per qubit, the
+    basis in which all of them act diagonally there, if any.
     """
     kept, moved = [], []
-    blocked: set = set()
+    after: dict = {}  # qubit -> "Z" or "X" shared by the gates kept after it, or None
     for gate in reversed(head):
-        qubits = set(_qubits(gate))
-        if len(gate) == 3 or qubits & blocked:
-            kept.append(gate)
-            blocked |= qubits
-        else:
+        qubits = _qubits(gate)
+        action = _ACTION.get(gate[0])
+        local = dict(zip(qubits, action)) if action is not None else {}
+        if len(gate) == 2 and all(
+            q not in after or (q in local and after[q] == local[q]) for q in qubits
+        ):
             moved.append(gate)
+            continue
+        kept.append(gate)
+        for q in qubits:
+            if q not in after:
+                after[q] = local.get(q)
+            elif after[q] != local.get(q):
+                after[q] = None
     return kept[::-1], moved[::-1] + list(residual)
+
+
+def _after(first: list, second: list, position: int):
+    """The positions of two sorted lists after ``position``, merged in order."""
+    i, j = bisect_right(first, position), bisect_right(second, position)
+    while i < len(first) or j < len(second):
+        if j == len(second) or (i < len(first) and first[i] <= second[j]):
+            value = first[i]
+        else:
+            value = second[j]
+        while i < len(first) and first[i] == value:
+            i += 1
+        while j < len(second) and second[j] == value:
+            j += 1
+        yield value
+
+
+#: Diagonal Clifford gates as quarter turns ``k`` of ``exp(-i k pi Z / 4)``.
+_QUARTERS = {"S": 1, "Z": 2, "Sd": 3}
+
+#: ``CNOT(a, b) exp(-i k pi Z_b / 4) CNOT(a, b) = exp(-i k pi Z_a Z_b / 4)``,
+#: up to a phase, by ``k``.
+_DIAGONAL_BLOCKS = {
+    0: [],
+    1: [("CZ", "ab"), ("S", "a"), ("S", "b")],
+    2: [("Z", "a"), ("Z", "b")],
+    3: [("CZ", "ab"), ("Sd", "a"), ("Sd", "b")],
+}
+
+
+def merge_diagonal_blocks(head: list) -> list:
+    """
+    Write every ``CNOT(a, b)``, diagonal Clifford gates on ``b``, ``CNOT(a, b)``
+    as the ``Z_a Z_b`` rotation it is: one CZ and phase gates for an odd number
+    of quarter turns, phase gates otherwise. Gates diagonal on ``a`` may sit
+    in between: they commute with the whole block.
+    """
+    removed = [False] * len(head)
+    replacements: dict = {}  # position -> the gates written there instead
+    touching: dict = {}  # qubit -> positions of the gates on it, in order
+    for position, gate in enumerate(head):
+        for q in _qubits(gate):
+            touching.setdefault(q, []).append(position)
+    for i, gate in enumerate(head):
+        if removed[i] or gate[0] != "CNOT":
+            continue
+        a, b = _qubits(gate)
+        turns, middle = 0, []
+        for j in _after(touching[a], touching[b], i):
+            other = head[j]
+            qubits = _qubits(other)
+            if removed[j]:
+                break  # part of a block already written: keep this one apart
+            if other[0] == "CNOT" and qubits == (a, b):
+                replacements[j] = [
+                    (name, [a, b] if where == "ab" else [a if where == "a" else b])
+                    for name, where in _DIAGONAL_BLOCKS[turns % 4]
+                ]
+                for k in [i, j, *middle]:
+                    removed[k] = True
+                break
+            if qubits == (b,) and other[0] in _QUARTERS:
+                turns += _QUARTERS[other[0]]
+                middle.append(j)
+            elif not (qubits == (a,) and _ACTION.get(other[0]) == ("Z",)):
+                break
+    out = []
+    for position, gate in enumerate(head):
+        if position in replacements:
+            out.extend(replacements[position])
+        elif not removed[position]:
+            out.append(gate)
+    return out
 
 
 def drop_trivial_on_zero(head: list) -> list:
@@ -256,7 +346,7 @@ def optimize_head(head: list, residual: list) -> tuple:
     while True:
         size = len(head)
         head, residual = push_single_qubit_cliffords(head, residual)
-        head = drop_trivial_on_zero(cancel_pairs(head))
+        head = drop_trivial_on_zero(cancel_pairs(merge_diagonal_blocks(head)))
         head, residual = push_trailing_cliffords(head, residual)
         if len(head) == size:
             return head, residual
