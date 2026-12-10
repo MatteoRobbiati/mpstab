@@ -63,6 +63,10 @@ bars. One module per method.
    :members:
    :show-inheritance:
 
+.. automodule:: mpstab.qpu.measurement.diagonalization
+   :members:
+   :show-inheritance:
+
 Execution
 ---------
 
