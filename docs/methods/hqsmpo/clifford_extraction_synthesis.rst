@@ -78,9 +78,10 @@ differently. The rule is greedy and looks at all the rotations at once:
 
 Rotations about the same axis that can meet by commuting past the ones in
 between are merged first; rotations by multiples of :math:`\pi/2` are
-Cliffords, and go to the residual at no cost. Since no setting of the rule is
-best on every circuit, randomised variants of it run too (``restarts``) and the
-cheapest head is kept.
+Cliffords, and go to the residual at no cost. No setting of the rule is best
+on every circuit: five fixed settings, chosen on kicked and Trotterized Ising,
+Floquet Kitaev and fermionic circuits, run every time, randomised ones run on
+top (``restarts``), and the cheapest head is kept.
 
 The input state is free too
 ---------------------------
@@ -103,8 +104,11 @@ all, and the first layer of most circuits is almost free.
 
 Finally every head, whatever the synthesiser, is cleaned up exactly
 (:func:`~mpstab.qpu.synthesis.optimize.optimize_head`): gates that meet their
-inverse cancel, gates acting trivially on :math:`|0\rangle` are dropped, and
-Clifford gates with no rotation after them move to the residual.
+inverse cancel, a CNOT, diagonal Cliffords on its target and the same CNOT
+become one CZ (or nothing), gates acting trivially on :math:`|0\rangle` are
+dropped, and Clifford gates that commute with every gate kept after them move
+to the residual, so a layer of commuting bonds outside the light cone of the
+rotations is not run.
 
 A prefix of the original circuit
 --------------------------------
