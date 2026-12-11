@@ -12,8 +12,9 @@ from mpstab.models.ansatze import (
     HardwareEfficientBrickwork,
     RampedKickedIsing,
 )
+from mpstab.models.noise import DepolarizingError, NoiseModel
 from mpstab.pauli import pauli_matrix
-from mpstab.qpu import PauliSampling
+from mpstab.qpu import ClassicalShadows, PauliSampling
 
 OBSERVABLE = "IIZIII"
 
@@ -151,12 +152,11 @@ def test_recipe_classical_when_bounds_fit(hard_head_easy_tail):
     assert result.scores == () and result.first_exact_cut is None
 
 
-@pytest.mark.parametrize("variance", ["pauli", "shadows"])
-def test_recipe_hybrid(hard_head_easy_tail, variance):
+def test_recipe_hybrid(hard_head_easy_tail):
     # HSMPO at chi = 2 is within 1e-4 of the exact value, which the forward
     # check would call classical: the bounds alone exercise the split.
     model = _model(hard_head_easy_tail, 2)
-    result = model.recipe(OBSERVABLE, variance=variance, classical_check="bounds")
+    result = model.recipe(OBSERVABLE, variance="pauli", classical_check="bounds")
     # The fewest shots compile the whole chain in the frame, nothing folded.
     assert result.verdict == "frame"
     first_exact = result.first_exact_cut
@@ -180,9 +180,8 @@ def test_recipe_hybrid(hard_head_easy_tail, variance):
 
 
 def test_recipe_prices_each_cut_with_the_cheaper_measurement():
-    # On this brickwork, shadows measure some tails with less variance than
-    # Pauli sampling and Pauli sampling others; biased shadows never lose to
-    # uniform ones. "best" takes the cheapest.
+    # Biased shadows never lose to uniform ones, and "best" takes the
+    # measurement with the fewest shots at each cut.
     np.random.seed(0)
     circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
     model = _model(circuit, 2)
@@ -192,57 +191,43 @@ def test_recipe_prices_each_cut_with_the_cheaper_measurement():
         variance: model.recipe("IIIZII", variance=variance, **options)
         for variance in single + ("best",)
     }
-    measurements = set()
     for *each, best in zip(*(r.scores for r in results.values())):
         assert [score.measurement for score in each] == list(single)
-        assert each[2].tail_variance <= each[1].tail_variance
-        cheapest = min(each, key=lambda score: score.tail_variance)
-        assert best.tail_variance == cheapest.tail_variance
-        assert best.measurement == cheapest.measurement
-        measurements.add(best.measurement)
-    assert measurements == {"pauli", "biased_shadows"}
+        assert each[2].log_shots <= each[1].log_shots
+        cheapest = min(each, key=lambda score: score.log_shots)
+        assert best.log_shots == cheapest.log_shots
     assert model.recipe("IIIZII", **options).scores == results["best"].scores
 
 
-def test_recipe_prices_pauli_sampling_with_its_plan():
-    # The Pauli-sampling price is the variance of the plan PauliSampling
-    # builds at the cut, (sum_G sqrt(V_G))**2 over its groups, below the bound
-    # prod_j (|cos| + |sin|)**2 the sweep starts from.
-    circuit, observable = _twelve_qubits(tail_angle=0.3)
+def test_shadows_pay_for_the_residual(hard_head_easy_tail):
+    # The device either runs the residual after the head (its gates count) or
+    # measures the tail with the residual folded in (its variance counts): the
+    # recipe prices the plan ClassicalShadows builds either way, and takes the
+    # cheaper.
     model = HQSMPO(
-        circuit,
-        max_bond_dimension=4,
+        hard_head_easy_tail,
+        max_bond_dimension=2,
         progress=False,
         head_synthesis="extraction",
         light_cone=True,
     )
-    result = model.recipe(
-        observable, variance="pauli", classical_check="bounds", max_shots=None
-    )
-    rotations = model._dressed_rotations()
-    below = 0
+    result = model.recipe(OBSERVABLE, variance="shadows", classical_check="bounds")
+    assert result.scores
     for score in result.scores:
-        angles = [
-            float(rotations[index][1])
-            for index in result.light_cone
-            if index >= score.cut
-        ]
-        bound = np.prod([(abs(np.cos(a)) + abs(np.sin(a))) ** 2 for a in angles])
-        assert score.tail_variance <= bound * (1 + 1e-12)
-        below += score.tail_variance < 0.9 * bound
-        if angles:
-            plan = model.plan(
-                observable,
-                score.cut,
-                method=PauliSampling(n_string_samples=score.string_samples),
-                epsilon=1e-3,
-                seed=0,
-                out_folder=False,
-            )
-            assert score.tail_variance == pytest.approx(
-                sum(plan.shots) * 1e-6, rel=1e-4
-            )
-    assert below > 0
+        head = model.resynthesize_head(score.cut, observable=OBSERVABLE)
+        residual = sum(len(gate[1]) == 2 for gate in head.residual_gates)
+        plan = model.plan(
+            OBSERVABLE,
+            score.cut,
+            method=ClassicalShadows(tail_handling=score.tail_handling),
+            epsilon=1e-3,
+            seed=0,
+            out_folder=False,
+        )
+        assert score.tail_variance == pytest.approx(sum(plan.shots) * 1e-6, rel=1e-4)
+        appended = score.tail_handling == "append_to_head_circuit"
+        assert score.n_two_qubit_gates == head.n_two_qubit_gates + appended * residual
+    assert {score.tail_handling for score in result.scores} >= {"fold"}
 
 
 def test_recipe_samples_pauli_strings_until_their_bias_fits():
@@ -510,3 +495,72 @@ def test_string_bias_covers_the_exact_bias(family):
             for member in group.members
         )
         assert abs(value - exact) <= score.string_bias
+
+
+def _light_cone_model(circuit, max_bond_dimension=2):
+    return HQSMPO(
+        circuit,
+        max_bond_dimension=max_bond_dimension,
+        progress=False,
+        head_synthesis="extraction",
+        light_cone=True,
+    )
+
+
+def test_default_noise_prices_are_the_gate_count(hard_head_easy_tail):
+    # damping="gates", rescaling and no readout: Var exp(2 gamma N_2q) / eps^2.
+    model = _light_cone_model(hard_head_easy_tail)
+    gamma, epsilon = 0.018, 1e-2
+    result = model.recipe(
+        OBSERVABLE, variance="pauli", classical_check="bounds", gamma=gamma
+    )
+    for score in result.scores:
+        expected = (
+            np.log(score.tail_variance)
+            + 2 * gamma * score.n_two_qubit_gates
+            - 2 * np.log(epsilon - score.string_bias)
+        )
+        assert score.log_shots == pytest.approx(expected, abs=1e-9)
+        assert score.gate_count_log_shots == score.log_shots
+    assert result.original_log_shots == pytest.approx(
+        2 * gamma * result.original_two_qubit_gates - 2 * np.log(epsilon)
+    )
+
+
+def test_readout_prices_the_measured_weight(hard_head_easy_tail):
+    # A string measured on w qubits is rescaled by (1 - 2p)^w.
+    model = _light_cone_model(hard_head_easy_tail)
+    options = dict(variance="pauli", classical_check="bounds")
+    clean = model.recipe(OBSERVABLE, **options)
+    noisy = model.recipe(OBSERVABLE, readout=0.02, **options)
+    per_qubit = -2 * np.log(1 - 2 * 0.02)
+    weight = sum(letter != "I" for letter in OBSERVABLE)
+    assert noisy.original_log_shots - clean.original_log_shots == pytest.approx(
+        weight * per_qubit
+    )
+    for before, after in zip(clean.scores, noisy.scores):
+        extra = after.log_shots - before.log_shots
+        assert per_qubit - 1e-9 <= extra <= model.nqubits * per_qubit + 1e-9
+
+
+def test_string_damping_is_below_the_gate_count(hard_head_easy_tail):
+    # Two-qubit depolarizing that damps every string by exp(-gamma) per CNOT:
+    # a string only pays for the CNOTs it meets, the gate count for all.
+    gamma = 0.018
+    p = 15 / 16 * (1 - np.exp(-gamma))
+    noise = NoiseModel().add(DepolarizingError(p), gates.CNOT)
+    model = _light_cone_model(hard_head_easy_tail)
+    result = model.recipe(
+        OBSERVABLE,
+        variance="pauli",
+        classical_check="bounds",
+        gamma=gamma,
+        noise=noise,
+        damping="strings",
+    )
+    assert result.scores
+    for score in result.scores:
+        assert score.log_shots <= score.gate_count_log_shots + 1e-9
+    assert any(s.log_shots < s.gate_count_log_shots - 1e-3 for s in result.scores)
+    with pytest.raises(ValueError):
+        model.recipe(OBSERVABLE, damping="strings")

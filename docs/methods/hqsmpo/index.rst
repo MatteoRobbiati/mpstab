@@ -264,7 +264,12 @@ classically, on the rotations in the light cone of the observable:
    three wins everywhere; ``variance="best"`` (the default) prices each cut
    with the smallest, and ``recipe.scores`` records which, as
    ``"pauli"``, ``"shadows"`` or ``"biased_shadows"``
-   (``ClassicalShadows(basis_probabilities="optimal")``).
+   (``ClassicalShadows(basis_probabilities="optimal")``). Shadows can take
+   the Clifford residual of the resynthesis two ways: folded into the tail,
+   so the device runs the head alone, or run after the head, at the price of
+   its two-qubit gates. The recipe prices both, and
+   ``recipe.scores[i].tail_handling`` records the cheaper, to pass as
+   ``ClassicalShadows(tail_handling=...)``.
 4. **Shots.** The heads of the cuts :math:`k \ge k^\ast` are resynthesised
    with ``head_synthesis``, and each cut needs about
    :math:`N(k) = \mathrm{Var}(k)\, e^{2\gamma N_{2q}(k)} / \varepsilon^2`
@@ -278,6 +283,29 @@ classically, on the rotations in the light cone of the observable:
    :math:`K`, the whole chain compiled in the Clifford frame with nothing
    folded, and **hybrid** when it is a true split, :math:`k < K`. Otherwise
    it is **quantum**: run the original circuit.
+
+   The factor :math:`e^{2\gamma N_{2q}}` is the price of a signal damped by
+   :math:`f = e^{-\gamma N_{2q}}` and divided by a calibrated :math:`f`, at a
+   variance :math:`f^{-2}`. Four options refine it string by string, for the
+   cuts and the original circuit alike. With ``damping="strings"`` and a
+   :class:`~mpstab.models.noise.NoiseModel` as ``noise``, each measured
+   string :math:`P` is damped by its own fidelity :math:`f_P`
+   (:func:`~mpstab.qpu.pricing.string_fidelities`): the noise is
+   Pauli-twirled and carried backwards along sampled Clifford paths of the
+   circuit, exactly on Clifford circuits, so a string pays only for the
+   errors that reach it. ``readout``, a noise model or a flip probability
+   :math:`p` on every qubit (by default the readout errors of ``noise``),
+   rescales a string measured on :math:`w` qubits by :math:`r_P = (1-2p)^w`.
+   ``mitigation`` sets the variance factor :math:`m(f)`: :math:`f^{-2}` for
+   ``"rescaling"``, :math:`\sum_i c_i^2 f^{-2\lambda_i}` for exponential
+   ``"zne"`` at the noise scales :math:`\lambda_i` with Richardson
+   coefficients :math:`c_i`, and :math:`f^{-4}` for ``"pec"``. The Pauli
+   plan then has variance
+   :math:`\big(\sum_G (\sum_{P\in G} c_P^2\, m(f_P)/r_P^2)^{1/2}\big)^2`;
+   shadows divide their basis probabilities by :math:`r_q^2` on each qubit
+   and take the :math:`c_P^2`-weighted mean of :math:`m(f_P)` over the
+   plan's strings. ``recipe.scores[i].gate_count_log_shots`` keeps the
+   gate-count price, the pessimistic one.
 5. **Budget.** If the best of these options needs more than ``max_shots``
    shots (:math:`10^8` by default; ``None`` sets no budget), the verdict is
    **infeasible**: no option reaches :math:`\varepsilon`.

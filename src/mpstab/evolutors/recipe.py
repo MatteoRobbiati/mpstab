@@ -73,6 +73,7 @@ from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 from qibo import Circuit, gates
+from scipy.special import logsumexp
 
 from mpstab.evolutors.hsmpo import HSMPO
 from mpstab.evolutors.telescopic import (
@@ -81,13 +82,25 @@ from mpstab.evolutors.telescopic import (
     with_strict_svd_cutoff,
 )
 from mpstab.hamiltonians import Observable, pauli_terms
+from mpstab.models.noise import NoiseModel
 from mpstab.qpu.measurement.pauli import PauliSampling
 from mpstab.qpu.measurement.pauli_expansion import (
     fold_fidelity,
     optimal_shadow_probabilities,
     shadow_variance_from_mpo,
 )
+from mpstab.qpu.pricing import (
+    Mitigation,
+    readout_scales,
+    resolve_mitigation,
+    string_fidelities,
+)
 from mpstab.qpu.synthesis.cone import observable_cone, two_qubit_cost
+from mpstab.qpu.synthesis.utils import (
+    PauliImage,
+    count_two_qubit_gates,
+    head_to_qibo_circuit,
+)
 
 if TYPE_CHECKING:
     from mpstab.evolutors.hqsmpo import HQSMPO
@@ -121,6 +134,10 @@ _VARIANCES = ("best", "pauli", "shadows", "biased_shadows")
 #: How the recipe decides whether a laptop is enough, besides the bounds.
 _CLASSICAL_CHECKS = ("telescopic", "forward", "bounds")
 
+#: How the recipe damps the signal of a measured string: by the two-qubit gate
+#: count, ``exp(-gamma N_2q)``, or by its own fidelity under a noise model.
+_DAMPINGS = ("gates", "strings")
+
 
 @dataclass(frozen=True)
 class CutScore:
@@ -138,8 +155,9 @@ class CutScore:
             sampling), ``"shadows"`` (classical shadows) or
             ``"biased_shadows"`` (``ClassicalShadows(basis_probabilities=
             "optimal")``), the one the recipe's ``variance`` picked.
-        n_two_qubit_gates: two-qubit gates of the resynthesised head,
-            ``N_2q(k)``.
+        n_two_qubit_gates: two-qubit gates the device runs, ``N_2q(k)``: those
+            of the resynthesised head, plus those of the residual for shadows
+            that append it.
         log_shots: ``ln N_shots(k)``, kept in logarithms since the shots
             overflow a float for long heads.
         shot_ratio: ``N_shots(k) / N_shots^orig``; below 1 the cut needs fewer
@@ -155,6 +173,15 @@ class CutScore:
             ``sqrt(sum_{P not sampled} c_P**2)``; 0 otherwise. The shots are
             priced for a statistical error ``epsilon - tail_bias -
             string_bias``.
+        gate_count_log_shots: ``ln N_shots(k)`` with the signal damped by the
+            gate count, ``exp(-gamma N_2q(k))``, the pessimistic price; equal
+            to ``log_shots`` with ``damping="gates"``.
+        tail_handling: for shadows, how the device takes the Clifford
+            residual: ``"fold"`` (folded into the tail, the device runs the
+            head alone) or ``"append_to_head_circuit"`` (run after the head,
+            its two-qubit gates counted in ``n_two_qubit_gates``), the
+            cheaper; measure with ``ClassicalShadows(tail_handling=...)``.
+            ``None`` for Pauli sampling, which folds it.
     """
 
     cut: int
@@ -167,6 +194,8 @@ class CutScore:
     string_samples: int | None = None
     tail_bias: float = 0.0
     string_bias: float = 0.0
+    gate_count_log_shots: float | None = None
+    tail_handling: str | None = None
 
     @property
     def shots(self) -> float:
@@ -223,7 +252,10 @@ class CutRecipe:
             state included, on the part the observable sees, ``N_2q^orig``
             (:func:`~mpstab.qpu.synthesis.cone.observable_cone`, then
             :func:`~mpstab.qpu.synthesis.cone.two_qubit_cost`).
-        original_log_shots: ``ln N_shots^orig``.
+        original_log_shots: ``ln N_shots^orig``, priced as the cuts are (the
+            same damping, readout and mitigation).
+        original_gate_count_log_shots: ``ln N_shots^orig`` with the signal
+            damped by the gate count.
         scores: the priced cuts, in increasing order (steps 4 and 5).
         within_shot_budget: whether the best device option fits in
             ``max_shots``; ``None`` if no budget was given or the verdict is
@@ -281,6 +313,7 @@ class CutRecipe:
     tail_bias_budget: float = 0.0
     telescopic: TelescopicScan | None = None
     certified: bool | None = None
+    original_gate_count_log_shots: float | None = None
 
     @property
     def original_shots(self) -> float:
@@ -333,8 +366,8 @@ class CutRecipe:
                 f"gamma = {self.gamma:g}."
             )
             lines.append(
-                "  cut      Var(k)  measured  N_2q(k)  tail bias  str. bias      shots"
-                "  shots/orig"
+                "  cut      Var(k)            measured  N_2q(k)  tail bias  str. bias"
+                "      shots  shots/orig"
             )
             for score in self.scores:
                 span = (
@@ -342,9 +375,14 @@ class CutRecipe:
                     if score.cut == score.last_equivalent_cut
                     else f"{score.cut}-{score.last_equivalent_cut}"
                 )
+                measured = score.measurement + (
+                    "+residual"
+                    if score.tail_handling == "append_to_head_circuit"
+                    else ""
+                )
                 lines.append(
                     f"  {span:<8} {score.tail_variance:6.3g} "
-                    f"{score.measurement:>9} {score.n_two_qubit_gates:8d} "
+                    f"{measured:>19} {score.n_two_qubit_gates:8d} "
                     f"{score.tail_bias:10.2g} {score.string_bias:10.2g} "
                     f"{score.shots:10.3g} "
                     f"{score.shot_ratio:10.3g}"
@@ -476,6 +514,11 @@ def run_recipe(
     tail_bias: float = 0.0,
     classical_safety_both: float = 0.25,
     checkpoint: int | None = None,
+    noise: NoiseModel | None = None,
+    damping: str = "gates",
+    readout: NoiseModel | float | None = None,
+    mitigation: Mitigation | str = "rescaling",
+    replicas: int = 64,
 ) -> CutRecipe:
     """
     The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`
@@ -518,6 +561,21 @@ def run_recipe(
             "A truncated tail (tail_bias > 0) needs the telescopic estimate of "
             'its bias: pass classical_check="telescopic".'
         )
+    if damping not in _DAMPINGS:
+        raise ValueError(f"Unknown damping {damping!r}, expected one of {_DAMPINGS}.")
+    if damping == "strings" and noise is None:
+        raise ValueError('damping="strings" needs a noise model: pass noise=.')
+    if readout is not None and not isinstance(readout, NoiseModel):
+        if not 0 <= readout < 0.5:
+            raise ValueError(f"Needs 0 <= readout < 0.5, got {readout!r}.")
+    pricing = _Pricing(
+        gamma=gamma,
+        noise=noise,
+        damping=damping,
+        readout=noise if readout is None else readout,
+        mitigation=resolve_mitigation(mitigation),
+        replicas=replicas,
+    )
     pauli = _single_pauli(observable, model.nqubits)
 
     # Step 1: Clifford frame and light cone.
@@ -545,8 +603,13 @@ def run_recipe(
     original = Circuit(model.nqubits)
     original.add(model.initial_state.queue)
     original.add(model.ansatz.circuit.queue)
-    original_gates = two_qubit_cost(observable_cone(original, pauli))
-    original_log_shots = _log_shots(1.0, original_gates, gamma, epsilon)
+    original_cone = observable_cone(original, pauli)
+    original_gates = two_qubit_cost(original_cone)
+    original_log_shots, original_gate_count_log_shots = (
+        float(pricing.log_factors(original_cone, [pauli], original_gates, kind)[0])
+        - 2 * np.log(epsilon)
+        for kind in (damping, "gates")
+    )
     common = dict(
         max_bond_dimension=max_bond_dimension,
         gamma=gamma,
@@ -560,6 +623,7 @@ def run_recipe(
         original_two_qubit_gates=original_gates,
         original_two_qubit_gates_total=_two_qubit_gates(model.ansatz.circuit),
         original_log_shots=original_log_shots,
+        original_gate_count_log_shots=original_gate_count_log_shots,
     )
     if classical_log2_bond <= budget:
         certified = _ranges(np.flatnonzero(classical <= budget))
@@ -764,7 +828,7 @@ def run_recipe(
             (cut, last),
             variances[sum(1 for index in light_cone if index >= cut)],
             max_bond_dimension,
-            gamma,
+            pricing,
             epsilon,
             original_log_shots,
             tail_bias=bias_at(cut),
@@ -1009,7 +1073,7 @@ def _score(
     cuts,
     variances,
     max_bond_dimension,
-    gamma,
+    pricing,
     epsilon,
     original_log_shots,
     tail_bias=0.0,
@@ -1017,7 +1081,7 @@ def _score(
     """
     Steps 4 and 5 at one class ``cuts = (cut, last_equivalent_cut)``:
     resynthesise the head of ``cut`` and price its shots, with the cheapest of
-    the tail ``variances = {measurement: Var}``.
+    the measurements in ``variances``.
 
     The Pauli-sampling variance is that of the plan
     :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at this cut,
@@ -1026,18 +1090,29 @@ def _score(
     ``_STRING_BIAS_SHARE`` of ``epsilon - tail_bias``, up to
     ``_MAX_STRING_SAMPLES``; that weight is priced as a bias. Where it is never
     within the share, Pauli sampling is not priced, unless it is the only
-    measurement asked for. Each measurement is priced for the statistical
-    error its biases leave, and the cut takes the one with the fewest shots.
+    measurement asked for. Shadows are priced both ways the device can take
+    the Clifford residual: folded into the tail and measured after the head
+    alone, or run after the head with its two-qubit gates counted.
+
+    Noise enters string by string: each string's ``c_P**2`` is weighted by
+    ``m(f_P) / r_P**2`` (:class:`_Pricing`), so the plan's variance is
+    ``(sum_G sqrt(sum_{P in G} c_P**2 m(f_P) / r_P**2))**2``. Shadows take the
+    readout per qubit in their variance and the ``c_P**2``-weighted mean of
+    ``m(f_P)`` over the plan's strings. Each measurement is priced for the
+    statistical error its biases leave, and the cut takes the one with the
+    fewest shots.
     """
     cut, last = cuts
     resynthesis = model.resynthesize_head(cut, observable=pauli)
+    n_two_qubit_gates = resynthesis.n_two_qubit_gates
     variances = dict(variances)
     budget = epsilon - tail_bias
     biases = dict.fromkeys(variances, 0.0)
     string_samples = None
-    if variances.get("pauli", 1.0) > 1.0:
+    grouping = None
+    if "pauli" in variances or pricing.damping == "strings":
         target = _STRING_BIAS_SHARE * budget
-        planned, string_bias, samples = PauliSampling().tail_variance(
+        grouping, string_bias, samples = PauliSampling().tail_grouping(
             model,
             {pauli: 1.0},
             cut,
@@ -1047,50 +1122,243 @@ def _score(
             max_truncation_l2=target,
             max_string_samples=_MAX_STRING_SAMPLES,
         )
-        if string_bias <= target or len(variances) == 1:
-            variances["pauli"] = planned
-            biases["pauli"] = string_bias
-            string_samples = samples
-        else:
-            del variances["pauli"]
-    n_two_qubit_gates = resynthesis.n_two_qubit_gates
-    log_shots = {
-        measurement: _log_shots(
-            variances[measurement],
-            n_two_qubit_gates,
-            gamma,
-            budget - biases[measurement],
+        if "pauli" in variances:
+            if string_bias <= target or len(variances) == 1:
+                # a bound of 1 is a single string: its variance is 1 exactly
+                if variances["pauli"] > 1.0:
+                    variances["pauli"] = grouping.shots_for_precision(1.0)
+                biases["pauli"] = string_bias
+                string_samples = samples
+            else:
+                del variances["pauli"]
+    shadows = [measurement for measurement in variances if measurement != "pauli"]
+    plan_strings = plan_weights = None
+    if grouping is not None:
+        plan_strings = [m for group in grouping.groups for m in group.members]
+        plan_weights = np.array(
+            [2 * _log(abs(grouping.coefficients[m])) for m in plan_strings]
         )
-        for measurement in variances
-    }
+    # (measurement, tail handling) -> (Var, ln Var_eff for a damping kind, N_2q)
+    candidates = {}
+    if "pauli" in variances:
+        candidates[("pauli", None)] = (
+            variances["pauli"],
+            lambda kind: pricing.log_plan_variance(
+                grouping, resynthesis.circuit, n_two_qubit_gates, kind
+            ),
+            n_two_qubit_gates,
+        )
+    if shadows:
+        residual_gates = list(resynthesis.residual_gates)
+        appended = resynthesis.circuit + head_to_qibo_circuit(
+            residual_gates, model.nqubits
+        )
+        n_appended = n_two_qubit_gates + count_two_qubit_gates(residual_gates)
+        frame_strings = (
+            None
+            if plan_strings is None
+            else [_through(string, residual_gates) for string in plan_strings]
+        )
+        tails = _shadow_variances(
+            model, pauli, cut, resynthesis, max_bond_dimension, shadows, pricing
+        )
+        for (measurement, handling), (plain, readout) in tails.items():
+            if handling == "fold":
+                circuit, strings, gates_run = (
+                    resynthesis.circuit,
+                    plan_strings,
+                    n_two_qubit_gates,
+                )
+            else:
+                circuit, strings, gates_run = appended, frame_strings, n_appended
+            candidates[(measurement, handling)] = (
+                plain,
+                lambda kind, readout=readout, circuit=circuit, strings=strings, gates_run=gates_run: (
+                    np.log(readout)
+                    + pricing.log_mean_factor(
+                        strings, plan_weights, circuit, gates_run, kind
+                    )
+                ),
+                gates_run,
+            )
+    log_shots, gate_count_log_shots = {}, {}
+    for key, (_, log_variance, _) in candidates.items():
+        bias = biases[key[0]]
+        log_shots[key] = _log_shots(log_variance(pricing.damping), budget - bias)
+        gate_count_log_shots[key] = _log_shots(log_variance("gates"), budget - bias)
     # Ties go to the simpler measurement, first in this order.
-    measurement = min(log_shots, key=log_shots.get)
+    key = min(log_shots, key=log_shots.get)
+    measurement, handling = key
     if measurement != "pauli":
         string_samples = None
     return CutScore(
         cut=cut,
         last_equivalent_cut=last,
-        tail_variance=float(variances[measurement]),
+        tail_variance=float(candidates[key][0]),
         measurement=measurement,
-        n_two_qubit_gates=n_two_qubit_gates,
-        log_shots=log_shots[measurement],
-        shot_ratio=_exp(log_shots[measurement] - original_log_shots),
+        n_two_qubit_gates=candidates[key][2],
+        log_shots=log_shots[key],
+        shot_ratio=_exp(log_shots[key] - original_log_shots),
         string_samples=string_samples,
         tail_bias=float(tail_bias),
         string_bias=float(biases[measurement]),
+        gate_count_log_shots=gate_count_log_shots[key],
+        tail_handling=handling,
     )
 
 
-def _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon) -> float:
+def _through(string, gates_list) -> str:
+    """``string`` conjugated forward through Clifford gates, ``U P U^dag``, sign aside."""
+    image = PauliImage(string)
+    for name, qubits in gates_list:
+        image.after(name, qubits)
+    return str(image)
+
+
+def _shadow_variances(
+    model, pauli, cut, resynthesis, max_bond_dimension, measurements, pricing
+):
     """
-    ``ln(Var exp(2 gamma N_2q) / epsilon**2)``, the shots of Eq. (N); ``inf``
-    when biases leave no statistical budget, ``epsilon <= 0``.
+    The single-snapshot variance of each shadow measurement of the tail of
+    ``cut``, for both ways of handling the residual:
+    ``{(measurement, handling): (Var, Var with the readout)}``. ``"fold"``
+    measures the tail with the residual folded in after the head alone;
+    ``"append_to_head_circuit"`` the tail as it is after the head and the
+    residual. The readout scale ``r_q`` of each qubit divides its basis
+    probabilities by ``r_q**2``. Biased shadows take the optimal
+    probabilities, or the uniform ones if those are better.
+    """
+    handlings = {"append_to_head_circuit": None}
+    if not model.stab_engine.is_identity(resynthesis.residual_circuit):
+        handlings["fold"] = resynthesis.residual_circuit
+    scale = pricing.qubit_readout_scales(model.nqubits)
+    uniform = np.full((model.nqubits, 3), 1 / 3)
+    result = {}
+    for handling, residual in handlings.items():
+        operator, _ = model.build_post_head_mpo(
+            pauli, cut, max_bond_dimension, residual=residual
+        )
+        sites = model.tn_engine.operator_site_arrays(operator)
+        options = {"shadows": uniform}
+        if "biased_shadows" in measurements:
+            optimal = optimal_shadow_probabilities([sites])
+            options["biased_shadows"] = min(
+                (optimal, uniform),
+                key=lambda probs: float(shadow_variance_from_mpo(sites, probs)),
+            )
+        for measurement in measurements:
+            probabilities = options[measurement]
+            result[(measurement, "fold" if residual is not None else handling)] = (
+                float(shadow_variance_from_mpo(sites, probabilities)),
+                float(
+                    shadow_variance_from_mpo(sites, probabilities * scale[:, None] ** 2)
+                ),
+            )
+    if "fold" not in handlings:
+        # an identity residual: the two handlings are the same circuit
+        result = {
+            (measurement, "fold"): value for (measurement, _), value in result.items()
+        }
+    return dict(sorted(result.items(), key=lambda item: item[0][1] != "fold"))
+
+
+@dataclass(frozen=True)
+class _Pricing:
+    """
+    The noise model of the recipe's prices: the variance factor
+    ``m(f_P) / r_P**2`` of each measured string, in logarithms.
+
+    Attributes:
+        gamma: error rate per two-qubit gate of ``damping="gates"``.
+        noise: the noise model of ``damping="strings"``.
+        damping: ``"gates"`` (``f = exp(-gamma N_2q)`` for every string) or
+            ``"strings"`` (:func:`~mpstab.qpu.pricing.string_fidelities`).
+        readout: the readout errors, as a noise model or a symmetric
+            probability; ``None`` for none.
+        mitigation: the variance factor ``m``.
+        replicas: Clifford paths of :func:`~mpstab.qpu.pricing.string_fidelities`.
+    """
+
+    gamma: float
+    noise: NoiseModel | None
+    damping: str
+    readout: NoiseModel | float | None
+    mitigation: Mitigation
+    replicas: int
+
+    def log_factors(self, circuit, strings, n_two_qubit_gates, damping) -> np.ndarray:
+        """``ln(m(f_P) / r_P**2)`` of each string measured after ``circuit``."""
+        return self._log_mitigation(
+            circuit, strings, n_two_qubit_gates, damping
+        ) - 2 * _log(readout_scales(list(strings), self.readout))
+
+    def log_plan_variance(self, grouping, circuit, n_two_qubit_gates, damping):
+        """``ln (sum_G sqrt(sum_{P in G} c_P**2 m(f_P) / r_P**2))**2``."""
+        strings = [member for group in grouping.groups for member in group.members]
+        factors = dict(
+            zip(
+                strings,
+                self.log_factors(circuit, strings, n_two_qubit_gates, damping),
+            )
+        )
+        per_group = [
+            0.5
+            * logsumexp(
+                [
+                    2 * _log(abs(grouping.coefficients[member])) + factors[member]
+                    for member in group.members
+                ]
+            )
+            for group in grouping.groups
+        ]
+        return 2 * float(logsumexp(per_group))
+
+    def log_mean_factor(
+        self, strings, log_weights, circuit, n_two_qubit_gates, damping
+    ):
+        """
+        ``ln`` of the mean of ``m(f_P)`` over ``strings`` measured after
+        ``circuit``, weighted by ``exp(log_weights)`` (their ``c_P**2``),
+        readout aside; ``ln m(exp(-gamma N_2q))`` with ``damping="gates"`` or
+        no strings.
+        """
+        if strings is None or damping == "gates":
+            return float(self.mitigation.log_factor(-self.gamma * n_two_qubit_gates))
+        factors = self._log_mitigation(circuit, strings, n_two_qubit_gates, damping)
+        return float(logsumexp(log_weights + factors) - logsumexp(log_weights))
+
+    def qubit_readout_scales(self, nqubits) -> np.ndarray:
+        """``1 - p0 - p1`` of each qubit, ones without readout errors."""
+        if self.readout is None:
+            return np.ones(nqubits)
+        if isinstance(self.readout, NoiseModel):
+            return self.readout.readout_attenuation(nqubits)
+        return np.full(nqubits, 1.0 - 2.0 * float(self.readout))
+
+    def _log_mitigation(self, circuit, strings, n_two_qubit_gates, damping):
+        if damping == "gates":
+            log_fidelity = np.full(len(strings), -self.gamma * n_two_qubit_gates)
+        else:
+            log_fidelity = _log(
+                string_fidelities(circuit, strings, self.noise, self.replicas)
+            )
+        return self.mitigation.log_factor(log_fidelity)
+
+
+def _log(values):
+    """``ln |values|``, ``-inf`` at zero."""
+    with np.errstate(divide="ignore"):
+        return np.log(np.abs(values))
+
+
+def _log_shots(log_variance, epsilon) -> float:
+    """
+    ``ln(Var_eff / epsilon**2)``, the shots of Eq. (N), from ``ln Var_eff``;
+    ``inf`` when biases leave no statistical budget, ``epsilon <= 0``.
     """
     if epsilon <= 0:
         return float("inf")
-    return float(
-        np.log(tail_variance) + 2 * gamma * n_two_qubit_gates - 2 * np.log(epsilon)
-    )
+    return float(log_variance - 2 * np.log(epsilon))
 
 
 class _Span:

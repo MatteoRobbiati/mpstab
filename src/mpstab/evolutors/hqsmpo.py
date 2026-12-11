@@ -61,6 +61,7 @@ from mpstab.evolutors.hsmpo import HSMPO
 from mpstab.evolutors.recipe import CutRecipe, run_recipe
 from mpstab.evolutors.telescopic import TelescopicScan, telescopic_scan
 from mpstab.hamiltonians import Observable, pauli_terms
+from mpstab.models.noise import NoiseModel
 from mpstab.pauli import pauli_light_cone, validate_pauli_string
 from mpstab.qibo_tools.utilized_backends.statevector_exact_simulator import (
     StatevectorExactSimulator,
@@ -78,6 +79,7 @@ from mpstab.qpu.measurement.pauli_expansion import (
     operator_distance,
     operator_norm,
 )
+from mpstab.qpu.pricing import Mitigation
 from mpstab.qpu.synthesis import (
     CnotLadderSynthesis,
     HeadSynthesis,
@@ -258,6 +260,11 @@ class HQSMPO(HSMPO):
         tail_bias: float = 0.0,
         checkpoint: Union[int, None] = None,
         classical_safety_both: float = 0.25,
+        noise: Union[NoiseModel, None] = None,
+        damping: str = "gates",
+        readout: Union[NoiseModel, float, None] = None,
+        mitigation: Union[Mitigation, str] = "rescaling",
+        replicas: int = 64,
     ) -> CutRecipe:
         """
         Decide whether ``observable`` on this circuit is best computed
@@ -347,6 +354,25 @@ class HQSMPO(HSMPO):
                 a certificate.
             checkpoint: memory of the telescopic scan, see
                 :meth:`telescopic_scan`.
+            noise: a :class:`~mpstab.models.noise.NoiseModel` of the device,
+                for ``damping="strings"`` and, by default, the readout.
+            damping: how noise damps the signal of each measured string:
+                ``"gates"`` (default) by ``exp(-gamma N_2q)``, the gate count;
+                ``"strings"`` by its own fidelity under ``noise``
+                (:func:`~mpstab.qpu.pricing.string_fidelities`), through the
+                head and, for the original circuit, through the part the
+                observable sees. Every score also reports the gate-count
+                price, ``gate_count_log_shots``, the pessimistic one.
+            readout: the readout errors: a noise model, or the probability
+                ``p`` of a symmetric flip on every qubit; ``None`` takes those
+                of ``noise``, if any. A string measured on ``w`` qubits is
+                rescaled by ``(1 - 2p)**w``, at a variance ``(1 - 2p)**(-2w)``.
+            mitigation: how the damped signal is restored, a
+                :class:`~mpstab.qpu.pricing.Mitigation` or its name:
+                ``"rescaling"`` (default, ``m(f) = f**-2``, which with
+                ``damping="gates"`` gives ``exp(2 gamma N_2q)``), ``"zne"``
+                or ``"pec"``.
+            replicas: Clifford paths per string for ``damping="strings"``.
 
         Returns:
             A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
@@ -386,6 +412,11 @@ class HQSMPO(HSMPO):
             tail_bias=tail_bias,
             checkpoint=checkpoint,
             classical_safety_both=classical_safety_both,
+            noise=noise,
+            damping=damping,
+            readout=readout,
+            mitigation=mitigation,
+            replicas=replicas,
         )
 
     def telescopic_scan(
