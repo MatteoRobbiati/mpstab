@@ -44,6 +44,9 @@ residual.
 .. automodule:: mpstab.qpu.synthesis.blocks
    :members:
 
+.. automodule:: mpstab.qpu.synthesis.cone
+   :members:
+
 .. automodule:: mpstab.qpu.synthesis.hybrid
    :members:
 

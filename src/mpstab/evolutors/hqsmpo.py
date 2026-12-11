@@ -280,7 +280,8 @@ class HQSMPO(HSMPO):
         ``head_synthesis``; and the shots of each cut,
         ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against the
         ``exp(2 gamma N_2q^orig) / epsilon**2`` of the original circuit, on
-        the two-qubit gates in the causal cone of the observable. The verdict
+        the CNOTs of the part the observable sees
+        (:mod:`mpstab.qpu.synthesis.cone`). The verdict
         is ``"frame"`` (the whole chain, cut ``K``) or ``"hybrid"`` (a split,
         ``k < K``) at the cut with the fewest shots if it beats the original
         circuit, and ``"quantum"`` otherwise; ``"infeasible"`` if that best

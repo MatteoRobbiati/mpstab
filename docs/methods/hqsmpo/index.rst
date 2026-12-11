@@ -259,8 +259,11 @@ classically, on the rotations in the light cone of the observable:
    with ``head_synthesis``, and each cut needs about
    :math:`N(k) = \mathrm{Var}(k)\, e^{2\gamma N_{2q}(k)} / \varepsilon^2`
    shots, against :math:`e^{2\gamma N_{2q}^{\rm orig}} / \varepsilon^2` for the
-   original circuit, with :math:`N_{2q}^{\rm orig}` the two-qubit gates in the
-   backward causal cone of the observable. If the cut with the fewest shots
+   original circuit, with :math:`N_{2q}^{\rm orig}` the CNOTs of the part of
+   it the observable sees: walking backwards, a gate or two-qubit block
+   drops if it commutes with the observable and with every later block kept
+   that it overlaps; each block left costs the CNOTs its unitary needs, and
+   nothing if it leaves a known product state a product. If the cut with the fewest shots
    beats the original circuit, the verdict is **frame** when that cut is
    :math:`K`, the whole chain compiled in the Clifford frame with nothing
    folded, and **hybrid** when it is a true split, :math:`k < K`. Otherwise
@@ -318,6 +321,7 @@ with its variance, head gates and shots. Cuts with the same light-cone
 rotations in their head are equivalent, so each score covers a range of cuts,
 and ``n_cuts`` caps how many of these ranges are resynthesised. The recipe
 prices the light-cone head, which is the one ``HQSMPO(..., light_cone=True)``
-runs, and the original circuit on its causal cone;
-``recipe.original_two_qubit_gates_total`` counts all its two-qubit gates. It
+runs, and the original circuit on the part the observable sees;
+``recipe.original_two_qubit_gates_total`` counts all its two-qubit gates as
+written. It
 takes a single Pauli string: for a Hamiltonian, run it on each term.

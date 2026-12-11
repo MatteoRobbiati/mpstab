@@ -55,8 +55,9 @@ It runs these steps, all classical:
 5. Shots of each cut, ``Var(k) exp(2 gamma N_2q(k)) / (epsilon - b(k))**2``,
    with ``b(k)`` the estimated tail bias (0 for an exact tail), against
    the original circuit's ``exp(2 gamma N_2q^orig) / epsilon**2``, with
-   ``N_2q^orig`` the two-qubit gates in the backward causal cone of the
-   observable: frame or hybrid at the cut with the fewest shots if it beats
+   ``N_2q^orig`` the CNOTs of the original circuit (initial state included)
+   on the part the observable sees (:mod:`mpstab.qpu.synthesis.cone`):
+   frame or hybrid at the cut with the fewest shots if it beats
    the original, quantum otherwise, and infeasible if the winner exceeds
    ``max_shots``.
 
@@ -70,7 +71,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
-from qibo import gates
+from qibo import Circuit, gates
 
 from mpstab.evolutors.hsmpo import HSMPO
 from mpstab.evolutors.telescopic import TelescopicScan, telescopic_scan
@@ -81,6 +82,7 @@ from mpstab.qpu.measurement.pauli_expansion import (
     optimal_shadow_probabilities,
     shadow_variance_from_mpo,
 )
+from mpstab.qpu.synthesis.cone import observable_cone, two_qubit_cost
 
 if TYPE_CHECKING:
     from mpstab.evolutors.hqsmpo import HQSMPO
@@ -199,15 +201,17 @@ class CutRecipe:
             ``chi_max``.
         first_exact_cut: ``k*``, the first cut whose tail folds without
             truncation at ``chi_max`` (step 3); ``None`` if step 3 did not run.
-        original_two_qubit_gates: two-qubit gates of the original circuit in
-            the backward causal cone of the observable, ``N_2q^orig``.
+        original_two_qubit_gates: CNOTs of the original circuit, initial
+            state included, on the part the observable sees, ``N_2q^orig``
+            (:func:`~mpstab.qpu.synthesis.cone.observable_cone`, then
+            :func:`~mpstab.qpu.synthesis.cone.two_qubit_cost`).
         original_log_shots: ``ln N_shots^orig``.
         scores: the priced cuts, in increasing order (steps 4 and 5).
         within_shot_budget: whether the best device option fits in
             ``max_shots``; ``None`` if no budget was given or the verdict is
             classical.
         original_two_qubit_gates_total: all the two-qubit gates of the
-            original circuit.
+            original circuit, as written.
         classical_expectation: ``<O>`` of HSMPO at ``chi_max`` (step 2b);
             ``None`` if step 2b did not run.
         classical_error: ``eps_cl = |<O>_chi - <O>_{chi/2}|``, the error
@@ -303,9 +307,10 @@ class CutRecipe:
             )
         if self.scores:
             lines.append(
-                f"Original circuit: {self.original_two_qubit_gates} two-qubit "
-                f"gates in the causal cone of the observable "
-                f"({self.original_two_qubit_gates_total} in all), "
+                f"Original circuit: {self.original_two_qubit_gates} CNOTs "
+                f"on the part the observable sees "
+                f"({self.original_two_qubit_gates_total} two-qubit gates as "
+                f"written), "
                 f"{self.original_shots:.3g} shots at epsilon = {self.epsilon:g}, "
                 f"gamma = {self.gamma:g}."
             )
@@ -516,10 +521,10 @@ def run_recipe(
     classical = np.maximum(head_bound, tail_bound)
     classical_log2_bond = int(classical.min())
     first_exact_cut_bound = int(np.flatnonzero(tail_bound <= budget)[0])
-    original_gates = _two_qubit_gates(
-        model.ansatz.circuit,
-        support=[qubit for qubit, letter in enumerate(pauli) if letter != "I"],
-    )
+    original = Circuit(model.nqubits)
+    original.add(model.initial_state.queue)
+    original.add(model.ansatz.circuit.queue)
+    original_gates = two_qubit_cost(observable_cone(original, pauli))
     original_log_shots = _log_shots(1.0, original_gates, gamma, epsilon)
     common = dict(
         max_bond_dimension=max_bond_dimension,
@@ -1094,24 +1099,11 @@ def _single_pauli(observable: Observable, nqubits: int) -> str:
     return next(iter(terms))
 
 
-def _two_qubit_gates(circuit, support: Sequence[int] | None = None) -> int:
-    """
-    Gates acting on two or more qubits in a qibo circuit, measurements aside.
-    With ``support``, only those in the backward causal cone of these qubits:
-    walking the circuit backwards, a gate enters the cone if it touches a qubit
-    of the cone, and its qubits join the cone.
-    """
-    cone = None if support is None else set(support)
-    count = 0
-    for gate in reversed(circuit.queue):
-        if isinstance(gate, gates.M):
-            continue
-        if cone is not None:
-            if cone.isdisjoint(gate.qubits):
-                continue
-            cone.update(gate.qubits)
-        count += len(gate.qubits) >= 2
-    return count
+def _two_qubit_gates(circuit) -> int:
+    """Gates acting on two or more qubits in a qibo circuit, measurements aside."""
+    return sum(
+        len(gate.qubits) >= 2 for gate in circuit.queue if not isinstance(gate, gates.M)
+    )
 
 
 def _ranges(cuts) -> tuple[tuple[int, int], ...]:
