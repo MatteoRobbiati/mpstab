@@ -1,6 +1,6 @@
 """
 Tests for the search side of head synthesis: suffix resynthesis and the
-time-budgeted search (:mod:`mpstab.qpu.synthesis.search`), two-qubit block
+reproducible search (:mod:`mpstab.qpu.synthesis.search`), two-qubit block
 consolidation (:mod:`mpstab.qpu.synthesis.blocks`), the single-qubit clean-up
 (:func:`~mpstab.qpu.synthesis.optimize.push_single_qubit_cliffords`), the
 structural cache of :class:`~mpstab.evolutors.hqsmpo.HQSMPO` heads and the
@@ -10,12 +10,16 @@ Every head is checked the same way: head then residual on ``|0...0>`` must
 prepare the state of the rotations.
 """
 
+import warnings
+
 import numpy as np
 import pytest
 from qibo import gates
+from utils import tv_fermion_rotations
 
 from mpstab.evolutors.hqsmpo import HQSMPO, _resynthesize
 from mpstab.models.ansatze import HardwareEfficient
+from mpstab.pauli import pauli_light_cone
 from mpstab.qpu.synthesis import (
     CnotLadderSynthesis,
     ExtractionSynthesis,
@@ -31,7 +35,7 @@ from mpstab.qpu.synthesis.optimize import (
     push_single_qubit_cliffords,
     push_trailing_cliffords,
 )
-from mpstab.qpu.synthesis.search import resynthesize_suffix, rotation_cuts
+from mpstab.qpu.synthesis.search import improve, resynthesize_suffix, rotation_cuts
 from mpstab.qpu.synthesis.utils import SymbolicAngle, decisions_hold, record_decisions
 
 
@@ -60,6 +64,16 @@ def _overlap(paulis, angles, head, residual, nqubits):
     )
 
 
+def _unitary(gate_list, nqubits):
+    return np.asarray(head_to_qibo_circuit(gate_list, nqubits).unitary())
+
+
+def _same_unitary(first, second):
+    """Equal up to a global phase."""
+    overlap = abs(np.trace(first.conj().T @ second)) / first.shape[0]
+    return overlap == pytest.approx(1.0, abs=1e-9)
+
+
 @pytest.mark.parametrize("seed", range(4))
 def test_every_suffix_resynthesis_is_exact(seed):
     paulis, angles = _random_rotations(5, 14, seed)
@@ -76,7 +90,7 @@ def test_every_suffix_resynthesis_is_exact(seed):
 @pytest.mark.parametrize("seed", range(3))
 def test_search_is_exact_and_never_worse_than_extraction(seed):
     paulis, angles = _random_rotations(5, 16, seed)
-    search = SearchSynthesis(time_budget=0.5, beam_width=2, restarts=2, seed=seed)
+    search = SearchSynthesis(iterations=20, beam_width=2, restarts=2, seed=seed)
     head, residual = search.synthesize(paulis, angles)
     assert _overlap(paulis, angles, head, residual, 5) == pytest.approx(1.0, abs=1e-9)
     plain, _ = ExtractionSynthesis(restarts=2, seed=seed).synthesize(paulis, angles)
@@ -235,7 +249,7 @@ def test_search_heads_through_hqsmpo_are_exact_and_cached():
     np.random.seed(4)
     hs = HQSMPO(
         HardwareEfficient(nqubits=4, nlayers=3),
-        head_synthesis=SearchSynthesis(time_budget=0.3, beam_width=2, restarts=1),
+        head_synthesis=SearchSynthesis(iterations=10, beam_width=2, restarts=1),
     )
     cut = len(hs.magic_gates)
     for _ in range(2):
@@ -269,3 +283,116 @@ def test_rzz_magic_gates_in_the_original_prefix():
     exact = _exact([p for p, _ in dressed], [a for _, a in dressed], 3)
     state = np.asarray((head.circuit + head.residual_circuit)().state())
     assert abs(np.vdot(exact, state)) == pytest.approx(1.0, abs=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# Unknown input state, reproducible search, trials, zero-cost removal
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "synthesis",
+    [
+        ExtractionSynthesis(state_aware=False),
+        ExtractionSynthesis(state_aware=False, beam_width=2),
+        SearchSynthesis(iterations=10, beam_width=2, restarts=1, state_aware=False),
+    ],
+)
+@pytest.mark.parametrize("seed", range(3))
+def test_unaware_heads_keep_the_unitary(synthesis, seed):
+    # With nothing known of the input, head then residual is the unitary of
+    # the rotations, so the head is valid on any input state.
+    paulis, angles = _random_rotations(4, 12, seed)
+    head, residual = synthesis.synthesize(paulis, angles)
+    exact_head, exact_residual = CnotLadderSynthesis().synthesize(paulis, angles, 4)
+    assert _same_unitary(
+        _unitary(exact_head + exact_residual, 4), _unitary(head + residual, 4)
+    )
+
+
+def test_unaware_original_prefix_heads_keep_the_unitary():
+    _resynthesize.cache_clear()
+    np.random.seed(2)
+    hs = HQSMPO(
+        HardwareEfficient(nqubits=4, nlayers=2),
+        head_synthesis=ExtractionSynthesis(state_aware=False),
+    )
+    dressed = hs._dressed_rotations()
+    for cut in (len(dressed) // 2, len(dressed)):
+        head = hs.resynthesize_head(cut)
+        exact_head, exact_residual = CnotLadderSynthesis().synthesize(
+            [p for p, _ in dressed[:cut]], [a for _, a in dressed[:cut]], 4
+        )
+        assert _same_unitary(
+            _unitary(exact_head + exact_residual, 4),
+            np.asarray((head.circuit + head.residual_circuit).unitary()),
+        )
+
+
+def test_state_aware_heads_are_never_longer():
+    paulis, angles = _random_rotations(6, 30, seed=5)
+    aware, _ = ExtractionSynthesis().synthesize(paulis, angles)
+    unaware, _ = ExtractionSynthesis(state_aware=False).synthesize(paulis, angles)
+    assert count_two_qubit_gates(aware) <= count_two_qubit_gates(unaware)
+
+
+def test_search_is_reproducible():
+    paulis, angles = _random_rotations(6, 30, seed=7)
+    search = SearchSynthesis(iterations=15, beam_width=2, restarts=2, seed=3)
+    first = search.synthesize(paulis, angles)
+    second = search.synthesize(paulis, angles)
+    assert first == second
+
+
+def test_search_time_budget_warns():
+    paulis, angles = _random_rotations(6, 30, seed=7)
+    head, residual = ExtractionSynthesis(restarts=0).synthesize(paulis, angles)
+    with pytest.warns(UserWarning, match="not reproducible"):
+        improve(head, residual, 6, iterations=10**6, time_budget=0.05)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        improve(head, residual, 6, iterations=2, time_budget=60)
+
+
+def test_search_trials_report_their_spread():
+    _resynthesize.cache_clear()
+    np.random.seed(3)
+    hs = HQSMPO(
+        HardwareEfficient(nqubits=5, nlayers=3),
+        head_synthesis=SearchSynthesis(
+            iterations=8, beam_width=0, restarts=1, trials=3
+        ),
+        original_prefix=False,
+    )
+    head = hs.resynthesize_head(len(hs.magic_gates))
+    assert len(head.trials) == 3
+    low, middle, high = head.spread
+    assert low == min(head.trials) and high == max(head.trials) and low <= middle
+    one = SearchSynthesis(iterations=8, beam_width=0, restarts=1, trials=1)
+    assert len(hs.resynthesize_head(len(hs.magic_gates), synthesis=one).trials) == 1
+    plain = hs.resynthesize_head(len(hs.magic_gates), synthesis="extraction")
+    assert plain.trials == (plain.n_two_qubit_gates,)
+
+
+def test_removing_a_free_rotation_moves_the_head_little():
+    # Regression guard on the greedy's instability. A rotation of weight one
+    # costs no two-qubit gate, yet removing it changes the rest of the
+    # extraction. On t-V fermions 3x3, three steps (98 two-qubit gates), the
+    # thirteen removals cost 0 to 8 more gates on 2026-12-11, never fewer.
+    rotations, observable, n = tv_fermion_rotations(3, 3)
+    keep = pauli_light_cone([p for p, _ in rotations], [observable], n)
+    cone = [rotations[int(k)] for k in keep]
+
+    def gates_of(chain):
+        keep = pauli_light_cone([p for p, _ in chain], [observable], n)
+        chain = [chain[int(k)] for k in keep]
+        head, _ = ExtractionSynthesis().synthesize(
+            [p for p, _ in chain], [a for _, a in chain], n
+        )
+        return count_two_qubit_gates(head)
+
+    full = gates_of(cone)
+    weight_one = [j for j, (p, _) in enumerate(cone) if len(p.replace("I", "")) == 1]
+    changes = [gates_of(cone[:j] + cone[j + 1 :]) - full for j in weight_one]
+    assert len(changes) == 13
+    assert max(abs(change) for change in changes) <= 8

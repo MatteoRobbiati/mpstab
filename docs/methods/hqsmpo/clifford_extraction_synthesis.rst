@@ -140,9 +140,12 @@ them:
   rotations in the frame of the cut. Those are synthesised again from the
   stabilizers of the state the prefix prepares, and the new head is kept if
   shorter (:func:`~mpstab.qpu.synthesis.search.resynthesize_suffix`). Repeated
-  on random cuts and settings until the budget runs out, this is a
-  large-neighbourhood search that never makes a head worse; the original
-  circuit is one of its starting points;
+  on random cuts and settings, ``iterations`` times, this is a
+  large-neighbourhood search that never makes a head worse and, for a given
+  ``seed``, always finds the same head; the original circuit is one of its
+  starting points. With ``trials`` above one, independent searches run from
+  the same start and the shortest head is kept; the head reports the two-qubit
+  gates of every trial (``trials``, ``spread``);
 - **two-qubit blocks**: every run of gates acting on one pair of qubits is a
   two-qubit unitary, which never needs more than three CNOTs. Its invariants
   say how many it does need, and a block that has more is written again with
@@ -152,15 +155,23 @@ Every head is also cleaned up of its single-qubit Cliffords: they move forward
 through the rotations, changing only their axes, merge, and are written as the
 shortest word before the two-qubit gates that stop them, or join the residual.
 
-The search depends on the strings, not on the angles: ``HQSMPO`` caches the
-head by structure and evaluates it at the current angles, so the budget is
-spent once per circuit, not once per set of parameters.
+An iteration costs more on larger heads: about 0.2 s on a hundred-gate head
+and 6 s on a seven-hundred-gate one, on a laptop. The search depends on the
+strings, not on the angles: ``HQSMPO`` caches the head by structure and
+evaluates it at the current angles, so it runs once per circuit, not once per
+set of parameters.
 
 .. code-block:: python
 
     from mpstab.qpu import SearchSynthesis
 
-    hs = HQSMPO(ansatz, head_synthesis=SearchSynthesis(time_budget=120))
+    hs = HQSMPO(ansatz, head_synthesis=SearchSynthesis(iterations=100, trials=3))
+
+The head knows it starts from ``|0...0>``, or from ``initial_state``, which it
+prepares itself. When the state it starts from is not known, for instance a
+state loaded by another circuit, ``state_aware=False`` makes head and residual
+the unitary of the rotations, valid on any input, at the price of the gates
+that knowledge saved.
 
 Usage
 -----

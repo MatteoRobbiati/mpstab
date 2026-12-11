@@ -341,12 +341,19 @@ def push_single_qubit_cliffords(head: list, residual: list) -> tuple:
     return kept, tail + list(residual)
 
 
-def optimize_head(head: list, residual: list) -> tuple:
-    """All the passes, to a fixed point: ``(head, residual)``."""
+def optimize_head(head: list, residual: list, state_aware: bool = True) -> tuple:
+    """
+    All the passes, to a fixed point: ``(head, residual)``. With
+    ``state_aware`` off, the head is not assumed to start from ``|0...0>``
+    (:func:`drop_trivial_on_zero` is skipped), so head and residual keep the
+    unitary, not only the state.
+    """
     while True:
         size = len(head)
         head, residual = push_single_qubit_cliffords(head, residual)
-        head = drop_trivial_on_zero(cancel_pairs(merge_diagonal_blocks(head)))
+        head = cancel_pairs(merge_diagonal_blocks(head))
+        if state_aware:
+            head = drop_trivial_on_zero(head)
         head, residual = push_trailing_cliffords(head, residual)
         if len(head) == size:
             return head, residual

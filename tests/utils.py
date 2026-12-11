@@ -228,3 +228,44 @@ def surface_code_trotter(distance: int, steps: int, dt: float = 0.5):
     )
     observable = "".join("Z" if q in central else "I" for q in range(nqubits))
     return circuit, observable
+
+
+def tv_fermion_rotations(side: int, steps: int, tdt: float = 0.25, vdt: float = 0.5):
+    """
+    Trotterized t-V fermions on a ``side x side`` lattice, Jordan-Wigner along
+    a snake, as Pauli rotations ``(string, angle)`` (``exp(-i angle P / 2)``,
+    first applied first), with the density observable ``Z`` on a central site.
+
+    Returns:
+        ``(rotations, observable, nqubits)``.
+    """
+    n = side * side
+
+    def site(r, c):
+        return r * side + (c if r % 2 == 0 else side - 1 - c)
+
+    bonds = []
+    for r in range(side):
+        for c in range(side):
+            if c + 1 < side:
+                bonds.append(tuple(sorted((site(r, c), site(r, c + 1)))))
+            if r + 1 < side:
+                bonds.append(tuple(sorted((site(r, c), site(r + 1, c)))))
+    degree = [0] * n
+    for i, j in bonds:
+        degree[i] += 1
+        degree[j] += 1
+
+    def label(letters):
+        return "".join(letters.get(q, "I") for q in range(n))
+
+    def hop(i, j, a):
+        return label({i: a, j: a, **{k: "Z" for k in range(i + 1, j)}})
+
+    step = []
+    for i, j in bonds:
+        step += [(hop(i, j, "X"), -tdt), (hop(i, j, "Y"), -tdt)]
+    step += [(label({i: "Z", j: "Z"}), vdt / 2) for i, j in bonds]
+    step += [(label({i: "Z"}), -vdt * degree[i] / 2) for i in range(n)]
+    observable = label({site(side // 2 - 1, side // 2): "Z"})
+    return step * steps, observable, n

@@ -147,6 +147,11 @@ class StabilizerGroup:
         return current
 
 
+def input_stabilizers(nqubits: int, state_aware: bool = True) -> StabilizerGroup:
+    """What a synthesis knows of its input: ``|0...0>``, or nothing."""
+    return StabilizerGroup(nqubits, None if state_aware else [])
+
+
 def _label(pauli, q):
     return SYMPLECTIC_LABELS[_code(pauli, q)]
 

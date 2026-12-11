@@ -1,5 +1,5 @@
 """
-Improving a head by resynthesising its suffixes, within a time budget.
+Improving a head by resynthesising its suffixes, a fixed number of times.
 
 Any head with its residual, run on ``|0...0>``, can be cut after any of its
 gates. The gates after the cut, followed by the residual, are a Clifford circuit
@@ -9,13 +9,14 @@ residual. Those rotations can be synthesised again
 (:func:`~mpstab.qpu.synthesis.extraction.extract`), from the stabilizers of the
 state the prefix prepares, and the new head kept if it is cheaper
 (:func:`resynthesize_suffix`). :func:`improve` repeats this on random cuts and
-settings until its budget runs out: a large-neighbourhood search that never
-makes a head worse.
+settings, a fixed number of iterations: a large-neighbourhood search that never
+makes a head worse and, for a given seed, always finds the same head.
 """
 
 from __future__ import annotations
 
 import time
+import warnings
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -26,11 +27,16 @@ from mpstab.qpu.synthesis.abstract import HeadSynthesis
 from mpstab.qpu.synthesis.blocks import consolidate_blocks
 from mpstab.qpu.synthesis.extraction import connectivity_distances, extract
 from mpstab.qpu.synthesis.optimize import optimize_head
-from mpstab.qpu.synthesis.stabilizers import StabilizerGroup, apply_named_gate
+from mpstab.qpu.synthesis.stabilizers import (
+    StabilizerGroup,
+    apply_named_gate,
+    input_stabilizers,
+)
 from mpstab.qpu.synthesis.utils import (
     CLIFFORD_CONJUGATION,
     CLIFFORD_INVERSE,
     SymbolicAngle,
+    count_two_qubit_gates,
     head_cost,
 )
 
@@ -99,9 +105,12 @@ def suffix_rotations(gates, nqubits):
     return paulis, angles, cliffords
 
 
-def prefix_stabilizers(gates, nqubits) -> StabilizerGroup:
-    """The stabilizers known of the state ``gates`` prepare from ``|0...0>``."""
-    group = StabilizerGroup(nqubits)
+def prefix_stabilizers(gates, nqubits, state_aware: bool = True) -> StabilizerGroup:
+    """
+    The stabilizers known of the state ``gates`` prepare from ``|0...0>``, or,
+    with ``state_aware`` off, from an unknown state.
+    """
+    group = input_stabilizers(nqubits, state_aware)
     for gate in gates:
         if len(gate) == 3:
             group.apply_rotation(gate[1][0], SYMPLECTIC_CODES[gate[0][1]])
@@ -110,7 +119,9 @@ def prefix_stabilizers(gates, nqubits) -> StabilizerGroup:
     return group
 
 
-def resynthesize_suffix(head, residual, start, nqubits, **extract_options):
+def resynthesize_suffix(
+    head, residual, start, nqubits, state_aware: bool = True, **extract_options
+):
     """
     ``(head, residual)`` with the gates of ``head`` from ``start`` on
     synthesised again by extraction, from the stabilizers of the prefix state.
@@ -122,12 +133,14 @@ def resynthesize_suffix(head, residual, start, nqubits, **extract_options):
             paulis,
             angles,
             nqubits,
-            stabilizers=prefix_stabilizers(prefix, nqubits),
+            stabilizers=prefix_stabilizers(prefix, nqubits, state_aware),
             **extract_options,
         )
     else:
         rest, rest_residual = [], []
-    return optimize_head(prefix + rest, rest_residual + cliffords + list(residual))
+    return optimize_head(
+        prefix + rest, rest_residual + cliffords + list(residual), state_aware
+    )
 
 
 def rotation_cuts(head) -> list:
@@ -139,20 +152,31 @@ def improve(
     head,
     residual,
     nqubits,
-    time_budget: float,
+    iterations: int,
     seed: int = 0,
     beam_width: int = 0,
     connectivity=None,
+    time_budget: float | None = None,
+    state_aware: bool = True,
 ):
     """
-    Resynthesise suffixes of ``head`` at random cuts, with random settings,
-    keeping every improvement, until ``time_budget`` seconds have passed.
+    Resynthesise suffixes of ``head`` at ``iterations`` random cuts, with
+    random settings, keeping every improvement. The same ``seed`` and
+    ``iterations`` give the same head. ``time_budget`` (seconds) stops it
+    earlier, with a warning, since the head then depends on the machine.
     """
     rng = np.random.default_rng(seed)
     distances = connectivity_distances(connectivity, nqubits)
     best = (head_cost(head, nqubits, distances), list(head), list(residual))
-    deadline = time.monotonic() + time_budget
-    while time.monotonic() < deadline:
+    deadline = None if time_budget is None else time.monotonic() + time_budget
+    for iteration in range(iterations):
+        if deadline is not None and time.monotonic() > deadline:
+            warnings.warn(
+                f"The search stopped on its time budget after {iteration} of "
+                f"{iterations} iterations: the head is not reproducible.",
+                stacklevel=2,
+            )
+            break
         cuts = rotation_cuts(best[1])
         start = int(rng.choice(cuts))
         options = {
@@ -161,7 +185,9 @@ def improve(
             "beam_width": int(rng.choice([0, beam_width])) if beam_width else 0,
             "connectivity": connectivity,
         }
-        candidate = resynthesize_suffix(best[1], best[2], start, nqubits, **options)
+        candidate = resynthesize_suffix(
+            best[1], best[2], start, nqubits, state_aware, **options
+        )
         key = head_cost(candidate[0], nqubits, distances)
         if key < best[0]:
             best = (key, *candidate)
@@ -171,10 +197,16 @@ def improve(
 @dataclass(frozen=True)
 class SearchSynthesis(HeadSynthesis):
     """
-    Spend a time budget on the head: extraction with a beam search, then
-    :func:`improve` on the best head found, resynthesising its suffixes, and
-    finally every run of gates on one pair of qubits written with as few CNOTs
-    as its unitary needs (:func:`~mpstab.qpu.synthesis.blocks.consolidate_blocks`).
+    Extraction with a beam search, then :func:`improve` on the best head found,
+    resynthesising its suffixes, and finally every run of gates on one pair of
+    qubits written with as few CNOTs as its unitary needs
+    (:func:`~mpstab.qpu.synthesis.blocks.consolidate_blocks`).
+
+    The search is reproducible: it runs a fixed number of ``iterations``, and
+    the same ``seed`` gives the same head. With ``trials`` above one it runs
+    that many independent searches (seeds ``seed``, ``seed + 1``, ...) from the
+    same start and keeps the shortest; :meth:`improve` also returns the
+    two-qubit gates of each, their spread.
 
     The last step depends on the angles: on symbolic angles
     (:class:`~mpstab.qpu.synthesis.utils.SymbolicAngle`, as
@@ -182,22 +214,28 @@ class SearchSynthesis(HeadSynthesis):
     is left to the caller, which runs it once the angles are known.
 
     Args:
-        time_budget: seconds spent improving the head, after the first
-            synthesis.
+        iterations: suffix resyntheses of each search.
+        time_budget: optional cap in seconds on each search; reaching it warns,
+            since the head then depends on the machine.
+        trials: independent searches; the shortest head is kept.
         beam_width: width of the beam searches.
         restarts: randomised runs of the first extraction.
         connectivity: as for
             :class:`~mpstab.qpu.synthesis.extraction.ExtractionSynthesis`.
         seed: seed of every random choice.
         consolidate: write the two-qubit blocks with as few CNOTs as they need.
+        state_aware: use that the head starts from ``|0...0>``.
     """
 
-    time_budget: float = 30.0
+    iterations: int = 400
+    time_budget: float | None = None
+    trials: int = 1
     beam_width: int = 8
     restarts: int = 16
     connectivity: object = None
     seed: int = 0
     consolidate: bool = True
+    state_aware: bool = True
 
     name: ClassVar[str] = "search"
 
@@ -206,6 +244,8 @@ class SearchSynthesis(HeadSynthesis):
         if connectivity is not None and not isinstance(connectivity, str):
             connectivity = tuple(tuple(edge) for edge in connectivity)
             object.__setattr__(self, "connectivity", connectivity)
+        if self.iterations < 0 or self.trials < 1:
+            raise ValueError("Needs iterations >= 0 and trials >= 1.")
 
     def initial(self, paulis, angles, nqubits):
         """The head :meth:`improve` starts from: extraction with a beam search."""
@@ -216,25 +256,38 @@ class SearchSynthesis(HeadSynthesis):
             self.connectivity,
             self.restarts,
             self.seed,
+            stabilizers=input_stabilizers(nqubits, self.state_aware),
             beam_width=self.beam_width,
         )
-        return optimize_head(head, residual)
+        return optimize_head(head, residual, self.state_aware)
 
     def _synthesize(self, paulis, angles, nqubits):
         head, residual = self.initial(paulis, angles, nqubits)
-        head, residual = self.improve(head, residual, nqubits)
+        head, residual, _ = self.improve(head, residual, nqubits)
         if self.consolidate and not any(isinstance(a, SymbolicAngle) for a in angles):
             head = consolidate_blocks(head, self.seed)
         return head, residual
 
     def improve(self, head, residual, nqubits):
-        """:func:`improve` with this synthesis' options."""
-        return improve(
-            head,
-            residual,
-            nqubits,
-            self.time_budget,
-            self.seed,
-            self.beam_width,
-            self.connectivity,
-        )
+        """
+        :func:`improve` with this synthesis' options, once per trial:
+        ``(head, residual, trials)``, the shortest head and the two-qubit gates
+        of every trial's head.
+        """
+        distances = connectivity_distances(self.connectivity, nqubits)
+        found = [
+            improve(
+                head,
+                residual,
+                nqubits,
+                self.iterations,
+                self.seed + trial,
+                self.beam_width,
+                self.connectivity,
+                self.time_budget,
+                self.state_aware,
+            )
+            for trial in range(self.trials)
+        ]
+        best = min(found, key=lambda pair: head_cost(pair[0], nqubits, distances))
+        return (*best, tuple(count_two_qubit_gates(pair[0]) for pair in found))

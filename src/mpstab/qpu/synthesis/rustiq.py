@@ -59,11 +59,14 @@ class RustiqSynthesis(HeadSynthesis):
         metric: what rustiq minimises, ``"count"`` or ``"depth"``.
         preserve_order: keep the (non-commuting) rotation order.
         nshuffles: qubit-ordering shuffles rustiq tries, keeping the best.
+        state_aware: let the head clean-up use that the head starts from
+            ``|0...0>``.
     """
 
     metric: str = "count"
     preserve_order: bool = True
     nshuffles: int = 0
+    state_aware: bool = True
 
     name: ClassVar[str] = "rustiq"
 

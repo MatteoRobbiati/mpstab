@@ -127,6 +127,10 @@ class ResynthesizedHead:
         method: the name of the synthesis that produced it, e.g.
             ``"extraction"``; ``"cnot_ladder"`` when rustiq was asked for but
             is not installed.
+        trials: two-qubit gates of the head each trial of a
+            :class:`~mpstab.qpu.synthesis.search.SearchSynthesis` found, before
+            the two-qubit blocks are consolidated; one entry for the other
+            syntheses.
     """
 
     circuit: object
@@ -136,6 +140,15 @@ class ResynthesizedHead:
     n_two_qubit_gates: int
     cut_index: int
     method: str
+    trials: tuple = ()
+
+    @property
+    def spread(self) -> tuple:
+        """``(min, median, max)`` of :attr:`trials`."""
+        if not self.trials:
+            return ()
+        values = sorted(self.trials)
+        return (values[0], float(np.median(values)), values[-1])
 
 
 @dataclass(frozen=True)
@@ -753,6 +766,7 @@ class HQSMPO(HSMPO):
             n_two_qubit_gates=n_two_qubit_gates,
             cut_index=cut_index,
             method=cached.method,
+            trials=cached.trials,
         )
         cost = head_cost(head, self.nqubits)
         return resynthesized, cost
@@ -977,6 +991,7 @@ class _CachedHead:
     residual_gates: tuple
     n_two_qubit_gates: int
     method: str
+    trials: tuple
 
 
 class _HeadCache:
@@ -1080,9 +1095,9 @@ def _synthesize_head(
     angles = [angle for _, angle in initial]
     angles += [_symbolic(index, values) for index in indices]
     paulis = tuple(pauli for pauli, _ in initial) + tuple(paulis)
-    searching = isinstance(synthesis, SearchSynthesis) and original is not None
+    searching = isinstance(synthesis, SearchSynthesis)
     try:
-        if searching:  # the budget is spent once, on the best start below
+        if searching:  # the search runs once, on the best start below
             head, residual_gates = (
                 synthesis.initial(list(paulis), angles, nqubits) if paulis else ([], [])
             )
@@ -1117,20 +1132,23 @@ def _synthesize_head(
                 ("R" + pauli.strip("I"), [len(pauli) - len(pauli.lstrip("I"))], angle)
                 for pauli, angle in initial
             ],
+            state_aware=synthesis.state_aware,
             restarts=4 if searching else 0,
             beam_width=getattr(synthesis, "beam_width", 0),
         )
         if head_cost(hybrid[0], nqubits) < head_cost(head, nqubits):
             head, residual_gates = hybrid
             method = "original+" + method
-        if searching:
-            head, residual_gates = synthesis.improve(head, residual_gates, nqubits)
+    trials = (count_two_qubit_gates(head),)
+    if searching and head:
+        head, residual_gates, trials = synthesis.improve(head, residual_gates, nqubits)
 
     return _CachedHead(
         head=_frozen_gates(head),
         residual_gates=_frozen_gates(residual_gates),
         n_two_qubit_gates=count_two_qubit_gates(head),
         method=method,
+        trials=trials,
     )
 
 

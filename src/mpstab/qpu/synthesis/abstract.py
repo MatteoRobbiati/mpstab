@@ -26,15 +26,21 @@ class HeadSynthesis(ABC):
     #: :func:`~mpstab.qpu.synthesis.optimize.optimize_head`.
     optimize: ClassVar[bool] = True
 
+    #: Whether the synthesis uses that the head starts from ``|0...0>``. The
+    #: syntheses that can do without it make this an option: off, head and
+    #: residual are the unitary of the rotations, valid on any input state.
+    state_aware: ClassVar[bool] = True
+
     def synthesize(
         self, paulis: list[str], angles: list[float], nqubits: int | None = None
     ) -> tuple:
         """
         Synthesise the rotations ``exp(-i angle P / 2)``, in order, on
         ``|0...0>``: the head followed by the residual prepares the same state
-        as the rotations, not necessarily the same unitary. The head is then
-        cleaned up by :func:`~mpstab.qpu.synthesis.optimize.optimize_head`,
-        unless :attr:`optimize` is off.
+        as the rotations, not necessarily the same unitary (the same unitary
+        with :attr:`state_aware` off). The head is then cleaned up by
+        :func:`~mpstab.qpu.synthesis.optimize.optimize_head`, unless
+        :attr:`optimize` is off.
 
         Args:
             paulis: dressed Pauli axis strings (qubit-0-leftmost), in circuit
@@ -58,7 +64,7 @@ class HeadSynthesis(ABC):
         head, residual = self._synthesize(paulis, angles, nqubits)
         if not self.optimize:
             return head, list(residual)
-        return optimize_head(head, residual)
+        return optimize_head(head, residual, self.state_aware)
 
     @abstractmethod
     def _synthesize(self, paulis: list[str], angles: list[float], nqubits: int):

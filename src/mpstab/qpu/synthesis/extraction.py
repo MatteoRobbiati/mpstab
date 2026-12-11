@@ -30,7 +30,7 @@ from mpstab.qpu.synthesis.paulis import (
     pauli_gates,
     pauli_rotation_gates,
 )
-from mpstab.qpu.synthesis.stabilizers import StabilizerGroup
+from mpstab.qpu.synthesis.stabilizers import StabilizerGroup, input_stabilizers
 from mpstab.qpu.synthesis.utils import quarter_turns
 
 #: A CNOT between qubits at distance ``d`` costs about ``d - 1`` SWAPs more.
@@ -690,6 +690,9 @@ class ExtractionSynthesis(HeadSynthesis):
             over the choices of gate, each run trying its ``beam_branch`` best
             gates at every step. Slower, and never worse.
         beam_branch: gates each run of the beam tries.
+        state_aware: use that the head starts from ``|0...0>``. Off, nothing
+            is known of the input state: head and residual are the unitary of
+            the rotations.
     """
 
     connectivity: object = None
@@ -697,6 +700,7 @@ class ExtractionSynthesis(HeadSynthesis):
     seed: int = 0
     beam_width: int = 0
     beam_branch: int = 3
+    state_aware: bool = True
 
     name: ClassVar[str] = "extraction"
 
@@ -715,6 +719,7 @@ class ExtractionSynthesis(HeadSynthesis):
             self.connectivity,
             self.restarts,
             self.seed,
+            stabilizers=input_stabilizers(nqubits, self.state_aware),
             beam_width=self.beam_width,
             beam_branch=self.beam_branch,
         )

@@ -99,6 +99,7 @@ def original_then_extraction(
     splits,
     keep=None,
     initial=(),
+    state_aware=True,
     **extract_options,
 ):
     """
@@ -115,17 +116,18 @@ def original_then_extraction(
         keep: indices of the magic gates to keep, see :func:`original_head`.
         initial: one-qubit gates preparing the initial state, see
             :func:`original_head`.
+        state_aware: use that the head starts from ``|0...0>``.
         extract_options: forwarded to
             :func:`~mpstab.qpu.synthesis.extraction.extract`.
     """
     head, residual, starts = original_head(circuit, cut_index, keep, initial)
-    best_head, best_residual = optimize_head(head, residual)
+    best_head, best_residual = optimize_head(head, residual, state_aware)
     best = head_cost(best_head, nqubits)
     for split in sorted(set(splits)):
         if not 0 <= split < cut_index or starts[split] is None:
             continue
         candidate = resynthesize_suffix(
-            head, residual, starts[split], nqubits, **extract_options
+            head, residual, starts[split], nqubits, state_aware, **extract_options
         )
         key = head_cost(candidate[0], nqubits)
         if key < best:

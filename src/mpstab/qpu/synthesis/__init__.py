@@ -17,8 +17,9 @@ prepares matters, which the synthesisers use. Four are available:
 
 - :class:`~mpstab.qpu.synthesis.extraction.ExtractionSynthesis`: Clifford
   extraction aware of the input state, dependency-free and connectivity-aware.
-- :class:`~mpstab.qpu.synthesis.search.SearchSynthesis`: spends a time budget
-  on a beam search and on resynthesising suffixes of the best head.
+- :class:`~mpstab.qpu.synthesis.search.SearchSynthesis`: a beam search, then a
+  fixed number of resyntheses of suffixes of the best head, reproducible for a
+  seed.
 - :class:`~mpstab.qpu.synthesis.rustiq.RustiqSynthesis`: rustiq's Pauli-network
   synthesis (optional dependency, needed only when synthesising).
 - :class:`~mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis`: the textbook

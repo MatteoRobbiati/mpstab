@@ -537,7 +537,7 @@ def test_product_state_rotations_prepare_the_state():
 @pytest.mark.parametrize("original_prefix", [False, True])
 @pytest.mark.parametrize(
     "synthesis",
-    ["cnot_ladder", "extraction", SearchSynthesis(time_budget=0.1, restarts=0)],
+    ["cnot_ladder", "extraction", SearchSynthesis(iterations=5, restarts=0)],
 )
 def test_head_prepares_the_initial_state(synthesis, original_prefix):
     # The device runs head + residual on |0...0>: it must prepare the dressed
