@@ -3,6 +3,12 @@ import pytest
 from qibo import Circuit, gates
 
 from mpstab.evolutors.hqsmpo import HQSMPO
+from mpstab.evolutors.initial_cut import (
+    commutation_layer_ends,
+    iso_cnots,
+    quasi_probability_factor,
+    schmidt_spectra,
+)
 from mpstab.pauli import pauli_matrix
 from mpstab.qpu import PauliSampling
 
@@ -104,3 +110,67 @@ def test_the_initial_cut_must_leave_a_product_state():
         model.resynthesize_head(3 * NQUBITS)
     with pytest.raises(ValueError, match="cut >= initial_cut"):
         _model(initial_cut=2 * NQUBITS).resynthesize_head(NQUBITS)
+
+
+def test_iso_cnots():
+    assert [iso_cnots(chi) for chi in (1, 2, 3, 4, 8)] == [0, 2, 10, 10, 45]
+
+
+def test_schmidt_spectra_match_the_dense_state():
+    rng = np.random.default_rng(0)
+    shapes = [(1, 2, 2), (2, 2, 3), (3, 2, 2), (2, 2, 1)]
+    sites = [rng.normal(size=s) + 1j * rng.normal(size=s) for s in shapes]
+    state = sites[0]
+    for site in sites[1:]:
+        state = np.tensordot(state, site, axes=(-1, 0))
+    state = state.reshape(-1) / np.linalg.norm(state)
+    for bond, spectrum in enumerate(schmidt_spectra(sites)):
+        dense = np.linalg.svd(state.reshape(2 ** (bond + 1), -1), compute_uv=False)
+        assert spectrum[: len(dense)] == pytest.approx(
+            dense[: len(spectrum)], abs=1e-12
+        )
+
+
+def test_quasi_probability_factor():
+    bell = [np.array([1, 1]) / np.sqrt(2)]
+    assert quasi_probability_factor(bell) == pytest.approx(9.0)
+    assert quasi_probability_factor([np.array([1.0]), np.array([1.0])]) == 1.0
+
+
+def test_commutation_layer_ends():
+    assert commutation_layer_ends(["ZI", "IZ", "XX", "ZI"], 3) == (2, 3, 4)
+    assert commutation_layer_ends(["ZI", "IZ"], 3) == (2,)
+
+
+def test_the_check_prices_the_initial_cuts():
+    model = HQSMPO(
+        _layered(6, 6),
+        max_bond_dimension=2,
+        light_cone=True,
+        head_synthesis="extraction",
+        progress=False,
+    )
+    entangled = 2 * 6 + 3  # past the first RX after a CNOT
+    result = model.recipe(
+        "IIZXII",
+        gamma=0.005,
+        epsilon=1e-2,
+        classical_check="bounds",
+        initial_cut_check=True,
+        initial_cuts=[2 * 6, entangled],
+        initial_cut_experimental=True,
+    )
+    product, entangling = result.initial_cut
+    assert max(product.bond_dimensions) == 1
+    assert [mode.name for mode in product.modes] == ["product", "exact_load", "sampled"]
+    load = {mode.name: mode for mode in product.modes}["exact_load"]
+    assert load.n_two_qubit_gates == product.rest_gates_unknown
+    assert product.lost_zero_gates >= 0
+    assert max(entangling.bond_dimensions) > 1
+    assert [mode.name for mode in entangling.modes] == ["exact_load", "sampled"]
+    load, sampled = entangling.modes
+    assert load.n_two_qubit_gates == entangling.rest_gates_unknown + sum(
+        iso_cnots(chi) for chi in entangling.bond_dimensions
+    )
+    assert sampled.variance > result.initial_cut[0].modes[0].variance
+    assert "Initial cut" in result.summary()

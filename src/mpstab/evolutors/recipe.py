@@ -76,6 +76,7 @@ from qibo import Circuit, gates
 from scipy.special import logsumexp
 
 from mpstab.evolutors.hsmpo import HSMPO
+from mpstab.evolutors.initial_cut import initial_cut_rows
 from mpstab.evolutors.telescopic import (
     TelescopicScan,
     telescopic_scan,
@@ -260,6 +261,9 @@ class CutRecipe:
             same damping, readout and mitigation).
         original_gate_count_log_shots: ``ln N_shots^orig`` with the signal
             damped by the gate count.
+        initial_cut: with ``initial_cut_check``, one
+            :class:`~mpstab.evolutors.initial_cut.InitialCutRow` per initial
+            cut checked at the best priced cut; ``None`` otherwise.
         scores: the priced cuts, in increasing order (steps 4 and 5).
         within_shot_budget: whether the best device option fits in
             ``max_shots``; ``None`` if no budget was given or the verdict is
@@ -318,6 +322,7 @@ class CutRecipe:
     telescopic: TelescopicScan | None = None
     certified: bool | None = None
     original_gate_count_log_shots: float | None = None
+    initial_cut: tuple | None = None
 
     @property
     def original_shots(self) -> float:
@@ -391,6 +396,24 @@ class CutRecipe:
                     f"{score.shots:10.3g} "
                     f"{score.shot_ratio:10.3g}"
                 )
+        if self.initial_cut:
+            lines.append(
+                f"Initial cut, checked at k = {self.initial_cut[0].cut} "
+                "(estimates; the verdict does not change):"
+            )
+            lines.append(
+                "  k0    max chi  discarded  head  rest|0>  rest|?>  mode        N_2q"
+                "  shots/cut"
+            )
+            for row in self.initial_cut:
+                for mode in row.modes:
+                    lines.append(
+                        f"  {row.initial_cut:<5} {max(row.bond_dimensions):7d} "
+                        f"{row.discarded_weight:10.2g} {row.head_gates:5d} "
+                        f"{row.rest_gates_zero:8d} {row.rest_gates_unknown:8d}  "
+                        f"{mode.name:<10} {mode.n_two_qubit_gates:5d} "
+                        f"{mode.shot_ratio:10.3g}"
+                    )
         if self.cut is not None:
             lines.append(
                 f"Cut to use: {self.cut}; optimal cuts: "
@@ -524,6 +547,10 @@ def run_recipe(
     mitigation: Mitigation | str = "rescaling",
     replicas: int = 64,
     diagonalize: Diagonalize | str | None = None,
+    initial_cut_check: bool = False,
+    initial_cuts: Sequence[int] | None = None,
+    initial_cut_discarded_weight: float = 1e-3,
+    initial_cut_experimental: bool = False,
 ) -> CutRecipe:
     """
     The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`
@@ -895,6 +922,18 @@ def run_recipe(
                 "epsilon at chi_max."
             )
             verdict = "infeasible"
+    initial_cut = None
+    if initial_cut_check:
+        initial_cut = initial_cut_rows(
+            model,
+            best,
+            light_cone,
+            pricing,
+            epsilon,
+            initial_cuts=initial_cuts,
+            discarded_weight=initial_cut_discarded_weight,
+            experimental=initial_cut_experimental,
+        )
     return CutRecipe(
         verdict=verdict,
         cut=cut,
@@ -904,6 +943,7 @@ def run_recipe(
         scores=scores,
         within_shot_budget=within_budget,
         certified=certified,
+        initial_cut=initial_cut,
         **common,
     )
 

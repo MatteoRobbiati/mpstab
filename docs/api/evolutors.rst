@@ -44,6 +44,15 @@ device can run, and a tail folded into the observable. See
    :undoc-members:
    :show-inheritance:
 
+The recipe of :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`, and its
+initial-cut check.
+
+.. automodule:: mpstab.evolutors.recipe
+   :members: CutRecipe, CutScore, cut_bounds
+
+.. automodule:: mpstab.evolutors.initial_cut
+   :members:
+
 Gradients
 ---------
 

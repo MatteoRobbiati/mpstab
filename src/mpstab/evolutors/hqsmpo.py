@@ -284,6 +284,10 @@ class HQSMPO(HSMPO):
         mitigation: Union[Mitigation, str] = "rescaling",
         replicas: int = 64,
         diagonalize: Union[Diagonalize, str, None] = None,
+        initial_cut_check: bool = False,
+        initial_cuts: Union[Sequence[int], None] = None,
+        initial_cut_discarded_weight: float = 1e-3,
+        initial_cut_experimental: bool = False,
     ) -> CutRecipe:
         """
         Decide whether ``observable`` on this circuit is best computed
@@ -398,6 +402,18 @@ class HQSMPO(HSMPO):
                 :class:`~mpstab.qpu.measurement.diagonalize.Diagonalize` or
                 its ``kind``, ``"gaussian"`` or ``"greedy"``. ``None`` (the
                 default) does not.
+            initial_cut_check: experimental. At the best priced cut, estimate
+                whether preparing the state after the first ``k0`` light-cone
+                rotations, instead of running them, would need fewer shots
+                (:mod:`mpstab.evolutors.initial_cut`); the rows go to
+                ``CutRecipe.initial_cut`` and the verdict does not change.
+            initial_cuts: the ``k0`` to check; ``None`` takes the first three
+                commutation layers of the light-cone rotations
+                (:func:`~mpstab.evolutors.initial_cut.commutation_layer_ends`).
+            initial_cut_discarded_weight: the weight the MPS of that state may
+                leave out.
+            initial_cut_experimental: also price the quasi-probability
+                sampling of that state over product states.
 
         Returns:
             A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
@@ -443,6 +459,10 @@ class HQSMPO(HSMPO):
             mitigation=mitigation,
             replicas=replicas,
             diagonalize=diagonalize,
+            initial_cut_check=initial_cut_check,
+            initial_cuts=initial_cuts,
+            initial_cut_discarded_weight=initial_cut_discarded_weight,
+            initial_cut_experimental=initial_cut_experimental,
         )
 
     def telescopic_scan(
@@ -790,25 +810,15 @@ class HQSMPO(HSMPO):
         """
         The product state after the first :attr:`initial_cut` dressed
         rotations, as the one-qubit rotations that prepare it from
-        ``|0...0>``
-        (:func:`~mpstab.qpu.synthesis.utils.qubit_state_rotations`). The
-        rotations are applied to ``initial_state`` at bond dimension 1, and
-        the weight the truncations discard is the state's distance from a
-        product state.
+        ``|0...0>`` (:meth:`product_state_after`).
 
         Raises:
-            ValueError: if that weight is above
-                :attr:`initial_cut_discarded_weight`.
+            ValueError: if the state is further than
+                :attr:`initial_cut_discarded_weight` from a product state.
         """
-        state = self.tn_engine.build_circuit_mps(
-            n=self.nqubits,
-            initial_state_circuit=self.initial_state,
-            max_bond_dimension=1,
+        rotations, discarded = self.product_state_after(
+            self._dressed_rotations()[: self.initial_cut]
         )
-        self.tn_engine.pauli_rots(
-            state, list(self._dressed_rotations()[: self.initial_cut]), 1
-        )
-        discarded = 1.0 - float(np.real(self.tn_engine.squared_norm(state)))
         if discarded > self.initial_cut_discarded_weight:
             raise ValueError(
                 f"The state after initial_cut={self.initial_cut} rotations is not "
@@ -816,12 +826,30 @@ class HQSMPO(HSMPO):
                 "closest one, above initial_cut_discarded_weight="
                 f"{self.initial_cut_discarded_weight:g}."
             )
+        return rotations
+
+    def product_state_after(self, rotations) -> tuple:
+        """
+        The closest product state to ``rotations`` applied to
+        ``initial_state``: ``(one-qubit rotations that prepare it from
+        |0...0>, discarded weight)``. The rotations are applied at bond
+        dimension 1, and the weight the truncations discard is the state's
+        distance from a product state
+        (:func:`~mpstab.qpu.synthesis.utils.qubit_state_rotations`).
+        """
+        state = self.tn_engine.build_circuit_mps(
+            n=self.nqubits,
+            initial_state_circuit=self.initial_state,
+            max_bond_dimension=1,
+        )
+        self.tn_engine.pauli_rots(state, list(rotations), 1)
+        discarded = 1.0 - float(np.real(self.tn_engine.squared_norm(state)))
         sites, _ = self.tn_engine.site_arrays(state)
         states = {}
         for qubit, site in enumerate(sites):
             vector = np.asarray(site).reshape(-1)
             states[qubit] = vector / np.linalg.norm(vector)
-        return qubit_state_rotations(states, self.nqubits)
+        return qubit_state_rotations(states, self.nqubits), max(discarded, 0.0)
 
     def _resynthesize_head(self, cut_index, synthesis, observable, appended=()):
         """:meth:`resynthesize_head` for one synthesis: the head and its cost."""

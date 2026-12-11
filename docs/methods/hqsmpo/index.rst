@@ -139,6 +139,19 @@ rotations are known to leave a product state: the head prepares that state
 with one-qubit rotations and synthesises only the rotations from :math:`k_0`
 on, as it does for ``initial_state``. The state is checked to lie within
 ``initial_cut_discarded_weight`` of a product state, or the head raises.
+``recipe(..., initial_cut_check=True)`` estimates, at the best priced cut
+:math:`k`, whether some :math:`k_0` would pay, without changing the verdict
+(:mod:`~mpstab.evolutors.initial_cut`). The state of the light-cone rotations
+before :math:`k_0` is evolved as an MPS, each bond keeping the fewest Schmidt
+values that leave out ``initial_cut_discarded_weight`` over all bonds, and the
+head is priced in three ways: a product state prepared by one-qubit rotations,
+if every bond keeps one value; the MPS loaded exactly, at the Iten et al.
+lower bound per bond, with the rest synthesised for an unknown input; and,
+with ``initial_cut_experimental=True``, the state sampled as a
+quasi-probability over product states, at a variance factor
+:math:`\prod_b (2(\sum_i s_i)^2 - 1)^2` over the Schmidt values of each bond.
+``recipe.initial_cut`` holds one row per :math:`k_0` with the gates of each
+mode and its shots over those of the cut without it.
 
 Usage
 -----
