@@ -302,9 +302,9 @@ class HQSMPO(HSMPO):
             variance: the single-shot variance of a tail: ``"pauli"`` (Pauli
                 sampling, ``(sum_G sqrt(V_G))**2`` over the groups of the plan
                 :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at
-                the cut, or the bound ``prod_j (|cos theta_j| +
-                |sin theta_j|)**2`` where its strings keep less than 99% of the
-                tail's weight), ``"shadows"``
+                the cut, with enough strings that the ones left out weigh at
+                most ``(epsilon - tail bias) / 4``, a bias the shots are priced
+                for), ``"shadows"``
                 (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO),
                 ``"biased_shadows"`` (locally biased shadows,
                 ``sum_P c_P**2 prod_q 1 / beta_q(P_q)`` at the optimal

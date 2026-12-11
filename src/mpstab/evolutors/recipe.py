@@ -53,7 +53,8 @@ It runs these steps, all classical:
    fold. Each cut is priced with its cheapest measurement
    (``variance="best"``).
 5. Shots of each cut, ``Var(k) exp(2 gamma N_2q(k)) / (epsilon - b(k))**2``,
-   with ``b(k)`` the estimated tail bias (0 for an exact tail), against
+   with ``b(k)`` the estimated tail bias (0 for an exact tail) plus, for Pauli
+   sampling, the weight of the strings its plan leaves out, against
    the original circuit's ``exp(2 gamma N_2q^orig) / epsilon**2``, with
    ``N_2q^orig`` the CNOTs of the original circuit (initial state included)
    on the part the observable sees (:mod:`mpstab.qpu.synthesis.cone`):
@@ -99,12 +100,18 @@ __all__ = ["CutRecipe", "CutScore", "cut_bounds", "run_recipe"]
 #: far below it and a step that loses more was cut by the bond cap.
 _LOST_WEIGHT_TOLERANCE = 1e-10
 
-#: Fraction of the folded tail's weight the strings of a Pauli-sampling plan
-#: must keep for its variance to price the cut: below it the plan is biased.
-_MIN_RETAINED_WEIGHT = 0.99
+#: Share of the statistical budget ``epsilon - tail_bias`` the Pauli strings a
+#: sampling plan leaves out may take. Their weight ``sqrt(sum c_P**2)`` (exact,
+#: from the folded MPO's norm) estimates the bias they leave: it is what the
+#: bias would be if their expectations had random signs, and it was above the
+#: exact bias on every circuit checked against a statevector, by 2 to 40 times.
+#: The bound ``sum |c_P|`` is not computable. The recipe samples more strings
+#: until their weight is within the share, and does not price Pauli sampling
+#: at a cut where it never is.
+_STRING_BIAS_SHARE = 0.25
 
 #: Most Pauli strings the recipe samples per tail to reach
-#: ``_MIN_RETAINED_WEIGHT``, from PauliSampling's default up, four times more at
+#: ``_STRING_BIAS_SHARE``, from PauliSampling's default up, four times more at
 #: each attempt.
 _MAX_STRING_SAMPLES = 12800
 
@@ -142,8 +149,12 @@ class CutScore:
             ``PauliSampling(n_string_samples=string_samples)``; ``None``
             otherwise.
         tail_bias: the telescopic estimate of the bias of the truncated tail,
-            ``sum_{s >= k} |t_s|``; 0 for an exact tail. The shots are priced
-            for a statistical error ``epsilon - tail_bias``.
+            ``sum_{s >= k} |t_s|``; 0 for an exact tail.
+        string_bias: for a cut priced with the Pauli-sampling plan, the
+            estimated bias of the strings it leaves out,
+            ``sqrt(sum_{P not sampled} c_P**2)``; 0 otherwise. The shots are
+            priced for a statistical error ``epsilon - tail_bias -
+            string_bias``.
     """
 
     cut: int
@@ -155,6 +166,7 @@ class CutScore:
     shot_ratio: float
     string_samples: int | None = None
     tail_bias: float = 0.0
+    string_bias: float = 0.0
 
     @property
     def shots(self) -> float:
@@ -321,7 +333,8 @@ class CutRecipe:
                 f"gamma = {self.gamma:g}."
             )
             lines.append(
-                "  cut      Var(k)  measured  N_2q(k)  tail bias      shots  shots/orig"
+                "  cut      Var(k)  measured  N_2q(k)  tail bias  str. bias      shots"
+                "  shots/orig"
             )
             for score in self.scores:
                 span = (
@@ -332,7 +345,8 @@ class CutRecipe:
                 lines.append(
                     f"  {span:<8} {score.tail_variance:6.3g} "
                     f"{score.measurement:>9} {score.n_two_qubit_gates:8d} "
-                    f"{score.tail_bias:10.2g} {score.shots:10.3g} "
+                    f"{score.tail_bias:10.2g} {score.string_bias:10.2g} "
+                    f"{score.shots:10.3g} "
                     f"{score.shot_ratio:10.3g}"
                 )
         if self.cut is not None:
@@ -1008,52 +1022,72 @@ def _score(
     The Pauli-sampling variance is that of the plan
     :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at this cut,
     ``(sum_G sqrt(V_G))**2`` over its qubit-wise-commuting groups after the
-    residual fold, when its sampled strings keep at least
-    ``_MIN_RETAINED_WEIGHT`` of the tail, with as few samples as do so, up to
-    ``_MAX_STRING_SAMPLES``; otherwise the sampled plan would be biased, and
-    the bound of the sweep stays. A tail with an estimated bias leaves
-    ``epsilon - tail_bias`` to the statistical error.
+    residual fold, with as few samples as leave out strings of weight within
+    ``_STRING_BIAS_SHARE`` of ``epsilon - tail_bias``, up to
+    ``_MAX_STRING_SAMPLES``; that weight is priced as a bias. Where it is never
+    within the share, Pauli sampling is not priced, unless it is the only
+    measurement asked for. Each measurement is priced for the statistical
+    error its biases leave, and the cut takes the one with the fewest shots.
     """
     cut, last = cuts
     resynthesis = model.resynthesize_head(cut, observable=pauli)
     variances = dict(variances)
+    budget = epsilon - tail_bias
+    biases = dict.fromkeys(variances, 0.0)
     string_samples = None
     if variances.get("pauli", 1.0) > 1.0:
-        planned, retained, samples = PauliSampling().tail_variance(
+        target = _STRING_BIAS_SHARE * budget
+        planned, string_bias, samples = PauliSampling().tail_variance(
             model,
             {pauli: 1.0},
             cut,
             resynthesis,
             max_bond_dimension,
             seed=0,
-            min_retained_weight=_MIN_RETAINED_WEIGHT,
+            max_truncation_l2=target,
             max_string_samples=_MAX_STRING_SAMPLES,
         )
-        if retained >= _MIN_RETAINED_WEIGHT and planned < variances["pauli"]:
+        if string_bias <= target or len(variances) == 1:
             variances["pauli"] = planned
+            biases["pauli"] = string_bias
             string_samples = samples
+        else:
+            del variances["pauli"]
+    n_two_qubit_gates = resynthesis.n_two_qubit_gates
+    log_shots = {
+        measurement: _log_shots(
+            variances[measurement],
+            n_two_qubit_gates,
+            gamma,
+            budget - biases[measurement],
+        )
+        for measurement in variances
+    }
     # Ties go to the simpler measurement, first in this order.
-    measurement = min(variances, key=variances.get)
+    measurement = min(log_shots, key=log_shots.get)
     if measurement != "pauli":
         string_samples = None
-    tail_variance = variances[measurement]
-    n_two_qubit_gates = resynthesis.n_two_qubit_gates
-    log_shots = _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon - tail_bias)
     return CutScore(
         cut=cut,
         last_equivalent_cut=last,
-        tail_variance=float(tail_variance),
+        tail_variance=float(variances[measurement]),
         measurement=measurement,
         n_two_qubit_gates=n_two_qubit_gates,
-        log_shots=log_shots,
-        shot_ratio=_exp(log_shots - original_log_shots),
+        log_shots=log_shots[measurement],
+        shot_ratio=_exp(log_shots[measurement] - original_log_shots),
         string_samples=string_samples,
         tail_bias=float(tail_bias),
+        string_bias=float(biases[measurement]),
     )
 
 
 def _log_shots(tail_variance, n_two_qubit_gates, gamma, epsilon) -> float:
-    """``ln(Var exp(2 gamma N_2q) / epsilon**2)``, the shots of Eq. (N)."""
+    """
+    ``ln(Var exp(2 gamma N_2q) / epsilon**2)``, the shots of Eq. (N); ``inf``
+    when biases leave no statistical budget, ``epsilon <= 0``.
+    """
+    if epsilon <= 0:
+        return float("inf")
     return float(
         np.log(tail_variance) + 2 * gamma * n_two_qubit_gates - 2 * np.log(epsilon)
     )

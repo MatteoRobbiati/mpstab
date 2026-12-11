@@ -263,7 +263,7 @@ class PauliSampling(MeasurementMethod):
         resynthesis,
         max_bond_dimension,
         seed,
-        min_retained_weight=None,
+        max_truncation_l2=None,
         max_string_samples=None,
     ) -> tuple:
         """
@@ -273,20 +273,21 @@ class PauliSampling(MeasurementMethod):
         strings, residual fold and grouping for the same ``seed``.
 
         Args:
-            min_retained_weight: if given, sample four times as many strings
-                until they keep at least this fraction of each tail's
-                Frobenius weight, starting from ``n_string_samples``. The
-                tails are folded once for all the attempts.
+            max_truncation_l2: if given, sample four times as many strings
+                until the ones left out weigh at most this,
+                ``sqrt(sum_{P not sampled} c_P**2) <= max_truncation_l2``,
+                starting from ``n_string_samples``. The tails are folded once
+                for all the attempts.
             max_string_samples: the most strings to sample per term when
-                ``min_retained_weight`` asks for more; ``n_string_samples``
-                by default.
+                ``max_truncation_l2`` asks for more; ``n_string_samples`` by
+                default.
 
         Returns:
-            ``(variance, retained_weight, n_string_samples)``: the variance,
-            the fraction of the folded tail's Frobenius weight the sampled
-            strings keep (the strings left out are a bias the variance does
-            not see), and the samples per term that gave them: build the plan
-            with ``PauliSampling(n_string_samples=...)`` to measure as priced.
+            ``(variance, truncation_l2, n_string_samples)``: the variance, the
+            weight of the strings left out (``truncation_l2`` of the plan, a
+            bias the variance does not see), and the samples per term that
+            gave them: build the plan with
+            ``PauliSampling(n_string_samples=...)`` to measure as priced.
         """
         folded = self._fold(model, terms, cut_index, max_bond_dimension)
         samples = self.n_string_samples
@@ -296,13 +297,13 @@ class PauliSampling(MeasurementMethod):
             grouping, _, diagnostics, _ = method._grouping(
                 model, folded, resynthesis, max_bond_dimension, seed
             )
-            _, _, retained_weight = _aggregate_truncation(diagnostics)
+            _, truncation_l2, _ = _aggregate_truncation(diagnostics)
             if (
-                min_retained_weight is None
-                or retained_weight >= min_retained_weight
+                max_truncation_l2 is None
+                or truncation_l2 <= max_truncation_l2
                 or 4 * samples > limit
             ):
-                return grouping.shots_for_precision(1.0), retained_weight, samples
+                return grouping.shots_for_precision(1.0), truncation_l2, samples
             samples *= 4
 
     def _fold(self, model, terms, cut_index, max_bond_dimension) -> list:

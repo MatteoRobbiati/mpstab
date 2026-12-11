@@ -2,12 +2,16 @@ import numpy as np
 import pytest
 from qibo import Circuit, gates
 from scipy.linalg import expm
-from utils import surface_code_trotter
+from utils import expectation_with_qibo, surface_code_trotter
 
 from mpstab.evolutors import recipe as recipe_module
 from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.evolutors.recipe import cut_bounds
-from mpstab.models.ansatze import HardwareEfficientBrickwork, RampedKickedIsing
+from mpstab.models.ansatze import (
+    CircuitAnsatz,
+    HardwareEfficientBrickwork,
+    RampedKickedIsing,
+)
 from mpstab.pauli import pauli_matrix
 from mpstab.qpu import PauliSampling
 
@@ -228,7 +232,12 @@ def test_recipe_prices_pauli_sampling_with_its_plan():
         below += score.tail_variance < 0.9 * bound
         if angles:
             plan = model.plan(
-                observable, score.cut, epsilon=1e-3, seed=0, out_folder=False
+                observable,
+                score.cut,
+                method=PauliSampling(n_string_samples=score.string_samples),
+                epsilon=1e-3,
+                seed=0,
+                out_folder=False,
             )
             assert score.tail_variance == pytest.approx(
                 sum(plan.shots) * 1e-6, rel=1e-4
@@ -236,10 +245,10 @@ def test_recipe_prices_pauli_sampling_with_its_plan():
     assert below > 0
 
 
-def test_recipe_samples_pauli_strings_until_the_plan_is_unbiased():
-    # PauliSampling's default 200 strings keep less than 99% of the first tails
-    # of this brickwork; the recipe samples more instead of falling back on
-    # the bound, and says how many, so the plan it priced can be built.
+def test_recipe_samples_pauli_strings_until_their_bias_fits():
+    # PauliSampling's default 200 strings leave out too much of the first
+    # tails of this brickwork; the recipe samples more, prices the weight left
+    # out as a bias, and says how many, so the plan it priced can be built.
     np.random.seed(0)
     circuit = HardwareEfficientBrickwork(nqubits=8, nlayers=4).circuit
     observable = "IIIIZIII"
@@ -264,7 +273,13 @@ def test_recipe_samples_pauli_strings_until_the_plan_is_unbiased():
             seed=0,
             out_folder=False,
         )
-        assert plan.retained_weight >= 0.99
+        assert score.string_bias == pytest.approx(plan.truncation_l2)
+        budget = result.epsilon - score.tail_bias
+        if score.string_bias > budget / 4:
+            # the most strings the recipe samples: Pauli sampling, the only
+            # measurement asked for, is priced with its bias
+            assert score.string_samples == 12800
+            assert score.log_shots == np.inf or score.string_bias < budget
         assert score.tail_variance == pytest.approx(sum(plan.shots) * 1e-6, rel=1e-4)
 
 
@@ -452,3 +467,46 @@ def test_small_angle_tail_folds_to_the_end():
     assert result.first_exact_cut == 0
     assert result.verdict == "classical"
     assert model.tn_engine.svd_cutoff == 1e-10
+
+
+@pytest.mark.parametrize("family", ["brickwork", "twelve"])
+def test_string_bias_covers_the_exact_bias(family):
+    # At every cut priced with Pauli sampling, the strings of the plan, on the
+    # exact head state, miss <O> by less than the string bias priced for them.
+    if family == "brickwork":
+        np.random.seed(0)
+        circuit = HardwareEfficientBrickwork(nqubits=8, nlayers=4).circuit
+        observable = "IIIIZIII"
+    else:
+        circuit, observable = _twelve_qubits(tail_angle=0.1)
+    model = HQSMPO(
+        circuit,
+        max_bond_dimension=4,
+        progress=False,
+        head_synthesis="extraction",
+        light_cone=True,
+    )
+    result = model.recipe(
+        observable, variance="pauli", classical_check="bounds", max_shots=None
+    )
+    exact = expectation_with_qibo(CircuitAnsatz(qibo_circuit=circuit), observable)
+    sampled = [score for score in result.scores if score.string_bias > 0]
+    assert sampled
+    for score in sampled:
+        plan = model.plan(
+            observable,
+            score.cut,
+            method=PauliSampling(n_string_samples=score.string_samples),
+            epsilon=1e-3,
+            seed=0,
+            out_folder=False,
+        )
+        head = model.resynthesize_head(score.cut, observable=observable)
+        state = np.asarray(head.circuit().state())
+        groups, coefficients = plan.recombination
+        value = plan.constant + sum(
+            np.real(coefficients[member] * np.vdot(state, _full(member) @ state))
+            for group in groups
+            for member in group.members
+        )
+        assert abs(value - exact) <= score.string_bias

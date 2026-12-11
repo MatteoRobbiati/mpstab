@@ -242,11 +242,18 @@ classically, on the rotations in the light cone of the observable:
    :math:`\lVert c\rVert_1^2 \le \prod_j (|\cos\theta_j| + |\sin\theta_j|)^2`
    over the tail rotations, a bound that doubles with every large-angle
    rotation; at each priced cut the recipe builds the plan and takes its
-   variance instead. If the sampled strings carry less than 99% of the
-   tail's weight the plan would be biased, so the recipe samples four times
-   as many, up to 12800, and keeps the bound only if that is still not
-   enough; ``recipe.scores[i].string_samples`` gives the number to pass as
-   ``PauliSampling(n_string_samples=...)`` to build the priced plan. Classical shadows
+   variance instead. The strings the plan leaves out are a bias. The bound
+   :math:`\sum_{P\notin S}|c_P|` cannot be computed, but their weight
+   :math:`b_s = (\sum_{P\notin S} c_P^2)^{1/2}` is exact, and it is what the
+   bias would be if their expectations had random signs; on every circuit
+   checked against a statevector it was above the exact bias. The recipe
+   samples four times as many strings, up to 12800, until
+   :math:`b_s \le (\varepsilon - b_{\rm tail})/4`, prices the shots for the
+   error :math:`\varepsilon - b_{\rm tail} - b_s` left to statistics, and
+   does not price Pauli sampling at a cut where it never gets there;
+   ``recipe.scores[i].string_samples`` gives the number to pass as
+   ``PauliSampling(n_string_samples=...)`` to build the priced plan, and
+   ``recipe.scores[i].string_bias`` the :math:`b_s` it was priced with. Classical shadows
    measure every qubit in a random Pauli basis, with variance
    :math:`\sum_P c_P^2\, 3^{|P|}`, computed exactly from the folded MPO: it
    grows with the weight of the strings rather than with their number, so it
