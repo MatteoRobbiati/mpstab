@@ -210,6 +210,36 @@ def evaluate_angle(angle, inputs):
     return float(angle)
 
 
+def product_state_rotations(circuit: Circuit) -> tuple:
+    """
+    The product state a circuit of one-qubit gates prepares from ``|0...0>``,
+    as Pauli rotations ``(pauli, angle)`` applied in order to ``|0...0>``: on
+    each qubit ``RY(b)`` then ``RZ(a)``, which prepare its state up to a global
+    phase. Rotations by multiples of ``2 pi`` are left out, so ``|0...0>``
+    gives none.
+    """
+    nqubits = circuit.nqubits
+    unitaries: dict = {}
+    for gate in circuit.queue:
+        if isinstance(gate, gates.M):
+            continue
+        (qubit,) = gate.qubits
+        unitaries[qubit] = gate_matrix(gate) @ unitaries.get(qubit, np.eye(2))
+    rotations = []
+    for qubit in sorted(unitaries):
+        up, down = unitaries[qubit][:, 0]
+        polar = 2 * float(np.arctan2(abs(down), abs(up)))
+        azimuth = 0.0
+        if abs(up) > CLIFFORD_TOLERANCE and abs(down) > CLIFFORD_TOLERANCE:
+            phase = float(np.angle(down) - np.angle(up))
+            azimuth = (phase + np.pi) % (2 * np.pi) - np.pi
+        for letter, angle in (("Y", polar), ("Z", azimuth)):
+            if quarter_turns(angle) != 0:
+                label = "".join(letter if q == qubit else "I" for q in range(nqubits))
+                rotations.append((label, angle))
+    return tuple(rotations)
+
+
 def place_rotations(skeleton, paulis, angles, nqubits) -> list:
     """
     Interleave one single-qubit rotation per Pauli into a Clifford ``skeleton``.

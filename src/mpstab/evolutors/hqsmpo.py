@@ -92,6 +92,7 @@ from mpstab.qpu.synthesis.utils import (
     decisions_hold,
     evaluate_angle,
     head_cost,
+    product_state_rotations,
     record_decisions,
 )
 
@@ -468,6 +469,12 @@ class HQSMPO(HSMPO):
         Resynthesise the head rotations ``[0:cut_index)`` into a runnable circuit
         plus a pure-Clifford residual.
 
+        The circuit runs on ``|0...0>`` and opens by preparing
+        ``initial_state``: the synthesis receives that state as one-qubit
+        rotations ahead of the dressed ones
+        (:func:`~mpstab.qpu.synthesis.utils.product_state_rotations`), so it
+        uses what it knows of ``|0...0>`` only where that is still true.
+
         If rustiq is asked for but not installed, this warns and falls back to
         :class:`~mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis`.
 
@@ -540,6 +547,7 @@ class HQSMPO(HSMPO):
             synthesis,
             original,
             keep,
+            product_state_rotations(self.initial_state),
         )
         head = _evaluate(cached.head, values)
         n_two_qubit_gates = cached.n_two_qubit_gates
@@ -834,13 +842,15 @@ def _resynthesize(
     synthesis: HeadSynthesis,
     original=None,
     keep=None,
+    initial=(),
 ) -> _CachedHead:
     """
     The synthesis behind :meth:`HQSMPO.resynthesize_head`, cached by structure
     (:class:`_HeadCache`): the dressed rotations ``paulis`` at the positions
-    ``indices`` of the dressed angles ``values``. The head's angles are
-    symbolic; the caller evaluates them at the current angles. The value is a
-    :class:`_CachedHead`, which nobody outside
+    ``indices`` of the dressed angles ``values``, after the rotations
+    ``initial`` that prepare the initial state from ``|0...0>``. The head's
+    dressed angles are symbolic; the caller evaluates them at the current
+    angles. The value is a :class:`_CachedHead`, which nobody outside
     :meth:`HQSMPO.resynthesize_head` sees: it builds the mutable objects it
     returns afresh from it.
 
@@ -850,12 +860,20 @@ def _resynthesize(
     :class:`~mpstab.qpu.synthesis.search.SearchSynthesis` then spends its time
     budget improving the best head of all.
     """
-    key = (paulis, indices, nqubits, cut_index, synthesis, original, keep)
+    key = (paulis, indices, nqubits, cut_index, synthesis, original, keep, initial)
     return _HEADS(
         key,
         values,
         lambda: _synthesize_head(
-            paulis, indices, values, nqubits, cut_index, synthesis, original, keep
+            paulis,
+            indices,
+            values,
+            nqubits,
+            cut_index,
+            synthesis,
+            original,
+            keep,
+            initial,
         ),
     )
 
@@ -865,10 +883,12 @@ _resynthesize.cache_info = _HEADS.cache_info
 
 
 def _synthesize_head(
-    paulis, indices, values, nqubits, cut_index, synthesis, original, keep
+    paulis, indices, values, nqubits, cut_index, synthesis, original, keep, initial
 ) -> _CachedHead:
     """One synthesis for :func:`_resynthesize`, on symbolic angles."""
-    angles = [_symbolic(index, values) for index in indices]
+    angles = [angle for _, angle in initial]
+    angles += [_symbolic(index, values) for index in indices]
+    paulis = tuple(pauli for pauli, _ in initial) + tuple(paulis)
     searching = isinstance(synthesis, SearchSynthesis) and original is not None
     try:
         if searching:  # the budget is spent once, on the best start below
@@ -902,6 +922,10 @@ def _synthesize_head(
             nqubits,
             splits,
             keep,
+            initial=[
+                ("R" + pauli.strip("I"), [len(pauli) - len(pauli.lstrip("I"))], angle)
+                for pauli, angle in initial
+            ],
             restarts=4 if searching else 0,
             beam_width=getattr(synthesis, "beam_width", 0),
         )

@@ -50,11 +50,11 @@ def _frozen(gates) -> tuple:
     return tuple((entry[0], tuple(entry[1]), *entry[2:]) for entry in gates)
 
 
-def original_head(circuit, cut_index: int, keep=None):
+def original_head(circuit, cut_index: int, keep=None, initial=()):
     """
     The original circuit up to its ``cut_index``-th magic gate, as a head and
     its residual: the residual undoes the Clifford gates, so that ``residual .
-    head |0>`` is the dressed rotations applied to ``|0>``.
+    head |0>`` is the dressed rotations applied to the initial state.
 
     Args:
         circuit: the partitioned circuit, from :func:`circuit_gates`.
@@ -62,13 +62,16 @@ def original_head(circuit, cut_index: int, keep=None):
         keep: indices of the magic gates to keep (``None``: all). Dropping a
             magic gate from the circuit drops its dressed rotation, so a light
             cone carries over as is.
+        initial: one-qubit gates preparing the initial state from ``|0...0>``,
+            in the gate-list format; they open the head.
 
     Returns:
         ``(head, residual, starts)``, ``starts[k]`` the position in ``head``
         where the ``k``-th magic gate begins (``None`` if dropped).
     """
     cliffords, magics = circuit
-    head, clifford_gates, starts, position = [], [], [], 0
+    head = [(entry[0], list(entry[1]), *entry[2:]) for entry in initial]
+    clifford_gates, starts, position = [], [], 0
     for index in range(cut_index):
         stop = magics[index][0]
         for gates in cliffords[position:stop]:
@@ -90,7 +93,13 @@ def original_head(circuit, cut_index: int, keep=None):
 
 
 def original_then_extraction(
-    circuit, cut_index: int, nqubits: int, splits, keep=None, **extract_options
+    circuit,
+    cut_index: int,
+    nqubits: int,
+    splits,
+    keep=None,
+    initial=(),
+    **extract_options,
 ):
     """
     The shortest ``(head, residual)`` among the original circuit up to the cut
@@ -104,10 +113,12 @@ def original_then_extraction(
         nqubits: number of qubits.
         splits: the prefix lengths, in magic gates, to try.
         keep: indices of the magic gates to keep, see :func:`original_head`.
+        initial: one-qubit gates preparing the initial state, see
+            :func:`original_head`.
         extract_options: forwarded to
             :func:`~mpstab.qpu.synthesis.extraction.extract`.
     """
-    head, residual, starts = original_head(circuit, cut_index, keep)
+    head, residual, starts = original_head(circuit, cut_index, keep, initial)
     best_head, best_residual = optimize_head(head, residual)
     best = head_cost(best_head, nqubits)
     for split in sorted(set(splits)):

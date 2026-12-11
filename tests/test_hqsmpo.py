@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from qibo import Circuit
+from qibo import Circuit, gates
 from utils import expectation_with_qibo, small_entangled_circuit
 
 from mpstab.engines import QuimbEngine
@@ -20,7 +20,12 @@ from mpstab.qpu.measurement.pauli import (
     allocate_shots_by_variance,
     build_measurement_plan,
 )
-from mpstab.qpu.synthesis import CnotLadderSynthesis, head_to_qibo_circuit
+from mpstab.qpu.synthesis import (
+    CnotLadderSynthesis,
+    SearchSynthesis,
+    head_to_qibo_circuit,
+)
+from mpstab.qpu.synthesis.utils import product_state_rotations
 
 
 @pytest.mark.parametrize("observable", ["ZZZZ", "XIII", "IZIX", "YYYY"])
@@ -483,3 +488,94 @@ def test_real_coefficients_projects_when_truncated():
     pooled = {"XY": 0.5 - 2e-4j, "ZZ": -0.25 + 0j}
     real = _real_coefficients(pooled, check=False)
     assert real == {"XY": 0.5, "ZZ": -0.25}
+
+
+# ---------------------------------------------------------------------------
+# Initial state on the device route
+# ---------------------------------------------------------------------------
+
+
+def _layered_circuit(nqubits: int = 4, layers: int = 3) -> Circuit:
+    """RY layer, CNOT chain, RZ layer, repeated: many multi-qubit dressed rotations."""
+    rng = np.random.default_rng(1)
+    circ = Circuit(nqubits)
+    for _ in range(layers):
+        for q in range(nqubits):
+            circ.add(gates.RY(q, theta=float(rng.uniform(0, 2 * np.pi))))
+        for q in range(nqubits - 1):
+            circ.add(gates.CNOT(q, q + 1))
+        for q in range(nqubits):
+            circ.add(gates.RZ(q, theta=float(rng.uniform(0, 2 * np.pi))))
+    return circ
+
+
+def _initial_state(nqubits: int = 4) -> Circuit:
+    """A product state mixing Clifford and non-Clifford one-qubit preparations."""
+    init = Circuit(nqubits)
+    init.add(gates.X(0))
+    init.add(gates.H(1))
+    init.add(gates.H(2))
+    init.add(gates.RY(2, theta=0.3))
+    init.add(gates.U3(3, theta=0.4, phi=-0.7, lam=1.1))
+    return init
+
+
+def test_product_state_rotations_prepare_the_state():
+    init = _initial_state()
+    rotations = product_state_rotations(init)
+    prepared, _ = CnotLadderSynthesis().synthesize(
+        [pauli for pauli, _ in rotations], [angle for _, angle in rotations], 4
+    )
+    state = head_to_qibo_circuit(prepared, 4)().state()
+    assert abs(np.vdot(init().state(), state)) == pytest.approx(1.0, abs=1e-12)
+    assert product_state_rotations(Circuit(4)) == ()
+
+
+@pytest.mark.parametrize("original_prefix", [False, True])
+@pytest.mark.parametrize(
+    "synthesis",
+    ["cnot_ladder", "extraction", SearchSynthesis(time_budget=0.1, restarts=0)],
+)
+def test_head_prepares_the_initial_state(synthesis, original_prefix):
+    # The device runs head + residual on |0...0>: it must prepare the dressed
+    # rotations applied to initial_state, not to |0...0>.
+    _resynthesize.cache_clear()
+    init = _initial_state()
+    hs = HQSMPO(
+        _layered_circuit(),
+        initial_state=init,
+        head_synthesis=synthesis,
+        original_prefix=original_prefix,
+    )
+    dressed = hs._dressed_rotations()
+    for cut in (0, len(dressed) // 2, len(dressed)):
+        head = hs.resynthesize_head(cut)
+        exact, _ = CnotLadderSynthesis().synthesize(
+            [pauli for pauli, _ in dressed[:cut]],
+            [angle for _, angle in dressed[:cut]],
+            4,
+        )
+        reference = (init + head_to_qibo_circuit(exact, 4))().state()
+        state = (head.circuit + head.residual_circuit)().state()
+        assert abs(np.vdot(reference, state)) == pytest.approx(1.0, abs=1e-9)
+
+
+@pytest.mark.parametrize("observable", ["ZZII", "XIYI"])
+def test_device_route_with_an_initial_state_matches_qibo(observable):
+    # End to end, at the cut with the whole chain folded (the head prepares the
+    # initial state alone) and at the cut with nothing folded. Enough strings
+    # are sampled for the folded tail to leave no bias of Pauli sampling.
+    init = _initial_state()
+    circ = _layered_circuit()
+    exact = expectation_with_qibo(CircuitAnsatz(qibo_circuit=init + circ), observable)
+    hs = HQSMPO(circ, initial_state=init)
+    for cut in (0, len(hs._dressed_rotations())):
+        result = hs.expectation_at_cut(
+            observable,
+            cut,
+            method="pauli",
+            n_shots=200000,
+            seed=0,
+            n_string_samples=4096,
+        )
+        assert result.value == pytest.approx(exact, abs=0.04)
