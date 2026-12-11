@@ -18,6 +18,7 @@ from qibo import gates
 from utils import tv_fermion_rotations
 
 from mpstab.evolutors.hqsmpo import HQSMPO, _resynthesize
+from mpstab.gates import gate_matrix
 from mpstab.models.ansatze import HardwareEfficient
 from mpstab.pauli import pauli_light_cone
 from mpstab.qpu.synthesis import (
@@ -117,6 +118,17 @@ def test_minimum_cnots():
     rng = np.random.default_rng(0)
     q, r = np.linalg.qr(rng.normal(size=(4, 4)) + 1j * rng.normal(size=(4, 4)))
     assert minimum_cnots(q * (np.diag(r) / np.abs(np.diag(r)))) == 3
+
+
+def test_minimum_cnots_of_swap_like_blocks():
+    # gamma(SWAP) is a multiple of the identity, but not +-1: three CNOTs
+    swap = [("CNOT", [0, 1]), ("CNOT", [1, 0]), ("CNOT", [0, 1])]
+    unitary = np.asarray(head_to_qibo_circuit(swap, 2).unitary())
+    assert minimum_cnots(unitary) == 3
+    assert minimum_cnots(1j * unitary) == 3
+    local = np.kron(gate_matrix(gates.H(0)), gate_matrix(gates.RX(0, 0.3)))
+    assert minimum_cnots(local @ unitary @ local) == 3
+    assert minimum_cnots(1j * local) == 0
 
 
 def test_consolidate_blocks_is_exact_and_shorter():

@@ -72,7 +72,9 @@ def minimum_cnots(unitary) -> int:
     special = unitary / np.linalg.det(unitary) ** 0.25
     gamma = special @ _YY @ special.T @ _YY
     trace = np.trace(gamma)
-    if np.allclose(gamma, gamma[0, 0] * np.eye(4), atol=1e-9):
+    if np.allclose(gamma, np.eye(4), atol=1e-9) or np.allclose(
+        gamma, -np.eye(4), atol=1e-9
+    ):
         return 0
     if abs(trace) < 1e-9 and np.allclose(gamma @ gamma, -np.eye(4), atol=1e-9):
         return 1
