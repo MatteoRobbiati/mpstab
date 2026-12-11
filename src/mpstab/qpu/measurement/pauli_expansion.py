@@ -385,6 +385,61 @@ def sample_pauli_strings(mpo, n_samples: int, seed=None) -> PauliEnsemble:
     return _ensemble(tensors, tuple(sorted(drawn)), total_weight)
 
 
+def heavy_pauli_strings(
+    mpo, min_weight: float = 1e-14, max_strings: int = 1_000_000
+) -> PauliEnsemble:
+    """
+    Every Pauli string of ``mpo`` with ``|c_P|**2 >= min_weight * sum |c|**2``,
+    with its exact coefficient. Deterministic, and nothing above the threshold
+    is missed.
+
+    The strings are grown site by site from the left. A prefix is kept while
+    the summed weight of all its completions, read off the right environment,
+    reaches the threshold: the completions of disjoint prefixes add up to the
+    total weight, so at most ``1 / min_weight`` prefixes survive each site.
+    For an operator with few heavy strings, e.g. a free-fermion fold with
+    ``O(n**2)`` of them, the cost is ``O(strings * n * chi**2)``.
+
+    Args:
+        mpo: the operator as site arrays.
+        min_weight: the relative weight threshold.
+        max_strings: raise rather than keep more prefixes than this at a site.
+
+    Raises:
+        ValueError: if more than ``max_strings`` prefixes pass the threshold.
+    """
+    tensors = mpo_to_pauli_mps(mpo)
+    envs = _right_environments(tensors)
+    total_weight = float(envs[0][0, 0].real)
+    threshold = min_weight * total_weight
+
+    labels = np.zeros((1, 0), dtype=np.int64)
+    lefts = np.ones((1, 1), dtype=complex)
+    for site, tensor in enumerate(tensors):
+        children = np.einsum("kl,ilr->kir", lefts, tensor, optimize=True)
+        weights = np.einsum(
+            "kir,rs,kis->ki", children, envs[site + 1], children.conj(), optimize=True
+        ).real
+        prefix, label = np.nonzero(weights >= threshold)
+        if prefix.size > max_strings:
+            raise ValueError(
+                f"{prefix.size} Pauli prefixes pass min_weight={min_weight} at "
+                f"site {site}, more than max_strings={max_strings}. Raise "
+                "min_weight, or sample the strings instead."
+            )
+        labels = np.concatenate([labels[prefix], label[:, None]], axis=1)
+        lefts = children[prefix, label]
+
+    coefficients = lefts[:, 0]
+    strings = tuple("".join(PAULI_LABELS[d] for d in row) for row in labels)
+    return PauliEnsemble(
+        strings=strings,
+        coefficients=coefficients,
+        retained_weight=_retained_fraction(coefficients, total_weight),
+        total_weight=total_weight,
+    )
+
+
 def truncation_error_estimate(ensemble: PauliEnsemble):
     """
     Estimate the systematic error from the Pauli strings ``ensemble`` left out.
