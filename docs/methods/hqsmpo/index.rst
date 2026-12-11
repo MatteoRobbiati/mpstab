@@ -225,7 +225,10 @@ classically, on the rotations in the light cone of the observable:
 3. **Backward fold.** The tail rotations are folded into the observable one
    at a time, from the last, at :math:`\chi_{\max}`. The first cut
    :math:`k^\ast` whose tail folds without truncation is usually much earlier
-   than the bound predicts; if the fold reaches :math:`k=0`, or if the head
+   than the bound predicts. A step counts as untruncated if it loses less
+   than :math:`10^{-10}` of the operator's weight; the recipe folds with an
+   SVD cutoff of :math:`10^{-14}`, whatever the engine's, so roundoff never
+   reaches that and only the bond cap does. If the fold reaches :math:`k=0`, or if the head
    of :math:`k^\ast` also evolves untruncated at :math:`\chi_{\max}` (an exact
    split), the verdict is again **classical**. The fold also gives the
    single-shot variance :math:`\mathrm{Var}(k)` of every tail with

@@ -438,3 +438,17 @@ def test_recipe_classical_exact_split():
     )
     assert split.value == pytest.approx(exact, abs=1e-12)
     assert abs(result.classical_expectation - exact) > 0.5 * result.epsilon
+
+
+def test_small_angle_tail_folds_to_the_end():
+    # At the engine's default SVD cutoff (1e-10 per SVD) roundoff stopped the
+    # sweep after 7 of the 37 light-cone rotations of this circuit; the recipe
+    # folds at a strict cutoff and leaves the engine's own as it was.
+    circuit, observable = _twelve_qubits(tail_angle=0.05)
+    model = _model(circuit, 16)
+    model.tn_engine.svd_cutoff = 1e-10
+    result = model.recipe(observable, classical_check="bounds")
+    assert len(result.light_cone) == 37
+    assert result.first_exact_cut == 0
+    assert result.verdict == "classical"
+    assert model.tn_engine.svd_cutoff == 1e-10

@@ -39,6 +39,7 @@ contraction.
 
 from __future__ import annotations
 
+import functools
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
@@ -55,6 +56,30 @@ __all__ = ["TelescopicScan", "telescopic_scan"]
 #: Weight one step may lose and still count as untruncated: rounding drift of
 #: an exact step is ~1e-14, a bond cap that bites loses more.
 _STEP_ROUNDOFF = 1e-12
+
+#: SVD cutoff of the folds and evolutions of the scan and of the recipe, far
+#: below the weight a step may lose: a step that loses more was cut by the bond
+#: cap. The engine's default cutoff (1e-10 per SVD) would flag exact steps.
+STRICT_SVD_CUTOFF = 1e-14
+
+
+def with_strict_svd_cutoff(function):
+    """
+    Run ``function(model, ...)`` with ``model.tn_engine`` at
+    :data:`STRICT_SVD_CUTOFF`, and its own cutoff back afterwards.
+    """
+
+    @functools.wraps(function)
+    def wrapper(model, *args, **kwargs):
+        engine = model.tn_engine
+        cutoff = engine.svd_cutoff
+        engine.svd_cutoff = STRICT_SVD_CUTOFF
+        try:
+            return function(model, *args, **kwargs)
+        finally:
+            engine.svd_cutoff = cutoff
+
+    return wrapper
 
 
 @dataclass(frozen=True)
@@ -181,6 +206,7 @@ class TelescopicScan:
         return self.cut(int(np.flatnonzero(self.tail_bias <= bias)[0]))
 
 
+@with_strict_svd_cutoff
 def telescopic_scan(
     model: HQSMPO,
     pauli: str,

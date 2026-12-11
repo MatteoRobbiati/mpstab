@@ -74,7 +74,11 @@ import numpy as np
 from qibo import Circuit, gates
 
 from mpstab.evolutors.hsmpo import HSMPO
-from mpstab.evolutors.telescopic import TelescopicScan, telescopic_scan
+from mpstab.evolutors.telescopic import (
+    TelescopicScan,
+    telescopic_scan,
+    with_strict_svd_cutoff,
+)
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.qpu.measurement.pauli import PauliSampling
 from mpstab.qpu.measurement.pauli_expansion import (
@@ -90,7 +94,9 @@ if TYPE_CHECKING:
 __all__ = ["CutRecipe", "CutScore", "cut_bounds", "run_recipe"]
 
 #: Weight a backward fold step may lose, relative to the operator's norm, and
-#: still count as untruncated: the SVD cutoff drops roundoff-level values.
+#: still count as untruncated. The recipe folds at the strict SVD cutoff
+#: (:data:`~mpstab.evolutors.telescopic.STRICT_SVD_CUTOFF`), so roundoff stays
+#: far below it and a step that loses more was cut by the bond cap.
 _LOST_WEIGHT_TOLERANCE = 1e-10
 
 #: Fraction of the folded tail's weight the strings of a Pauli-sampling plan
@@ -439,6 +445,7 @@ def cut_bounds(
     return head, tail
 
 
+@with_strict_svd_cutoff
 def run_recipe(
     model: HQSMPO,
     observable: Observable,
