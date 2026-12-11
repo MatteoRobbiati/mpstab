@@ -111,3 +111,12 @@ device.
 .. automodule:: mpstab.qpu.execution.storage
    :members:
    :show-inheritance:
+
+Pricing
+-------
+
+What noise, readout and mitigation cost a measured Pauli string, for the
+shot counts of :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`.
+
+.. automodule:: mpstab.qpu.pricing
+   :members:
