@@ -289,6 +289,35 @@ class PauliSampling(MeasurementMethod):
             gave them: build the plan with
             ``PauliSampling(n_string_samples=...)`` to measure as priced.
         """
+        grouping, truncation_l2, samples = self.tail_grouping(
+            model,
+            terms,
+            cut_index,
+            resynthesis,
+            max_bond_dimension,
+            seed,
+            max_truncation_l2,
+            max_string_samples,
+        )
+        return grouping.shots_for_precision(1.0), truncation_l2, samples
+
+    def tail_grouping(
+        self,
+        model,
+        terms,
+        cut_index,
+        resynthesis,
+        max_bond_dimension,
+        seed,
+        max_truncation_l2=None,
+        max_string_samples=None,
+    ) -> tuple:
+        """
+        The groups :meth:`tail_variance` prices, as ``(grouping,
+        truncation_l2, n_string_samples)``: ``grouping`` is the
+        :class:`PauliMeasurementPlan` of the strings measured on the device,
+        after the residual fold.
+        """
         folded = self._fold(model, terms, cut_index, max_bond_dimension)
         samples = self.n_string_samples
         limit = samples if max_string_samples is None else max_string_samples
@@ -303,7 +332,7 @@ class PauliSampling(MeasurementMethod):
                 or truncation_l2 <= max_truncation_l2
                 or 4 * samples > limit
             ):
-                return grouping.shots_for_precision(1.0), truncation_l2, samples
+                return grouping, truncation_l2, samples
             samples *= 4
 
     def _fold(self, model, terms, cut_index, max_bond_dimension) -> list:

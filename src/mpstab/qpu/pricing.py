@@ -12,9 +12,9 @@ variance with the factor ``m(f_P) / r_P**2``, ``m`` set by :class:`Mitigation`.
 :class:`~mpstab.models.noise.NoiseModel`, the Pauli twirl of its channels
 propagated back through the circuit. For a Clifford circuit under Pauli noise
 the damping is exact, ``<P>_noisy = f_P <P>``. A non-Clifford rotation by
-``theta`` sends a string that anticommutes with it to two, with weights
-``|cos theta|`` and ``|sin theta|``; ``f_P`` is then the average over
-``replicas`` Clifford paths sampled with these weights, an estimate.
+``theta`` sends a string that anticommutes with it to two, with coefficients
+``cos theta`` and ``sin theta``; ``f_P`` is then the ratio of the noisy and
+the ideal sums over Clifford paths, sampled with these weights.
 """
 
 from __future__ import annotations
@@ -24,27 +24,31 @@ from typing import Sequence
 
 import numpy as np
 from qibo import Circuit, gates
+from scipy.special import logsumexp
 
+from mpstab.gates import gate_matrix
 from mpstab.models.noise.events import CoherentRotation, KrausChannel, PauliChannel
 from mpstab.models.noise.model import NoiseModel
 from mpstab.qpu.synthesis.utils import CLIFFORD_CONJUGATION, qibo_gate_to_gates
 
 #: ``U^dag P U`` for every Clifford gate name of the gate-list format,
-#: ``{name: {local: image}}``, signs dropped: fidelities only see commutation.
+#: ``{name: {local: (image, sign)}}``: ``U L U^dag = s M`` gives
+#: ``U^dag M U = s L``.
 _BACKWARD = {
-    name: {image: local for local, (image, _) in table.items()}
+    name: {image: (local, sign) for local, (image, sign) in table.items()}
     for name, table in CLIFFORD_CONJUGATION.items()
 }
 
-#: The Pauli a rotation axis multiplies a letter into, ``{(axis, letter): product}``,
-#: for the letters that anticommute with the axis.
-_PRODUCT = {
-    ("X", "Y"): "Z",
-    ("X", "Z"): "Y",
-    ("Y", "X"): "Z",
-    ("Y", "Z"): "X",
-    ("Z", "X"): "Y",
-    ("Z", "Y"): "X",
+#: The sine branch of a rotation about ``axis`` on a letter that anticommutes
+#: with it, ``R^dag S R = cos(theta) S + sign sin(theta) T``:
+#: ``{(axis, letter): (T, sign)}``, from ``-i S G = sign T``.
+_SINE_BRANCH = {
+    ("X", "Y"): ("Z", -1),
+    ("X", "Z"): ("Y", 1),
+    ("Y", "X"): ("Z", 1),
+    ("Y", "Z"): ("X", -1),
+    ("Z", "X"): ("Y", -1),
+    ("Z", "Y"): ("X", 1),
 }
 
 
@@ -93,15 +97,25 @@ class Mitigation:
 
     def factor(self, fidelity) -> np.ndarray:
         """The variance factor ``m(f)``, elementwise; ``inf`` where ``f = 0``."""
-        f = np.abs(np.asarray(fidelity, dtype=float))
         with np.errstate(divide="ignore"):
-            if self.name == "rescaling":
-                return f**-2.0
-            if self.name == "pec":
-                return f**-4.0
-            return sum(
-                c**2 * f ** (-2.0 * s) for c, s in zip(self.coefficients, self.scales)
-            )
+            log_fidelity = np.log(np.abs(np.asarray(fidelity, dtype=float)))
+        return np.exp(self.log_factor(log_fidelity))
+
+    def log_factor(self, log_fidelity) -> np.ndarray:
+        """
+        ``ln m(f)`` from ``ln f``, elementwise: shot counts overflow a float
+        long before their logarithms do.
+        """
+        log_f = np.asarray(log_fidelity, dtype=float)
+        if self.name == "rescaling":
+            return -2.0 * log_f
+        if self.name == "pec":
+            return -4.0 * log_f
+        terms = [
+            2.0 * np.log(abs(c)) - 2.0 * s * log_f
+            for c, s in zip(self.coefficients, self.scales)
+        ]
+        return logsumexp(np.stack(terms), axis=0)
 
 
 def resolve_mitigation(mitigation) -> Mitigation:
@@ -142,38 +156,38 @@ def string_fidelities(
     seed: int = 0,
 ) -> np.ndarray:
     """
-    The fidelity ``f_P`` of each string measured after ``circuit`` run under
-    ``noise``: the product of the Pauli fidelities ``1 - 2 sum_{Q, {Q, P'} = 0}
-    p_Q`` of every channel on the string ``P'`` it meets, propagating ``P``
-    back to the input. Channels are Pauli-twirled: a coherent rotation by
-    ``alpha`` becomes the Pauli error of its generator with probability
-    ``sin(alpha / 2)**2``, a Kraus channel the diagonal of its ``chi`` matrix.
-    Readout errors are not included (:func:`readout_scales`).
+    The fidelity ``f_P = <P>_noisy / <P>`` of each string measured after
+    ``circuit``, run on ``|0...0>`` under ``noise``.
+
+    ``P`` is propagated back to the input. A Clifford gate maps it to one
+    string, a rotation by ``theta`` about an axis it anticommutes with to two,
+    with coefficients ``cos theta`` and ``sin theta``; every channel met
+    multiplies a string ``P'`` by its Pauli fidelity
+    ``1 - 2 sum_{Q, {Q, P'} = 0} p_Q``. So ``<P>_noisy = sum_paths a f
+    <0|Q|0>`` over the Clifford paths, ``<P>`` the same with ``f = 1``, and
+    ``f_P`` is their ratio, from ``replicas`` paths sampled with probabilities
+    ``|cos theta|``, ``|sin theta|``: exact for a Clifford circuit, unbiased
+    in both sums otherwise. A string with no signal (``<P> = 0`` within the
+    sampling error) gets the mean fidelity of its paths.
+
+    Channels are Pauli-twirled: a coherent rotation by ``alpha`` becomes the
+    Pauli error of its generator with probability ``sin(alpha / 2)**2``, a
+    Kraus channel the diagonal of its ``chi`` matrix. Readout errors are not
+    included (:func:`readout_scales`).
 
     Args:
-        circuit: the circuit, of Clifford gates and of rotations ``RX``,
-            ``RY``, ``RZ``, ``RZZ`` (any gate with a gate-list form).
+        circuit: the circuit, of Clifford gates, rotations ``RX``, ``RY``,
+            ``RZ``, ``RZZ`` and any one-qubit gate.
         strings: the measured Pauli strings.
         noise: the noise model, resolved on ``circuit``.
-        replicas: Clifford paths averaged over when the circuit has
-            non-Clifford rotations; a Clifford circuit needs one.
+        replicas: paths sampled when the circuit has non-Clifford rotations;
+            a Clifford circuit needs one.
         seed: seed of the sampled paths.
 
     Returns:
-        ``f_P`` for each string, in ``[-1, 1]``.
+        ``f_P`` for each string.
     """
-    steps = []
-    for gate in circuit.queue:
-        if isinstance(gate, gates.M):
-            steps.append([])
-            continue
-        converted = qibo_gate_to_gates(gate)
-        if converted is None:
-            raise ValueError(
-                f"{gate.name} on {gate.qubits} has no gate-list form: decompose "
-                "it into Clifford gates and Pauli rotations."
-            )
-        steps.append(converted)
+    steps = _steps(circuit)
     channels: dict = {}
     for event in noise.events(circuit):
         channel = _twirled(event, circuit.nqubits)
@@ -184,11 +198,66 @@ def string_fidelities(
     n_paths = 1 if clifford else replicas
     fidelities = np.zeros(len(strings))
     for index, string in enumerate(strings):
-        total = 0.0
-        for _ in range(n_paths):
-            total += _path_fidelity(string, steps, channels, rng)
-        fidelities[index] = total / n_paths
+        paths = np.array([_path(string, steps, channels, rng) for _ in range(n_paths)])
+        fidelity, signal = paths[:, 0], paths[:, 1]
+        ideal = signal.mean()
+        error = signal.std() / np.sqrt(n_paths)
+        if abs(ideal) > max(3 * error, 1e-12):
+            fidelities[index] = (fidelity * signal).mean() / ideal
+        else:
+            fidelities[index] = fidelity.mean()
     return fidelities
+
+
+def path_signal(circuit: Circuit, string: str, paths: int = 1000, seed: int = 0):
+    """
+    ``<P>`` on ``|0...0>`` from ``paths`` Clifford paths of ``string``, the
+    denominator of :func:`string_fidelities`: ``(mean, standard error)``.
+    """
+    steps = _steps(circuit)
+    rng = np.random.default_rng(seed)
+    signal = np.array([_path(string, steps, {}, rng)[1] for _ in range(paths)])
+    return float(signal.mean()), float(signal.std() / np.sqrt(paths))
+
+
+def _steps(circuit: Circuit) -> list:
+    """Each gate of ``circuit`` in the gate-list format, measurements empty."""
+    steps = []
+    for gate in circuit.queue:
+        if isinstance(gate, gates.M):
+            steps.append([])
+            continue
+        converted = qibo_gate_to_gates(gate)
+        if converted is None and len(gate.qubits) == 1:
+            converted = _euler_rotations(gate_matrix(gate), gate.qubits[0])
+        if converted is None:
+            raise ValueError(
+                f"{gate.name} on {gate.qubits} has no gate-list form: decompose "
+                "it into Clifford gates and Pauli rotations."
+            )
+        steps.append(converted)
+    return steps
+
+
+def _euler_rotations(matrix, qubit) -> list:
+    """
+    A one-qubit unitary as ``RZ(a), RY(b), RZ(c)`` in the gate-list format,
+    applied in that order, up to a global phase.
+    """
+    up, down = matrix[0, 0], matrix[1, 0]
+    polar = 2 * float(np.arctan2(abs(down), abs(up)))
+    if abs(down) < 1e-12:
+        first, last = float(np.angle(matrix[1, 1]) - np.angle(up)), 0.0
+    elif abs(up) < 1e-12:
+        first, last = 0.0, float(np.angle(down) - np.angle(-matrix[0, 1]))
+    else:
+        first = float(np.angle(matrix[1, 1]) - np.angle(down))
+        last = float(np.angle(down) - np.angle(up))
+    return [
+        ("RZ", [qubit], first),
+        ("RY", [qubit], polar),
+        ("RZ", [qubit], last),
+    ]
 
 
 def _twirled(event, nqubits):
@@ -210,9 +279,15 @@ def _twirled(event, nqubits):
     return None
 
 
-def _path_fidelity(string, steps, channels, rng) -> float:
+def _path(string, steps, channels, rng) -> tuple:
+    """
+    One Clifford path of ``string`` back to the input: ``(f, w <0|Q|0>)``,
+    its fidelity and its signal ``<0|Q|0>`` times its sign and importance
+    weight ``prod (|cos theta| + |sin theta|)`` over the rotations that
+    branched it.
+    """
     labels = list(string)
-    fidelity = 1.0
+    fidelity, weight = 1.0, 1.0
     for position in range(len(steps) - 1, -2, -1):
         for qubits, terms in channels.get(position, ()):
             local = [labels[q] for q in qubits]
@@ -224,20 +299,25 @@ def _path_fidelity(string, steps, channels, rng) -> float:
             if len(entry) == 2:
                 name, qubits = entry
                 local = "".join(labels[q] for q in qubits)
-                for q, letter in zip(qubits, _BACKWARD[name][local]):
+                image, sign = _BACKWARD[name][local]
+                for q, letter in zip(qubits, image):
                     labels[q] = letter
+                weight *= sign
                 continue
             axis, (q,), angle = entry
             axis = axis[1]
             letter = labels[q]
             if letter in ("I", axis):
                 continue
-            weight_cos, weight_sin = abs(np.cos(float(angle))), abs(
-                np.sin(float(angle))
-            )
-            if rng.random() * (weight_cos + weight_sin) >= weight_cos:
-                labels[q] = _PRODUCT[(axis, letter)]
-    return fidelity
+            cosine, sine = np.cos(float(angle)), np.sin(float(angle))
+            total = abs(cosine) + abs(sine)
+            if rng.random() * total < abs(cosine):
+                weight *= np.sign(cosine) * total
+            else:
+                labels[q], sign = _SINE_BRANCH[(axis, letter)]
+                weight *= sign * np.sign(sine) * total
+    signal = weight if all(letter in "IZ" for letter in labels) else 0.0
+    return fidelity, signal
 
 
 def _anticommute(local, label) -> bool:
