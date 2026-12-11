@@ -98,6 +98,7 @@ from mpstab.qpu.synthesis.utils import (
     evaluate_angle,
     head_cost,
     product_state_rotations,
+    qubit_state_rotations,
     record_decisions,
 )
 
@@ -214,11 +215,22 @@ class HQSMPO(HSMPO):
             cone, the magic gates outside it are dropped from the original
             circuit too. Skipped for a synthesis bound to a connectivity and
             for the CNOT ladder, which is kept as built.
+        initial_cut: experimental. The first ``initial_cut`` dressed
+            rotations, ``k0``, are known to leave a product state: the head
+            prepares that state with one-qubit rotations
+            (:meth:`initial_cut_rotations`) instead of running them, and
+            synthesises the rotations ``[k0:k)`` after it. 0 (default) runs
+            them all.
+        initial_cut_discarded_weight: the largest weight the state after
+            ``initial_cut`` rotations may have outside its closest product
+            state; above it, the head raises.
     """
 
     head_synthesis: Union[str, HeadSynthesis, Sequence] = "extraction"
     light_cone: bool = False
     original_prefix: bool = True
+    initial_cut: int = 0
+    initial_cut_discarded_weight: float = 1e-12
 
     def relevant_rotations(self, observable: Observable) -> Tuple[int, ...]:
         """
@@ -774,20 +786,68 @@ class HQSMPO(HSMPO):
             cut_index, resolve_synthesis(synthesis), observable, appended
         )[0]
 
+    def initial_cut_rotations(self) -> tuple:
+        """
+        The product state after the first :attr:`initial_cut` dressed
+        rotations, as the one-qubit rotations that prepare it from
+        ``|0...0>``
+        (:func:`~mpstab.qpu.synthesis.utils.qubit_state_rotations`). The
+        rotations are applied to ``initial_state`` at bond dimension 1, and
+        the weight the truncations discard is the state's distance from a
+        product state.
+
+        Raises:
+            ValueError: if that weight is above
+                :attr:`initial_cut_discarded_weight`.
+        """
+        state = self.tn_engine.build_circuit_mps(
+            n=self.nqubits,
+            initial_state_circuit=self.initial_state,
+            max_bond_dimension=1,
+        )
+        self.tn_engine.pauli_rots(
+            state, list(self._dressed_rotations()[: self.initial_cut]), 1
+        )
+        discarded = 1.0 - float(np.real(self.tn_engine.squared_norm(state)))
+        if discarded > self.initial_cut_discarded_weight:
+            raise ValueError(
+                f"The state after initial_cut={self.initial_cut} rotations is not "
+                f"a product state: {discarded:.3g} of its weight is outside the "
+                "closest one, above initial_cut_discarded_weight="
+                f"{self.initial_cut_discarded_weight:g}."
+            )
+        sites, _ = self.tn_engine.site_arrays(state)
+        states = {}
+        for qubit, site in enumerate(sites):
+            vector = np.asarray(site).reshape(-1)
+            states[qubit] = vector / np.linalg.norm(vector)
+        return qubit_state_rotations(states, self.nqubits)
+
     def _resynthesize_head(self, cut_index, synthesis, observable, appended=()):
         """:meth:`resynthesize_head` for one synthesis: the head and its cost."""
         dressed = self._dressed_rotations()
         values = [float(angle) for _, angle in dressed]
-        indices = range(cut_index)
+        start, initial = 0, product_state_rotations(self.initial_state)
+        if self.initial_cut:
+            if not 0 < self.initial_cut <= cut_index:
+                raise ValueError(
+                    f"The head of cut {cut_index} cannot start after "
+                    f"initial_cut={self.initial_cut}: needs a cut >= initial_cut."
+                )
+            start, initial = self.initial_cut, self.initial_cut_rotations()
+        indices = range(start, cut_index)
         keep = None
         if observable is not None:
             relevant = self.relevant_rotations(observable)
-            indices = keep = tuple(index for index in relevant if index < cut_index)
+            indices = keep = tuple(
+                index for index in relevant if start <= index < cut_index
+            )
         indices = tuple(indices)
         original = None
         if (
             self.original_prefix
             and not appended
+            and not self.initial_cut
             and cut_index > 0
             and synthesis.optimize
             and getattr(synthesis, "connectivity", None) is None
@@ -809,7 +869,7 @@ class HQSMPO(HSMPO):
             synthesis,
             original,
             keep,
-            product_state_rotations(self.initial_state),
+            initial,
             appended,
         )
         head = _evaluate(cached.head, values)

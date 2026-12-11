@@ -218,16 +218,27 @@ def product_state_rotations(circuit: Circuit) -> tuple:
     phase. Rotations by multiples of ``2 pi`` are left out, so ``|0...0>``
     gives none.
     """
-    nqubits = circuit.nqubits
     unitaries: dict = {}
     for gate in circuit.queue:
         if isinstance(gate, gates.M):
             continue
         (qubit,) = gate.qubits
         unitaries[qubit] = gate_matrix(gate) @ unitaries.get(qubit, np.eye(2))
+    return qubit_state_rotations(
+        {qubit: unitary[:, 0] for qubit, unitary in unitaries.items()},
+        circuit.nqubits,
+    )
+
+
+def qubit_state_rotations(states: dict, nqubits: int) -> tuple:
+    """
+    The rotations of :func:`product_state_rotations` that prepare the
+    one-qubit state ``states[q]``, a normalised 2-vector, on each qubit ``q``
+    from ``|0>``; the other qubits stay in ``|0>``.
+    """
     rotations = []
-    for qubit in sorted(unitaries):
-        up, down = unitaries[qubit][:, 0]
+    for qubit in sorted(states):
+        up, down = states[qubit]
         polar = 2 * float(np.arctan2(abs(down), abs(up)))
         azimuth = 0.0
         if abs(up) > CLIFFORD_TOLERANCE and abs(down) > CLIFFORD_TOLERANCE:

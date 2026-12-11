@@ -134,6 +134,12 @@ observable are dropped first: a rotation that commutes with the observable and
 with every later rotation that matters cancels exactly, so it need not be run
 in the head nor folded in the tail.
 
+With ``initial_cut=k0`` (experimental), the first :math:`k_0` dressed
+rotations are known to leave a product state: the head prepares that state
+with one-qubit rotations and synthesises only the rotations from :math:`k_0`
+on, as it does for ``initial_state``. The state is checked to lie within
+``initial_cut_discarded_weight`` of a product state, or the head raises.
+
 Usage
 -----
 
