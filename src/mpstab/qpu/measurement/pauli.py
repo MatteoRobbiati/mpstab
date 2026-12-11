@@ -383,36 +383,42 @@ class PauliSampling(MeasurementMethod):
         return grouping, pooled, diagnostics, bond_truncation_l2
 
     def estimate(self, plan, frequencies, seed=None) -> ExpectationResult:
-        """
-        Sum each setting's mean of ``sum_P c_P parity_P(bitstring)``, with its
-        standard error from the same per-bitstring values, which carry the
-        members' full covariance. ``seed`` is unused, nothing is random.
-        """
-        groups, coefficients = plan.recombination
-        value, variance, n_shots = plan.constant, 0.0, 0
-        for group, freq in zip(groups, frequencies):
-            supports = [
-                (
-                    [q for q, label in enumerate(member) if label != "I"],
-                    coefficients[member],
-                )
-                for member in group.members
-            ]
-            values = [
-                sum(
-                    c * (-1) ** sum(int(bitstring[q]) for q in support)
-                    for support, c in supports
-                )
-                for bitstring in freq
-            ]
-            counts = list(freq.values())
-            mean, per_shot_variance = weighted_mean_and_variance(values, counts)
-            shots = sum(counts)
-            value += mean
-            if shots > 1:
-                variance += per_shot_variance / shots
-            n_shots += shots
-        return plan.result(value, np.sqrt(variance), n_shots, len(frequencies))
+        """:func:`estimate_groups`; ``seed`` is unused, nothing is random."""
+        return estimate_groups(plan, frequencies)
+
+
+def estimate_groups(plan, frequencies) -> ExpectationResult:
+    """
+    Sum each setting's mean of ``sum_P c_P parity_P(bitstring)``, with its
+    standard error from the same per-bitstring values, which carry the
+    members' full covariance: the estimate of a plan whose ``recombination``
+    is ``(groups, coefficients)``.
+    """
+    groups, coefficients = plan.recombination
+    value, variance, n_shots = plan.constant, 0.0, 0
+    for group, freq in zip(groups, frequencies):
+        supports = [
+            (
+                [q for q, label in enumerate(member) if label != "I"],
+                coefficients[member],
+            )
+            for member in group.members
+        ]
+        values = [
+            sum(
+                c * (-1) ** sum(int(bitstring[q]) for q in support)
+                for support, c in supports
+            )
+            for bitstring in freq
+        ]
+        counts = list(freq.values())
+        mean, per_shot_variance = weighted_mean_and_variance(values, counts)
+        shots = sum(counts)
+        value += mean
+        if shots > 1:
+            variance += per_shot_variance / shots
+        n_shots += shots
+    return plan.result(value, np.sqrt(variance), n_shots, len(frequencies))
 
 
 def _aggregate_truncation(diagnostics: list) -> tuple:

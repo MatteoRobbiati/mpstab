@@ -95,7 +95,7 @@ which can also be run separately.
    multiples of :math:`\pi/2`: it is synthesised once per structure and
    evaluated at the current angles, so new parameters cost no new synthesis.
 
-2. **Measurement.** The device cannot measure an MPO directly. Two methods
+2. **Measurement.** The device cannot measure an MPO directly. Three methods
    turn :math:`O_{\rm tail}` into circuits and shots:
 
    - ``"pauli"`` (:class:`~mpstab.qpu.measurement.pauli.PauliSampling`)
@@ -108,9 +108,20 @@ which can also be run separately.
      tail (locally biased shadows): a qubit where the tail is mostly
      :math:`Z` is measured mostly in :math:`Z`, and the variance
      :math:`\sum_P c_P^2 \prod_q 1/\beta_q(P_q)` is never above the uniform
-     :math:`\sum_P c_P^2\, 3^{|P|}`.
+     :math:`\sum_P c_P^2\, 3^{|P|}`;
+   - ``"diagonalize"`` (:class:`~mpstab.qpu.measurement.diagonalize.Diagonalize`)
+     finds Pauli rotations :math:`D` that take :math:`O_{\rm tail}` onto few
+     commuting strings, and synthesises them together with the head, as
+     rotations after the head's. The device runs the joint head and measures
+     :math:`D O_{\rm tail} D^\dagger` in as few settings as it has groups.
+     With ``kind="gaussian"``, a free-fermion tail, a sum of Majorana
+     bilinears in the Jordan-Wigner order of the qubits, goes exactly to
+     one-qubit :math:`Z` strings, one setting, by Givens rotations of
+     neighbouring Majorana modes (:math:`Z` and :math:`XX` rotations); any
+     other tail raises. ``kind="greedy"`` takes any tail towards a single
+     string, one Jacobi rotation at a time, and measures what is left.
 
-   Both return an :class:`~mpstab.qpu.measurement.ExpectationResult` with an
+   All return an :class:`~mpstab.qpu.measurement.ExpectationResult` with an
    error bar, ``total_error``.
 
 3. **Execution.** :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.plan` builds the
@@ -269,7 +280,11 @@ classically, on the rotations in the light cone of the observable:
    so the device runs the head alone, or run after the head, at the price of
    its two-qubit gates. The recipe prices both, and
    ``recipe.scores[i].tail_handling`` records the cheaper, to pass as
-   ``ClassicalShadows(tail_handling=...)``.
+   ``ClassicalShadows(tail_handling=...)``. With ``diagonalize="gaussian"``
+   or ``"greedy"``, the recipe also prices the head synthesised together with
+   :math:`D`, with the variance of the plan
+   :class:`~mpstab.qpu.measurement.diagonalize.Diagonalize` builds, at the
+   cuts where :math:`D` exists, and records it as ``"diagonalize"``.
 4. **Shots.** The heads of the cuts :math:`k \ge k^\ast` are resynthesised
    with ``head_synthesis``, and each cut needs about
    :math:`N(k) = \mathrm{Var}(k)\, e^{2\gamma N_{2q}(k)} / \varepsilon^2`

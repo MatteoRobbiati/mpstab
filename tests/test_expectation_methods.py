@@ -114,7 +114,10 @@ class _TrailingResidualHQSMPO(HQSMPO):
 
     drop_residual = False
 
-    def resynthesize_head(self, cut_index, synthesis=None, observable=None):
+    def resynthesize_head(
+        self, cut_index, synthesis=None, observable=None, appended_rotations=()
+    ):
+        assert not appended_rotations
         resynthesis = _resynthesis_with_trailing_residual(self, cut_index)
         if self.drop_residual:
             resynthesis = dataclasses.replace(

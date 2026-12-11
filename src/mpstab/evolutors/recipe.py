@@ -83,6 +83,7 @@ from mpstab.evolutors.telescopic import (
 )
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.noise import NoiseModel
+from mpstab.qpu.measurement.diagonalize import Diagonalize
 from mpstab.qpu.measurement.pauli import PauliSampling
 from mpstab.qpu.measurement.pauli_expansion import (
     fold_fidelity,
@@ -154,10 +155,13 @@ class CutScore:
         measurement: how the device measures the tail: ``"pauli"`` (Pauli
             sampling), ``"shadows"`` (classical shadows) or
             ``"biased_shadows"`` (``ClassicalShadows(basis_probabilities=
-            "optimal")``), the one the recipe's ``variance`` picked.
+            "optimal")``), the one the recipe's ``variance`` picked, or
+            ``"diagonalize"`` (the recipe's ``diagonalize``, its rotations
+            synthesised with the head).
         n_two_qubit_gates: two-qubit gates the device runs, ``N_2q(k)``: those
             of the resynthesised head, plus those of the residual for shadows
-            that append it.
+            that append it; for ``"diagonalize"``, those of the head
+            synthesised together with ``D``.
         log_shots: ``ln N_shots(k)``, kept in logarithms since the shots
             overflow a float for long heads.
         shot_ratio: ``N_shots(k) / N_shots^orig``; below 1 the cut needs fewer
@@ -519,6 +523,7 @@ def run_recipe(
     readout: NoiseModel | float | None = None,
     mitigation: Mitigation | str = "rescaling",
     replicas: int = 64,
+    diagonalize: Diagonalize | str | None = None,
 ) -> CutRecipe:
     """
     The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`
@@ -568,6 +573,8 @@ def run_recipe(
     if readout is not None and not isinstance(readout, NoiseModel):
         if not 0 <= readout < 0.5:
             raise ValueError(f"Needs 0 <= readout < 0.5, got {readout!r}.")
+    if isinstance(diagonalize, str):
+        diagonalize = Diagonalize(diagonalize)
     pricing = _Pricing(
         gamma=gamma,
         noise=noise,
@@ -832,6 +839,7 @@ def run_recipe(
             epsilon,
             original_log_shots,
             tail_bias=bias_at(cut),
+            diagonalize=diagonalize,
         )
         for cut, last in _candidate_cuts(
             first_device_cut, light_cone, n_rotations, n_cuts
@@ -1077,6 +1085,7 @@ def _score(
     epsilon,
     original_log_shots,
     tail_bias=0.0,
+    diagonalize=None,
 ):
     """
     Steps 4 and 5 at one class ``cuts = (cut, last_equivalent_cut)``:
@@ -1092,7 +1101,11 @@ def _score(
     within the share, Pauli sampling is not priced, unless it is the only
     measurement asked for. Shadows are priced both ways the device can take
     the Clifford residual: folded into the tail and measured after the head
-    alone, or run after the head with its two-qubit gates counted.
+    alone, or run after the head with its two-qubit gates counted. With
+    ``diagonalize``, the head synthesised together with ``D`` is priced with
+    the plan of :class:`~mpstab.qpu.measurement.diagonalize.Diagonalize`,
+    where ``D`` can be found: not on a tail that is not free-fermion for
+    ``"gaussian"``, nor on one of more than ``max_strings`` strings.
 
     Noise enters string by string: each string's ``c_P**2`` is weighted by
     ``m(f_P) / r_P**2`` (:class:`_Pricing`), so the plan's variance is
@@ -1180,6 +1193,28 @@ def _score(
                     )
                 ),
                 gates_run,
+            )
+    if diagonalize is not None:
+        try:
+            diagonalization, expansion_bias, _ = diagonalize.diagonalize(
+                model, {pauli: 1.0}, cut, max_bond_dimension
+            )
+        except ValueError:  # no D at this cut
+            diagonalization = None
+        if diagonalization is not None:
+            joint = model.resynthesize_head(
+                cut, observable=pauli, appended_rotations=diagonalization.rotations
+            )
+            joint_grouping, _ = diagonalize.measured_grouping(
+                model, diagonalization, joint
+            )
+            biases["diagonalize"] = expansion_bias
+            candidates[("diagonalize", None)] = (
+                joint_grouping.shots_for_precision(1.0),
+                lambda kind: pricing.log_plan_variance(
+                    joint_grouping, joint.circuit, joint.n_two_qubit_gates, kind
+                ),
+                joint.n_two_qubit_gates,
             )
     log_shots, gate_count_log_shots = {}, {}
     for key, (_, log_variance, _) in candidates.items():

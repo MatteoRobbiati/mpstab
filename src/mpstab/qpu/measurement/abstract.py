@@ -240,6 +240,18 @@ class MeasurementMethod(ABC):
             seed: RNG seed.
         """
 
+    def rotations_after_head(
+        self, model, terms: dict, cut_index: int, max_bond_dimension
+    ) -> tuple:
+        """
+        Pauli rotations ``(pauli, angle)``, in the dressed frame, that the
+        device runs right after the head rotations, synthesised together with
+        them (``appended_rotations`` of
+        :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.resynthesize_head`); the
+        :attr:`MeasurementPlan.circuits` then hold both. None by default.
+        """
+        return ()
+
     @abstractmethod
     def estimate(self, plan: MeasurementPlan, frequencies, seed=None):
         """

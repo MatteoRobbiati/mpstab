@@ -12,6 +12,9 @@ frequencies. One module each:
   Pauli strings, grouped into qubit-wise-commuting settings.
 - :class:`~mpstab.qpu.measurement.shadows.ClassicalShadows` (``"shadows"``):
   random Pauli bases, contracted with the observable MPO.
+- :class:`~mpstab.qpu.measurement.diagonalize.Diagonalize`
+  (``"diagonalize"``): a unitary appended to the head, synthesised with it,
+  rotates the observable onto few commuting strings.
 
 :mod:`~mpstab.qpu.measurement.pauli_expansion` turns the observable MPO into
 Pauli strings and variances, for the methods above.
@@ -22,11 +25,12 @@ from mpstab.qpu.measurement.abstract import (
     MeasurementMethod,
     MeasurementPlan,
 )
+from mpstab.qpu.measurement.diagonalize import Diagonalize
 from mpstab.qpu.measurement.pauli import PauliSampling
 from mpstab.qpu.measurement.shadows import ClassicalShadows
 
 #: The methods by name, for the string shorthand of :func:`resolve_method`.
-METHODS = {cls.name: cls for cls in (PauliSampling, ClassicalShadows)}
+METHODS = {cls.name: cls for cls in (PauliSampling, ClassicalShadows, Diagonalize)}
 
 
 def resolve_method(method, **options) -> MeasurementMethod:
@@ -73,6 +77,7 @@ def estimate(plan, frequencies, seed=None, **options) -> ExpectationResult:
 
 __all__ = [
     "ClassicalShadows",
+    "Diagonalize",
     "ExpectationResult",
     "MeasurementMethod",
     "MeasurementPlan",

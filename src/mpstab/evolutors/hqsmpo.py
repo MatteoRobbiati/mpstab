@@ -68,6 +68,7 @@ from mpstab.qibo_tools.utilized_backends.statevector_exact_simulator import (
 )
 from mpstab.qpu.execution import run_plan, save_circuits
 from mpstab.qpu.measurement import (
+    Diagonalize,
     ExpectationResult,
     MeasurementMethod,
     MeasurementPlan,
@@ -133,6 +134,10 @@ class ResynthesizedHead:
             :class:`~mpstab.qpu.synthesis.search.SearchSynthesis` found, before
             the two-qubit blocks are consolidated; one entry for the other
             syntheses.
+        appended_rotations: Pauli rotations ``(pauli, angle)`` synthesised
+            after the head rotations, as a measurement method asks for (e.g.
+            :class:`~mpstab.qpu.measurement.diagonalize.Diagonalize`); empty
+            otherwise.
     """
 
     circuit: object
@@ -143,6 +148,7 @@ class ResynthesizedHead:
     cut_index: int
     method: str
     trials: tuple = ()
+    appended_rotations: tuple = ()
 
     @property
     def spread(self) -> tuple:
@@ -265,6 +271,7 @@ class HQSMPO(HSMPO):
         readout: Union[NoiseModel, float, None] = None,
         mitigation: Union[Mitigation, str] = "rescaling",
         replicas: int = 64,
+        diagonalize: Union[Diagonalize, str, None] = None,
     ) -> CutRecipe:
         """
         Decide whether ``observable`` on this circuit is best computed
@@ -373,6 +380,12 @@ class HQSMPO(HSMPO):
                 ``damping="gates"`` gives ``exp(2 gamma N_2q)``), ``"zne"``
                 or ``"pec"``.
             replicas: Clifford paths per string for ``damping="strings"``.
+            diagonalize: also price, at each cut, a unitary ``D`` appended to
+                the head and synthesised with it, which rotates the tail onto
+                few commuting strings: a
+                :class:`~mpstab.qpu.measurement.diagonalize.Diagonalize` or
+                its ``kind``, ``"gaussian"`` or ``"greedy"``. ``None`` (the
+                default) does not.
 
         Returns:
             A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
@@ -417,6 +430,7 @@ class HQSMPO(HSMPO):
             readout=readout,
             mitigation=mitigation,
             replicas=replicas,
+            diagonalize=diagonalize,
         )
 
     def telescopic_scan(
@@ -700,6 +714,7 @@ class HQSMPO(HSMPO):
         cut_index: int,
         synthesis: Union[str, HeadSynthesis, Sequence, None] = None,
         observable: Union[Observable, None] = None,
+        appended_rotations: Sequence = (),
     ) -> ResynthesizedHead:
         """
         Resynthesise the head rotations ``[0:cut_index)`` into a runnable circuit
@@ -732,24 +747,34 @@ class HQSMPO(HSMPO):
             observable: keep only the head rotations inside the light cone of
                 this observable (:meth:`relevant_rotations`). The head is then
                 valid for this observable only. ``None`` keeps them all.
+            appended_rotations: Pauli rotations ``(pauli, angle)``, each
+                ``exp(-i angle P / 2)`` in the dressed frame, to run right after
+                the head rotations, synthesised together with them. The
+                original-circuit heads of ``original_prefix`` are not tried
+                then, since they cannot take the extra rotations.
 
         Raises:
             ValueError: on an unknown synthesis name.
         """
         synthesis = self.head_synthesis if synthesis is None else synthesis
+        appended = tuple(
+            (str(pauli), float(angle)) for pauli, angle in appended_rotations
+        )
         if isinstance(synthesis, (list, tuple)):
             if not synthesis:
                 raise ValueError("An empty list of head syntheses.")
             heads = [
-                self._resynthesize_head(cut_index, resolve_synthesis(s), observable)
+                self._resynthesize_head(
+                    cut_index, resolve_synthesis(s), observable, appended
+                )
                 for s in synthesis
             ]
             return min(heads, key=lambda pair: pair[1])[0]
         return self._resynthesize_head(
-            cut_index, resolve_synthesis(synthesis), observable
+            cut_index, resolve_synthesis(synthesis), observable, appended
         )[0]
 
-    def _resynthesize_head(self, cut_index, synthesis, observable):
+    def _resynthesize_head(self, cut_index, synthesis, observable, appended=()):
         """:meth:`resynthesize_head` for one synthesis: the head and its cost."""
         dressed = self._dressed_rotations()
         values = [float(angle) for _, angle in dressed]
@@ -762,6 +787,7 @@ class HQSMPO(HSMPO):
         original = None
         if (
             self.original_prefix
+            and not appended
             and cut_index > 0
             and synthesis.optimize
             and getattr(synthesis, "connectivity", None) is None
@@ -784,6 +810,7 @@ class HQSMPO(HSMPO):
             original,
             keep,
             product_state_rotations(self.initial_state),
+            appended,
         )
         head = _evaluate(cached.head, values)
         n_two_qubit_gates = cached.n_two_qubit_gates
@@ -799,6 +826,7 @@ class HQSMPO(HSMPO):
             cut_index=cut_index,
             method=cached.method,
             trials=cached.trials,
+            appended_rotations=appended,
         )
         cost = head_cost(head, self.nqubits)
         return resynthesized, cost
@@ -986,7 +1014,11 @@ class HQSMPO(HSMPO):
             )
         constant, terms = pauli_terms(observable, self.nqubits)
         resynthesis = self.resynthesize_head(
-            cut_index, observable=observable if self.light_cone else None
+            cut_index,
+            observable=observable if self.light_cone else None,
+            appended_rotations=method.rotations_after_head(
+                self, terms, cut_index, self._bond(max_bond_dimension)
+            ),
         )
 
         plan = method.build_plan(
@@ -1081,12 +1113,14 @@ def _resynthesize(
     original=None,
     keep=None,
     initial=(),
+    appended=(),
 ) -> _CachedHead:
     """
     The synthesis behind :meth:`HQSMPO.resynthesize_head`, cached by structure
     (:class:`_HeadCache`): the dressed rotations ``paulis`` at the positions
     ``indices`` of the dressed angles ``values``, after the rotations
-    ``initial`` that prepare the initial state from ``|0...0>``. The head's
+    ``initial`` that prepare the initial state from ``|0...0>`` and before the
+    rotations ``appended``. The head's
     dressed angles are symbolic; the caller evaluates them at the current
     angles. The value is a :class:`_CachedHead`, which nobody outside
     :meth:`HQSMPO.resynthesize_head` sees: it builds the mutable objects it
@@ -1098,7 +1132,17 @@ def _resynthesize(
     :class:`~mpstab.qpu.synthesis.search.SearchSynthesis` then spends its time
     budget improving the best head of all.
     """
-    key = (paulis, indices, nqubits, cut_index, synthesis, original, keep, initial)
+    key = (
+        paulis,
+        indices,
+        nqubits,
+        cut_index,
+        synthesis,
+        original,
+        keep,
+        initial,
+        appended,
+    )
     return _HEADS(
         key,
         values,
@@ -1112,6 +1156,7 @@ def _resynthesize(
             original,
             keep,
             initial,
+            appended,
         ),
     )
 
@@ -1121,12 +1166,26 @@ _resynthesize.cache_info = _HEADS.cache_info
 
 
 def _synthesize_head(
-    paulis, indices, values, nqubits, cut_index, synthesis, original, keep, initial
+    paulis,
+    indices,
+    values,
+    nqubits,
+    cut_index,
+    synthesis,
+    original,
+    keep,
+    initial,
+    appended=(),
 ) -> _CachedHead:
     """One synthesis for :func:`_resynthesize`, on symbolic angles."""
     angles = [angle for _, angle in initial]
     angles += [_symbolic(index, values) for index in indices]
-    paulis = tuple(pauli for pauli, _ in initial) + tuple(paulis)
+    angles += [angle for _, angle in appended]
+    paulis = (
+        tuple(pauli for pauli, _ in initial)
+        + tuple(paulis)
+        + tuple(pauli for pauli, _ in appended)
+    )
     searching = isinstance(synthesis, SearchSynthesis)
     try:
         if searching:  # the search runs once, on the best start below

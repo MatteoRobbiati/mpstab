@@ -30,6 +30,7 @@ Importing this package never requires the optional ``rustiq`` dependency:
 from mpstab.qpu.execution import circuit_to_qasm, plan_to_qasm, run_plan, save_circuits
 from mpstab.qpu.measurement import (
     ClassicalShadows,
+    Diagonalize,
     ExpectationResult,
     MeasurementMethod,
     MeasurementPlan,
@@ -47,6 +48,7 @@ from mpstab.qpu.synthesis import (
 __all__ = [
     "ClassicalShadows",
     "CnotLadderSynthesis",
+    "Diagonalize",
     "ExpectationResult",
     "ExtractionSynthesis",
     "HeadSynthesis",
