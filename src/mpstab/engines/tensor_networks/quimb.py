@@ -35,6 +35,7 @@ from quimb.tensor import (
 
 from mpstab.engines.tensor_networks._core import kernels
 from mpstab.engines.tensor_networks.abstract import TensorNetworkEngine
+from mpstab.gates import PHASE_GATES
 from mpstab.pauli import PAULI_MATRICES
 
 # jax and torch are optional quimb backends.
@@ -374,7 +375,7 @@ def _qibo_circuit_to_quimb(nqubits: int, qibo_circuit, **circuit_kwargs) -> Circ
     for gate in qibo_circuit.queue:
         name = getattr(gate, "name", None)
         quimb_name = GATE_MAP.get(name)
-        if quimb_name == "measure":
+        if quimb_name == "measure" or name in PHASE_GATES:
             continue
         if quimb_name is None:
             raise ValueError(f"Gate {name} is not supported by the quimb engine.")
@@ -957,14 +958,18 @@ class QuimbEngine(TensorNetworkEngine):
     ):
         """
         ``R^dag . operator . R`` for ``R = exp(-i angle/2 generator)``: the
-        shared windowed kernel on the numpy backend, two compressed quimb
-        MPO-MPO products otherwise (``R(angle)^dag == R(-angle)``).
+        shared windowed kernel on the numpy backend, two quimb MPO-MPO
+        products otherwise (``R(angle)^dag == R(-angle)``). Only the second is
+        capped at ``max_bond_dimension``: the intermediate ``R^dag . operator``
+        can have twice the rank of the result (e.g. a generator commuting with
+        the operator, when the result is the operator itself), so capping it
+        would truncate an operator that fits.
 
         Args:
             operator: a quimb MPO.
             generator: the Pauli string generating the rotation.
             angle: the rotation angle.
-            max_bond_dimension: bond cap after each compression.
+            max_bond_dimension: bond cap of the conjugated operator.
 
         Returns:
             The conjugated quimb MPO.
@@ -976,9 +981,9 @@ class QuimbEngine(TensorNetworkEngine):
         rotation = self._pauli_exp(generator, angle)
         rotation_dag = self._pauli_exp(generator, -angle)
 
-        operator = rotation_dag.apply(
-            operator, compress=True, max_bond=max_bond_dimension
-        )
+        # The intermediate is compressed only up to roundoff (bond at most
+        # twice the operator's), the conjugated operator to the cap.
+        operator = rotation_dag.apply(operator, compress=True)
         return operator.apply(rotation, compress=True, max_bond=max_bond_dimension)
 
     # conjugate_operator_many is the base one: the shared kernel on numpy and,

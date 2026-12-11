@@ -103,7 +103,12 @@ which can also be run separately.
      commuting measurement settings;
    - ``"shadows"`` (:class:`~mpstab.qpu.measurement.shadows.ClassicalShadows`)
      measures random single-qubit bases and contracts each snapshot with the
-     MPO.
+     MPO. With ``basis_probabilities="optimal"`` each qubit draws its basis
+     with the probabilities that minimise the variance on this particular
+     tail (locally biased shadows): a qubit where the tail is mostly
+     :math:`Z` is measured mostly in :math:`Z`, and the variance
+     :math:`\sum_P c_P^2 \prod_q 1/\beta_q(P_q)` is never above the uniform
+     :math:`\sum_P c_P^2\, 3^{|P|}`.
 
    Both return an :class:`~mpstab.qpu.measurement.ExpectationResult` with an
    error bar, ``total_error``.
@@ -153,3 +158,166 @@ On a device, run the stages yourself:
 Noise on the device biases the head. The circuits that correct it can be added
 to the same plan: see :class:`~mpstab.models.error_mitigation.VnCDRMitigation`
 and the :doc:`../../tutorials/error_mitigation` tutorial.
+
+Where to cut
+------------
+
+Before running anything, :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe` tells
+whether an observable is best computed on a laptop, on a device, or split
+between the two, and which cuts to use. It needs a classical budget
+:math:`\chi_{\max}` (``max_bond_dimension``), the error rate :math:`\gamma` of
+the device per two-qubit gate, in the model where noise damps the signal by
+:math:`e^{-\gamma N_{2q}}`, and a target accuracy :math:`\varepsilon`. Every
+option is held to the same standard, an error within :math:`\varepsilon`: the
+laptop's from truncation, the device's from shot noise. All the steps run
+classically, on the rotations in the light cone of the observable:
+
+1. **Bounds.** Two upper bounds on the bond dimension at every cut :math:`k`,
+   computed from the dressed generators alone, whatever the angles: one for
+   the head, as an MPS grown from :math:`|0\rangle`, and one for the tail, as
+   an MPO (:func:`~mpstab.evolutors.recipe.cut_bounds`). A generator acting on
+   both sides of a bond can at most double the state's Schmidt rank there and
+   quadruple the operator's, and the rank never exceeds the number of
+   independent Pauli directions, over GF(2), on either side. The head bound
+   grows with :math:`k` and the tail bound shrinks: if both fit in
+   :math:`\chi_{\max}` at some cut, the verdict is **classical**. This is the
+   cheap exit.
+2. **Forward check.** The bounds are worst cases. HSMPO evolves the
+   light-cone rotations forward at :math:`\chi_{\max}` and at
+   :math:`\chi_{\max}/2`, in the Clifford frame ``clifford_frame="auto"``
+   picks, and
+   :math:`\varepsilon_{\rm cl} = |\langle O\rangle_{\chi_{\max}} -
+   \langle O\rangle_{\chi_{\max}/2}|` estimates the error of the first
+   (0 if it is untruncated). The verdict is **classical** if
+
+   .. math::
+
+      \varepsilon_{\rm cl} \le s\,\varepsilon
+      \quad\text{and}\quad
+      F_{\chi_{\max}} \ge F_{\min},
+
+   with the safety factor :math:`s` = ``classical_safety`` (0.5 by default),
+   :math:`F_{\chi_{\max}}` the truncation fidelity of the run at
+   :math:`\chi_{\max}` (the product of the weights kept at each truncation)
+   and :math:`F_{\min}` = ``classical_min_fidelity`` (0.99 by default).
+
+   The two conditions answer different questions. The fidelity bounds the
+   error of any observable, :math:`|\langle O\rangle_{\chi} - \langle
+   O\rangle| \le 2\lVert O\rVert\sqrt{1-F}`, but that bound is far too loose
+   to be the criterion: at :math:`\varepsilon = 10^{-2}` it asks for
+   :math:`F \ge 0.99998`, while a local observable is usually accurate long
+   before. :math:`\varepsilon_{\rm cl}` is the realistic estimate, but it
+   measures convergence in :math:`\chi`, not distance from the exact value:
+   it is small whenever the two runs agree, and two runs that both lose most
+   of the state can agree on a wrong value. On an 8-qubit kicked Ising chain
+   at :math:`\chi_{\max} = 2`, the runs at 2 and 1 agree to :math:`10^{-5}`
+   and both miss :math:`\langle Z\rangle` by 0.07, with
+   :math:`F_{\chi_{\max}} = 0.93`. So the fidelity is the gate and
+   :math:`\varepsilon_{\rm cl}` the measure: a fidelity close to 1 says the
+   truncation is mild, the regime where the step from
+   :math:`\chi_{\max}/2` to :math:`\chi_{\max}` tracks the remaining error.
+   On kicked-Ising, Trotterised Ising, Floquet, Hamming-weight-preserving
+   and hardware-efficient circuits of 6 to 24 qubits, every run that passed
+   :math:`\varepsilon_{\rm cl} \le s\,\varepsilon` but missed the exact value
+   by more than :math:`\varepsilon` had :math:`F < 0.97`; the default 0.99
+   leaves a margin. ``classical_check="bounds"`` skips this step and the
+   exact split of step 3.
+3. **Backward fold.** The tail rotations are folded into the observable one
+   at a time, from the last, at :math:`\chi_{\max}`. The first cut
+   :math:`k^\ast` whose tail folds without truncation is usually much earlier
+   than the bound predicts; if the fold reaches :math:`k=0`, or if the head
+   of :math:`k^\ast` also evolves untruncated at :math:`\chi_{\max}` (an exact
+   split), the verdict is again **classical**. The fold also gives the
+   single-shot variance :math:`\mathrm{Var}(k)` of every tail with
+   :math:`k \ge k^\ast`, for the ways a device can measure it. Pauli
+   sampling keeps the strings of the tail drawn with probability
+   :math:`c_P^2/\sum_Q c_Q^2`, folds the resynthesis residual into them,
+   groups them into qubit-wise-commuting settings and splits the shots
+   across the groups :math:`G` in proportion to :math:`\sqrt{V_G}`, with
+   :math:`V_G = \sum_{P\in G} c_P^2`: its variance is
+   :math:`\big(\sum_G \sqrt{V_G}\big)^2`. The sweep only bounds it, by
+   :math:`\lVert c\rVert_1^2 \le \prod_j (|\cos\theta_j| + |\sin\theta_j|)^2`
+   over the tail rotations, a bound that doubles with every large-angle
+   rotation; at each priced cut the recipe builds the plan and takes its
+   variance instead. If the sampled strings carry less than 99% of the
+   tail's weight the plan would be biased, so the recipe samples four times
+   as many, up to 12800, and keeps the bound only if that is still not
+   enough; ``recipe.scores[i].string_samples`` gives the number to pass as
+   ``PauliSampling(n_string_samples=...)`` to build the priced plan. Classical shadows
+   measure every qubit in a random Pauli basis, with variance
+   :math:`\sum_P c_P^2\, 3^{|P|}`, computed exactly from the folded MPO: it
+   grows with the weight of the strings rather than with their number, so it
+   stays small on long tails that remain local, and blows up on tails of
+   heavy strings. Locally biased shadows lower it further, to
+   :math:`\sum_P c_P^2 \prod_q 1/\beta_q(P_q)` at the per-qubit basis
+   probabilities :math:`\beta_q` that minimise it for this tail. None of the
+   three wins everywhere; ``variance="best"`` (the default) prices each cut
+   with the smallest, and ``recipe.scores`` records which, as
+   ``"pauli"``, ``"shadows"`` or ``"biased_shadows"``
+   (``ClassicalShadows(basis_probabilities="optimal")``).
+4. **Shots.** The heads of the cuts :math:`k \ge k^\ast` are resynthesised
+   with ``head_synthesis``, and each cut needs about
+   :math:`N(k) = \mathrm{Var}(k)\, e^{2\gamma N_{2q}(k)} / \varepsilon^2`
+   shots, against :math:`e^{2\gamma N_{2q}^{\rm orig}} / \varepsilon^2` for the
+   original circuit, with :math:`N_{2q}^{\rm orig}` the two-qubit gates in the
+   backward causal cone of the observable. If the cut with the fewest shots
+   beats the original circuit, the verdict is **frame** when that cut is
+   :math:`K`, the whole chain compiled in the Clifford frame with nothing
+   folded, and **hybrid** when it is a true split, :math:`k < K`. Otherwise
+   it is **quantum**: run the original circuit.
+5. **Budget.** If the best of these options needs more than ``max_shots``
+   shots (:math:`10^8` by default; ``None`` sets no budget), the verdict is
+   **infeasible**: no option reaches :math:`\varepsilon`.
+
+.. code-block:: python
+
+    import numpy as np
+    from qibo import Circuit, gates
+
+    from mpstab import HQSMPO
+
+    # A hard head (T-like rotations, CNOT bricks), then two small-angle
+    # Trotter steps of the transverse-field Ising model.
+    rng = np.random.default_rng(0)
+    circuit = Circuit(6)
+    for q in range(6):
+        circuit.add(gates.H(q))
+    for layer in range(4):
+        for q in range(6):
+            circuit.add(gates.RZ(q, np.pi / 4 * rng.choice([-1, 1])))
+        for q in range(layer % 2, 5, 2):
+            circuit.add(gates.CNOT(q, q + 1))
+    for _ in range(2):
+        for q in range(5):
+            circuit.add(gates.CNOT(q, q + 1))
+            circuit.add(gates.RZ(q + 1, 0.04))
+            circuit.add(gates.CNOT(q, q + 1))
+        for q in range(6):
+            circuit.add(gates.RX(q, 0.036))
+
+    hs = HQSMPO(circuit, max_bond_dimension=2, head_synthesis="extraction",
+                light_cone=True)
+    recipe = hs.recipe("IIZIII", gamma=0.018, epsilon=1e-2)
+    print(recipe.verdict, recipe.cut, recipe.optimal_cuts)
+    print(recipe.summary())
+
+    if recipe.verdict in ("hybrid", "frame"):
+        result = hs.expectation_at_cut("IIZIII", recipe.cut, method="pauli",
+                                       epsilon=1e-2, seed=0)
+
+Here HSMPO at :math:`\chi_{\max} = 2` is within :math:`10^{-4}` of the exact
+value, so the verdict is classical, although no bound certifies a classical
+cut. ``recipe.classical_error``, ``recipe.classical_fidelity`` and
+``recipe.classical_seconds`` hold the forward check. ``recipe.cut`` is the cut
+to use, and ``recipe.optimal_cuts`` the ranges of cuts that support the
+verdict: for a hybrid or frame verdict, the cuts whose shots are within
+``shot_tolerance`` (2 by default) of the fewest; for a classical one, the cuts
+both bounds certify, :math:`K` for the forward check, or the cuts equivalent
+to :math:`k^\ast` for an exact split. ``recipe.scores`` lists every priced cut
+with its variance, head gates and shots. Cuts with the same light-cone
+rotations in their head are equivalent, so each score covers a range of cuts,
+and ``n_cuts`` caps how many of these ranges are resynthesised. The recipe
+prices the light-cone head, which is the one ``HQSMPO(..., light_cone=True)``
+runs, and the original circuit on its causal cone;
+``recipe.original_two_qubit_gates_total`` counts all its two-qubit gates. It
+takes a single Pauli string: for a Hamiltonian, run it on each term.

@@ -58,6 +58,8 @@ import numpy as np
 from qibo import Circuit
 
 from mpstab.evolutors.hsmpo import HSMPO
+from mpstab.evolutors.recipe import CutRecipe, run_recipe
+from mpstab.evolutors.telescopic import TelescopicScan, telescopic_scan
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.pauli import pauli_light_cone, validate_pauli_string
 from mpstab.qibo_tools.utilized_backends.statevector_exact_simulator import (
@@ -96,7 +98,13 @@ from mpstab.qpu.synthesis.utils import (
     record_decisions,
 )
 
-__all__ = ["HQSMPO", "ExpectationResult", "ResynthesizedHead", "TailTruncation"]
+__all__ = [
+    "HQSMPO",
+    "CutRecipe",
+    "ExpectationResult",
+    "ResynthesizedHead",
+    "TailTruncation",
+]
 
 
 @dataclass(frozen=True)
@@ -219,6 +227,189 @@ class HQSMPO(HSMPO):
         return tuple(
             int(k)
             for k in pauli_light_cone(generators, backpropagated_paulis, self.nqubits)
+        )
+
+    def recipe(
+        self,
+        observable: Observable,
+        max_bond_dimension: Union[int, None] = -1,
+        gamma: float = 0.018,
+        epsilon: float = 1e-2,
+        variance: str = "best",
+        n_cuts: Union[int, None] = 32,
+        shot_tolerance: float = 2.0,
+        max_shots: Union[float, None] = 1e8,
+        classical_check: str = "telescopic",
+        classical_safety: float = 0.5,
+        classical_min_fidelity: float = 0.99,
+        tail_bias: float = 0.0,
+        checkpoint: Union[int, None] = None,
+        classical_safety_both: float = 0.25,
+    ) -> CutRecipe:
+        """
+        Decide whether ``observable`` on this circuit is best computed
+        classically, on a device, or split between the two, and at which cuts.
+
+        Runs the steps of :mod:`mpstab.evolutors.recipe`, all classical, and
+        holds every option to the same standard, an error within
+        ``epsilon``: the light cone of the observable; a priori bounds on the
+        bond dimension of the head MPS and of the tail MPO at every cut
+        (:func:`~mpstab.evolutors.recipe.cut_bounds`), which give a
+        ``"classical"`` verdict if a classical cut fits in the budget; a
+        forward HSMPO run at the budget and at half of it, which gives a
+        ``"classical"`` verdict if they agree within
+        ``classical_safety * epsilon`` and the run at the budget keeps a
+        truncation fidelity of at least ``classical_min_fidelity``; one backward fold of the tail at the
+        budget, which gives the first cut ``k*`` whose tail is exact and the
+        single-shot variance ``Var(k)`` of every later cut, and a
+        ``"classical"`` verdict if the head of ``k*`` is exact too; the
+        resynthesis of the heads of the cuts ``k >= k*`` with
+        ``head_synthesis``; and the shots of each cut,
+        ``Var(k) exp(2 gamma N_2q(k)) / epsilon**2``, against the
+        ``exp(2 gamma N_2q^orig) / epsilon**2`` of the original circuit, on
+        the two-qubit gates in the causal cone of the observable. The verdict
+        is ``"frame"`` (the whole chain, cut ``K``) or ``"hybrid"`` (a split,
+        ``k < K``) at the cut with the fewest shots if it beats the original
+        circuit, and ``"quantum"`` otherwise; ``"infeasible"`` if that best
+        option needs more than ``max_shots``.
+
+        Everything is computed on the rotations in the light cone of the
+        observable, so the head the recipe prices is the one
+        ``HQSMPO(..., light_cone=True)`` runs.
+
+        Args:
+            observable: a single Pauli string (qubit-0-leftmost).
+            max_bond_dimension: the classical budget ``chi_max``; ``-1`` means
+                ``self.max_bond_dimension``. Must be finite.
+            gamma: error rate per two-qubit gate of the device, in the model
+                where noise damps the signal by ``exp(-gamma N_2q)``.
+            epsilon: the target accuracy, for the laptop and the device alike;
+                it scales every shot count by ``1 / epsilon**2``.
+            variance: the single-shot variance of a tail: ``"pauli"`` (Pauli
+                sampling, ``(sum_G sqrt(V_G))**2`` over the groups of the plan
+                :class:`~mpstab.qpu.measurement.pauli.PauliSampling` builds at
+                the cut, or the bound ``prod_j (|cos theta_j| +
+                |sin theta_j|)**2`` where its strings keep less than 99% of the
+                tail's weight), ``"shadows"``
+                (classical shadows, ``sum_P c_P**2 3**w_P`` of the folded MPO),
+                ``"biased_shadows"`` (locally biased shadows,
+                ``sum_P c_P**2 prod_q 1 / beta_q(P_q)`` at the optimal
+                ``beta``) or ``"best"`` (default), the smallest of the three at
+                each cut; each score records the measurement it priced.
+            n_cuts: at most this many classes of equivalent cuts ``>= k*`` are
+                resynthesised, evenly spread, the first and last always kept;
+                ``None`` prices them all.
+            shot_tolerance: a hybrid cut is optimal when its shots are within
+                this factor of the fewest.
+            max_shots: the shot budget; above it the verdict is
+                ``"infeasible"``. ``None`` sets no budget.
+            classical_check: ``"telescopic"`` (default) runs
+                :meth:`telescopic_scan` at ``chi_max``: the classical split at
+                every cut with an estimate of its error, the best classical
+                cut, ``k*`` and the bias of every truncated tail, in one
+                forward and one backward sweep. ``"forward"`` runs HSMPO at
+                ``chi_max`` and ``chi_max // 2`` and the exact split at
+                ``k*``; ``"bounds"`` relies on the bounds and the backward
+                fold alone.
+            classical_safety_both: the telescopic threshold at the cuts where
+                head and tail both truncate, ``classical_safety_both *
+                epsilon``: there the first-order estimate can miss the error by
+                a factor of a few, so it is held to a tighter bound.
+            classical_safety: the check is classical when its error estimate
+                (telescopic: of the best classical cut; forward:
+                ``|<O>_chi - <O>_{chi/2}|``) is at most
+                ``classical_safety * epsilon``.
+            classical_min_fidelity: the forward check also needs the
+                truncation fidelity of the run at ``chi_max`` to be at least
+                this. Two runs that both lose most of the state can agree on a
+                wrong value; the fidelity says whether their difference
+                measures the error. The telescopic check does not use it.
+            tail_bias: the largest estimated bias of a truncated tail, as a
+                fraction of ``epsilon``, that a device cut may carry; its
+                shots are priced for the statistical error left,
+                ``epsilon - bias``. ``0`` (default) keeps the cuts
+                ``k >= k*``, whose tail is exact. Needs
+                ``classical_check="telescopic"``. The bias is an estimate, not
+                a certificate.
+            checkpoint: memory of the telescopic scan, see
+                :meth:`telescopic_scan`.
+
+        Returns:
+            A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
+            ``cut`` and ``optimal_cuts`` answer the question, and ``summary()``
+            prints them with the numbers behind them.
+
+        Raises:
+            ValueError: for an observable that is not a single Pauli string, a
+                missing budget, or an invalid ``gamma``, ``epsilon``,
+                ``variance``, ``shot_tolerance``, ``max_shots``,
+                ``classical_check``, ``classical_safety`` or
+                ``classical_min_fidelity``.
+
+        Example::
+
+            from mpstab.evolutors.hqsmpo import HQSMPO
+
+            result = HQSMPO(circuit, head_synthesis="extraction").recipe(
+                "IIZII", max_bond_dimension=16
+            )
+            print(result.verdict, result.cut, result.optimal_cuts)
+            print(result.summary())
+        """
+        return run_recipe(
+            self,
+            observable,
+            max_bond_dimension=self._bond(max_bond_dimension),
+            gamma=gamma,
+            epsilon=epsilon,
+            variance=variance,
+            n_cuts=n_cuts,
+            shot_tolerance=shot_tolerance,
+            max_shots=max_shots,
+            classical_check=classical_check,
+            classical_safety=classical_safety,
+            classical_min_fidelity=classical_min_fidelity,
+            tail_bias=tail_bias,
+            checkpoint=checkpoint,
+            classical_safety_both=classical_safety_both,
+        )
+
+    def telescopic_scan(
+        self,
+        observable: str,
+        max_bond_dimension: Union[int, None] = -1,
+        checkpoint: Union[int, None] = None,
+    ) -> TelescopicScan:
+        """
+        The classical split of ``observable`` at every cut, with a telescopic
+        estimate of its error, from one forward and one backward sweep.
+
+        The head of each cut is evolved at ``max_bond_dimension`` and its tail
+        folded at the same cap, on the rotations in the light cone of the
+        observable, as :meth:`split_scan` does; at every step that truncates,
+        the same step taken exactly gives a jump of the value. The exact value
+        minus the split at cut ``k`` is, to first order, the sum of the head
+        jumps up to ``k`` and of the tail jumps from ``k`` on (an identity
+        when either side is exact). Their absolute sum estimates the error of
+        each classical split; the tail jumps alone estimate the bias of a
+        truncated tail paired with an exact head, as in a hybrid run.
+
+        See :mod:`mpstab.evolutors.telescopic`.
+
+        Args:
+            observable: a single Pauli string (qubit-0-leftmost).
+            max_bond_dimension: the cap of head and tail; ``-1`` means
+                ``self.max_bond_dimension``.
+            checkpoint: keep one head MPS every ``checkpoint`` positions and
+                recompute the rest, trading a second head evolution for
+                memory; ``None`` (default) keeps them all.
+
+        Returns:
+            A :class:`~mpstab.evolutors.telescopic.TelescopicScan`.
+        """
+        validate_pauli_string(observable, self.nqubits)
+        return telescopic_scan(
+            self, observable, self._bond(max_bond_dimension), checkpoint=checkpoint
         )
 
     def build_post_head_mpo(

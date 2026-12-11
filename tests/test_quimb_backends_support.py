@@ -243,3 +243,26 @@ def test_safe_qr_gradient_on_wide_matrices(shape):
         grad = jax.grad(loss)(jnp.real(a))
         # q r = x, so the loss is sum(w x^2) and its gradient 2 w x.
         np.testing.assert_allclose(grad, 2 * weights * jnp.real(a), atol=1e-10)
+
+
+@pytest.mark.parametrize("backend", ["jax", pytest.param("torch", marks=_TORCH)])
+def test_backend_conjugation_by_a_commuting_rotation_truncates_nothing(backend):
+    """The MPO-MPO conjugation route of jax and torch caps only the conjugated
+    operator: R^dag O R = O for a generator commuting with O, and capping the
+    intermediate R^dag O, of twice the rank, at O's bond used to drop half of O."""
+    numpy_engine = QuimbEngine()
+    operator = numpy_engine.conjugate_operator_many(
+        numpy_engine.pauli_mpo("ZZII"), [("XIII", 0.4), ("IXII", 0.9)], None
+    )
+    bond = max(a.shape[0] for a in numpy_engine.operator_site_arrays(operator))
+    reference = operator.to_dense()  # XXII commutes with every string of O
+
+    precision = jax_x64() if backend == "jax" else contextlib.nullcontext()
+    tolerance = 1e-10 if backend == "jax" else 1e-5
+    with precision:
+        engine = QuimbEngine(backend=backend)
+        folded = engine.pauli_mpo("ZZII")
+        for generator, angle in [("XIII", 0.4), ("IXII", 0.9), ("XXII", 0.7)]:
+            folded = engine.conjugate_operator(folded, generator, angle, bond)
+        dense = np.asarray(folded.to_dense())
+    np.testing.assert_allclose(dense, reference, atol=tolerance)

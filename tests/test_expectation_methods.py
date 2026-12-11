@@ -377,6 +377,30 @@ def test_fold_tail_handling_matches_simulation(xy_observable):
     )
 
 
+def test_biased_shadows_are_unbiased_and_cheaper(xy_observable):
+    hs = _hs(4, nlayers=2)
+    cut_index = len(hs.magic_gates) // 2
+    exact = hs.expectation_at_cut(xy_observable, cut_index, method="simulation").value
+    results = {
+        probabilities: hs.expectation_at_cut(
+            xy_observable,
+            cut_index,
+            method=ClassicalShadows(basis_probabilities=probabilities),
+            n_shots=30000,
+            seed=2,
+        )
+        for probabilities in ("uniform", "optimal")
+    }
+    biased = results["optimal"]
+    assert abs(biased.value - exact) <= 4 * biased.total_error + 1e-6, biased
+    assert biased.stderr < results["uniform"].stderr
+
+
+def test_unknown_basis_probabilities_raise():
+    with pytest.raises(ValueError, match="basis_probabilities"):
+        ClassicalShadows(basis_probabilities="adaptive")
+
+
 def test_unknown_tail_handling_raises():
     hs = _hs(3)
     with pytest.raises(ValueError):

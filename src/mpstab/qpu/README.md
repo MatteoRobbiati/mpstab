@@ -81,6 +81,13 @@ The catch is the fixed recipe used to turn a shot into a number (the
 that spread across many qubits -- a well-known limitation of classical
 shadows with *local* random measurements.
 
+`ClassicalShadows(basis_probabilities="optimal")` softens it: each qubit
+draws X, Y or Z with its own probabilities, chosen to minimise the variance
+of the folded tail (locally biased shadows, Hadfield et al.,
+arXiv:2006.15788). The estimate stays unbiased, and the variance drops from
+`sum_P c_P^2 3^|P|` to `sum_P c_P^2 prod_q 1/beta_q(P_q)`. The shots are no
+longer reusable for arbitrary observables, only for this tail.
+
 ## The two currencies
 
 Every route spends two different things, and they don't trade off the same

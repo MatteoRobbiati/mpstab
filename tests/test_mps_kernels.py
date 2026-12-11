@@ -82,11 +82,12 @@ def test_split_of_zero_matrix_keeps_one_value():
 
 
 def _quimb_conjugation(engine, operator, rotations, max_bond):
-    """The generic quimb route: two MPO-MPO products per rotation."""
+    """The generic quimb route: two MPO-MPO products per rotation, the bond cap
+    applied to the conjugated operator only."""
     for generator, angle in rotations:
         rotation = engine._pauli_exp(generator, angle)
         rotation_dag = engine._pauli_exp(generator, -angle)
-        operator = rotation_dag.apply(operator, compress=True, max_bond=max_bond)
+        operator = rotation_dag.apply(operator, compress=True)
         operator = operator.apply(rotation, compress=True, max_bond=max_bond)
     return operator
 
@@ -111,6 +112,43 @@ def test_windowed_operator_conjugation_matches_quimb(max_bond):
             r = expm(-0.5j * angle * pauli_matrix(generator))
             exact = r.conj().T @ exact @ r
         np.testing.assert_allclose(fast.to_dense(), exact, atol=1e-11)
+
+
+@pytest.mark.parametrize("generator", ["XXII", "IIXX", "XXZZ"])
+def test_conjugation_by_a_commuting_rotation_truncates_nothing(generator):
+    # R^dag O R = O when the generator commutes with O, but the intermediate
+    # O R has twice the rank: capping it at O's own bond used to drop half of O.
+    engine = QuimbEngine()
+    operator = engine.conjugate_operator_many(
+        engine.pauli_mpo("ZZII"), [("XIII", 0.4), ("IXII", 0.9)], None
+    )
+    bond = max(a.shape[0] for a in engine.operator_site_arrays(operator))
+    # The operator has strings in {Z, Y} x {Z, Y} on qubits 0, 1: the generator
+    # commutes with every one of them.
+    commuting = [(generator, 0.7)]
+    folded = engine.conjugate_operator_many(operator, commuting, bond)
+    exact = engine.conjugate_operator_many(operator, commuting, None)
+    np.testing.assert_allclose(folded.to_dense(), exact.to_dense(), atol=1e-12)
+
+
+def test_fold_capped_at_the_exact_bond_is_exact():
+    # A tail whose exact fold never needs more than chi must come out exact at
+    # chi, whatever the rank of the intermediate one-sided products.
+    rng = np.random.default_rng(11)
+    n = 6
+    rotations = [
+        ("".join(rng.choice(list("IXYZ"), n)), rng.uniform(-1.5, 1.5))
+        for _ in range(10)
+    ]
+    engine = QuimbEngine()
+    operator = engine.pauli_mpo("IIZZII")
+    exact = operator
+    bond = 1
+    for rotation in rotations:
+        exact = engine.conjugate_operator_many(exact, [rotation], None)
+        bond = max(bond, max(a.shape[0] for a in engine.operator_site_arrays(exact)))
+    capped = engine.conjugate_operator_many(operator, rotations, bond)
+    np.testing.assert_allclose(capped.to_dense(), exact.to_dense(), atol=1e-10)
 
 
 def test_single_conjugation_matches_many():
