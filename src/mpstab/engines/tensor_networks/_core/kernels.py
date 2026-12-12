@@ -143,10 +143,9 @@ def pauli_rotation(
 
     The rotation is ``cos(angle/2) I - i sin(angle/2) P``, a bond-2 MPO that is
     the identity outside the generator's support ``[window_start, window_end]``.
-    On that window it is applied directly as a block-diagonal stack of the two
-    branches (``I`` and ``P``), after which the window alone is
-    re-canonicalized with QR and truncated. A one-site generator is a 2x2
-    unitary and needs no truncation at all.
+    It is applied to that window by :func:`_zip_window`, which keeps every bond
+    within ``max_bond``. A one-site generator is a 2x2 unitary and needs no
+    truncation at all.
 
     Args:
         mps_sites: site tensors ``(left_bond, 2, right_bond)`` in mixed
@@ -205,19 +204,13 @@ def operator_conjugation(
     and on the vectorized index left multiplication by ``P`` is ``P (x) I``
     and right multiplication ``I (x) P^T``, both products of one-site
     matrices. The four terms are therefore four branches of a bond-4 MPO on
-    the generator's window, written into it as block tensors like the two
-    branches of :func:`pauli_rotation`, and the window is truncated once.
+    the generator's window, applied by :func:`_zip_window` like the two
+    branches of :func:`pauli_rotation`, which truncates once.
 
     Only the conjugated operator is truncated. Applying ``R`` and ``R^dag``
     one after the other, each truncated, would cap the intermediate ``O R``,
     whose rank can be twice that of ``R^dag O R`` (when ``P`` commutes with
     ``O``, ``R^dag O R = O``), and truncate an operator that fits.
-
-    Memory: before the truncation the window's inner bonds reach four times
-    the operator's bond (twice for a one-sided rotation), so each window site
-    holds up to 16 times the elements of a site at the cap. This is transient,
-    but grows with the window: a generator spanning the whole chain at a large
-    cap needs a large peak.
 
     Args:
         mps_sites: operator site tensors ``(left_bond, 4, right_bond)`` in
@@ -251,9 +244,8 @@ def operator_conjugation(
             return tensor
         return array_module.einsum("pq,lqr->lpr", matrices[generator[site]], tensor)
 
-    def branches(site):
+    def branches(site, tensor):
         """The site tensor of the four terms: O, P O P, P O and O P."""
-        tensor = mps_sites[site]
         p_o = multiply(left, site, tensor)
         o_p = multiply(right, site, tensor)
         return tensor, multiply(right, site, p_o), p_o, o_p
@@ -272,42 +264,14 @@ def operator_conjugation(
     if window_start == window_end:
         # A physical-index map that keeps every isometry an isometry (it is
         # the unitary superoperator R^dag . R on one site).
+        terms = branches(window_start, mps_sites[window_start])
         mps_sites[window_start] = sum(
-            weight * term for weight, term in zip(weights, branches(window_start))
+            weight * term for weight, term in zip(weights, terms)
         )
         return center
-
-    # Enter the window from whichever end the center is closer to.
-    from_left = abs(center - window_start) <= abs(center - window_end)
-    center = move_center(
-        mps_sites, center, window_start if from_left else window_end, linalg
+    return _zip_window(
+        mps_sites, center, window, branches, weights, max_bond, cutoff, linalg
     )
-
-    for site in range(window_start, window_end + 1):
-        terms = branches(site)
-        if site == window_start:
-            # Open the four branches: (left_bond, 4, 4 * right_bond).
-            mps_sites[site] = array_module.concatenate(terms, axis=2)
-        elif site == window_end:
-            # Close them with their weights: (4 * left_bond, 4, right_bond).
-            mps_sites[site] = array_module.concatenate(
-                [weight * term for weight, term in zip(weights, terms)], axis=0
-            )
-        else:
-            # Carry the branches independently: block-diagonal in the bonds.
-            left_bond, physical_dim, right_bond = terms[0].shape
-            block = array_module.zeros(
-                (4 * left_bond, physical_dim, 4 * right_bond), dtype=terms[0].dtype
-            )
-            for branch, term in enumerate(terms):
-                block[
-                    branch * left_bond : (branch + 1) * left_bond,
-                    :,
-                    branch * right_bond : (branch + 1) * right_bond,
-                ] = term
-            mps_sites[site] = block
-
-    return _truncate_window(mps_sites, window, from_left, max_bond, cutoff, linalg)
 
 
 def _windowed_rotation(
@@ -317,14 +281,8 @@ def _windowed_rotation(
 
     ``F`` is a product of local involutions (``F^2 = 1``, e.g. Paulis), one per
     site of the window. As an MPO, ``cos I - i sin F`` has bond dimension 2:
-    one branch carries ``I`` on every site, the other ``F``. The two branches
-    are written into the window as block tensors: the first site concatenates
-    ``[tensor, flipped]`` along the right bond, the last site stacks
-    ``[cos * tensor, -i sin * flipped]`` along the left bond, and every site in
-    between is block-diagonal, which doubles the inner bonds. The center is
-    first brought to the nearer window end, the window is then swept with QR
-    to the other end and truncated by SVD on the way back, so only the window
-    is ever touched.
+    one branch carries ``I`` on every site, the other ``F``; :func:`_zip_window`
+    applies the two.
 
     Args:
         mps_sites: site tensors ``(left_bond, physical, right_bond)`` in mixed
@@ -342,7 +300,6 @@ def _windowed_rotation(
     Returns:
         The new orthogonality center.
     """
-    array_module = linalg.xp
     # Python floats: a numpy float64 scalar would promote complex64 sites.
     cos_half_angle = float(np.cos(angle / 2))
     sin_half_angle = float(np.sin(angle / 2))
@@ -360,92 +317,158 @@ def _windowed_rotation(
         )
         return center
 
-    # Enter the window from whichever end the center is closer to.
-    from_left = abs(center - window_start) <= abs(center - window_end)
-    center = move_center(
-        mps_sites, center, window_start if from_left else window_end, linalg
+    def branches(site, tensor):
+        return tensor, flip(site, tensor)
+
+    return _zip_window(
+        mps_sites,
+        center,
+        window,
+        branches,
+        (cos_half_angle, -1j * sin_half_angle),
+        max_bond,
+        cutoff,
+        linalg,
     )
 
-    for site in range(window_start, window_end + 1):
-        tensor = mps_sites[site]
-        flipped = flip(site, tensor)
-        if site == window_start:
-            # Open the two branches: (left_bond, physical, 2 * right_bond).
-            mps_sites[site] = array_module.concatenate([tensor, flipped], axis=2)
-        elif site == window_end:
-            # Close them with their weights: (2 * left_bond, physical, right_bond).
-            mps_sites[site] = array_module.concatenate(
-                [cos_half_angle * tensor, (-1j * sin_half_angle) * flipped], axis=0
-            )
-        else:
-            # Carry both branches independently: block-diagonal in the bonds.
-            left_bond, physical_dim, right_bond = tensor.shape
-            dtype = np.result_type(tensor.dtype, flipped.dtype)
-            block = array_module.zeros(
-                (2 * left_bond, physical_dim, 2 * right_bond), dtype=dtype
-            )
-            block[:left_bond, :, :right_bond] = tensor
-            block[left_bond:, :, right_bond:] = flipped
-            mps_sites[site] = block
 
-    return _truncate_window(mps_sites, window, from_left, max_bond, cutoff, linalg)
-
-
-def _truncate_window(
-    mps_sites, window, from_left, max_bond, cutoff, linalg: Linalg = NUMPY
+def _zip_window(
+    mps_sites,
+    center,
+    window,
+    branches,
+    weights,
+    max_bond,
+    cutoff,
+    linalg: Linalg = NUMPY,
 ) -> int:
-    """Re-canonicalize a window whose bonds grew, then truncate it.
+    """Apply a sum of local-unitary branches to a window, every bond within the cap.
 
-    The orthogonality center is at the window end the sites were entered from
-    (``window_start`` if ``from_left``). The window is swept with QR to the
-    other end and truncated by SVD on the way back, so only the window is ever
-    touched.
+    The operator is ``sum_b weights[b] F_b``, each ``F_b`` a product of one-site
+    unitaries (``branches(site, tensor)`` returns ``F_b`` applied to the
+    physical index of ``tensor``, for every ``b``): an MPO of bond
+    ``len(weights)`` that is the identity outside the window. The window is
+    swept once, ending at the end nearer the center. At each bond the swept part is
+    an orthonormal basis of at most ``max_bond`` states and the part ahead is
+    still exact; it is written in the basis ``F_b |right_a>`` of the branches
+    ahead, whose Gram matrix ``G`` is known from one backward pass of transfer
+    matrices (the ``|right_a>`` are orthonormal and the ``F_b`` unitary, so
+    only the cross-branch overlaps need computing). The bond is truncated by
+    the SVD of ``T sqrt(G)``, ``T`` the coefficients at that bond, which is the
+    optimal truncation given the part already swept, as in a sweep of SVDs
+    over the exact sum. Only ``T`` is projected on the kept singular vectors,
+    so no bond, stored or carried, ever exceeds ``max_bond``. Besides the
+    sites, the sweep holds the cross-branch overlaps of the window (one
+    bond-by-bond matrix per pair of branches and per bond, each freed once
+    the sweep has passed it) and, at one bond at a time, ``T`` and the Gram
+    matrix, ``branches * max_bond`` wide, as a two-site gate holds its
+    two-site tensor.
 
     Args:
-        mps_sites: site tensors ``(left_bond, physical, right_bond)``; the
-            window's are overwritten in place.
+        mps_sites: site tensors ``(left_bond, physical, right_bond)`` in mixed
+            canonical form around ``center``; overwritten in place.
+        center: current orthogonality center.
         window: ``(window_start, window_end)``, at least two sites.
-        from_left: whether the center is at ``window_start`` (else at
-            ``window_end``).
+        branches: callable ``branches(site, tensor)`` returning the tensors
+            ``F_b tensor`` for every branch, each the shape of ``tensor``.
+        weights: the coefficient of each branch.
         max_bond: largest bond dimension kept, or ``None`` for no cap.
-        cutoff: ``"rsum2"`` truncation cutoff.
+        cutoff: ``"rsum2"`` truncation cutoff, on the singular values of the
+            exact state at each bond.
         linalg: array module and factorizations to run on.
 
     Returns:
-        The new orthogonality center.
+        The new orthogonality center, the window end nearer ``center``.
     """
     array_module = linalg.xp
     window_start, window_end = window
-    if from_left:
-        # QR the window into left-isometries, then truncate sweeping back.
-        move_center(mps_sites, window_start, window_end, linalg)
-        for site in range(window_end, window_start, -1):
-            left_bond, physical_dim, right_bond = mps_sites[site].shape
-            remainder, isometry = linalg.split_right_isometry(
-                mps_sites[site].reshape(left_bond, physical_dim * right_bond),
-                cutoff,
-                max_bond,
-            )
-            mps_sites[site] = isometry.reshape(-1, physical_dim, right_bond)
-            mps_sites[site - 1] = array_module.tensordot(
-                mps_sites[site - 1], remainder, axes=(2, 0)
-            )
-        return window_start
+    # The sweep ends at the window end nearer the center, where the center is
+    # left: it starts from the other end, so the center first crosses the window.
+    to_left = abs(center - window_start) <= abs(center - window_end)
+    move_center(mps_sites, center, window_end if to_left else window_start, linalg)
+    # Swept right to left, a site is seen as its mirror image.
+    if to_left:
+        order = list(range(window_end, window_start - 1, -1))
 
-    # Mirror image: QR into right-isometries, then truncate sweeping right.
-    move_center(mps_sites, window_end, window_start, linalg)
-    for site in range(window_start, window_end):
-        left_bond, physical_dim, right_bond = mps_sites[site].shape
-        isometry, remainder = linalg.split_left_isometry(
-            mps_sites[site].reshape(left_bond * physical_dim, right_bond),
-            cutoff,
-            max_bond,
+        def oriented(tensor):
+            return tensor.transpose(2, 1, 0)
+
+    else:
+        order = list(range(window_start, window_end + 1))
+
+        def oriented(tensor):
+            return tensor
+
+    def terms_at(site):
+        return [oriented(term) for term in branches(site, mps_sites[site])]
+
+    n_branches = len(weights)
+    pairs = [(a, b) for a in range(n_branches) for b in range(a + 1, n_branches)]
+
+    # overlaps[k][(a, b)]: <right_a F_a | F_b right_b> over the sites after
+    # order[k], the right_ being the (exact) sites ahead of the sweep.
+    overlaps = [None] * len(order)
+    ahead = None
+    for k in range(len(order) - 1, 0, -1):
+        terms = terms_at(order[k])
+        current = {}
+        for a, b in pairs:
+            bra = terms[a].conj()
+            if ahead is not None:
+                bra = array_module.tensordot(bra, ahead[(a, b)], axes=(2, 0))
+            current[(a, b)] = bra.reshape(bra.shape[0], -1) @ (
+                terms[b].reshape(terms[b].shape[0], -1).T
+            )
+        overlaps[k - 1] = current
+        ahead = current
+
+    carry = None  # (kept_bond, branch, bond of the exact sites ahead)
+    for k, site in enumerate(order[:-1]):
+        terms = terms_at(site)
+        if carry is None:
+            coefficients = array_module.stack(terms, axis=2)
+        else:
+            coefficients = array_module.stack(
+                [
+                    array_module.tensordot(carry[:, b, :], terms[b], axes=(1, 0))
+                    for b in range(n_branches)
+                ],
+                axis=2,
+            )
+        left_bond, physical_dim, _, right_bond = coefficients.shape
+        matrix = coefficients.reshape(left_bond * physical_dim, n_branches * right_bond)
+
+        # Gram matrix of the branches ahead, weights included.
+        identity = array_module.eye(right_bond, dtype=matrix.dtype)
+        blocks = [[None] * n_branches for _ in range(n_branches)]
+        for b in range(n_branches):
+            blocks[b][b] = (abs(weights[b]) ** 2) * identity
+        for a, b in pairs:
+            # Python complex: a numpy complex128 scalar would promote complex64.
+            block = (complex(weights[a]).conjugate() * weights[b]) * overlaps[k][(a, b)]
+            blocks[a][b] = block
+            blocks[b][a] = block.conj().T
+        # The left reduced density matrix is matrix conj(gram) matrix^H.
+        gram = array_module.block(blocks).conj()
+        gram_u, gram_s, _ = linalg.svd(gram)
+        gram_root = (
+            gram_u * array_module.sqrt(array_module.clip(gram_s, 0, None))[None, :]
         )
-        mps_sites[site] = isometry.reshape(left_bond, physical_dim, -1)
-        mps_sites[site + 1] = array_module.tensordot(
-            remainder, mps_sites[site + 1], axes=(1, 0)
+
+        isometry, _ = linalg.split_left_isometry(matrix @ gram_root, cutoff, max_bond)
+        mps_sites[site] = oriented(isometry.reshape(left_bond, physical_dim, -1))
+        carry = (isometry.conj().T @ matrix).reshape(-1, n_branches, right_bond)
+        overlaps[k] = None
+
+    last = order[-1]
+    terms = terms_at(last)
+    mps_sites[last] = oriented(
+        sum(
+            weights[b] * array_module.tensordot(carry[:, b, :], terms[b], axes=(1, 0))
+            for b in range(n_branches)
         )
-    return window_end
+    )
+    return last
 
 
 def _rotation_matrix(letters: str, angle: float) -> np.ndarray:
