@@ -32,9 +32,16 @@ jump times the tail error, or a tail jump times the head error. Three uses:
 It is an estimate, not a certificate: the second-order residual can exceed it,
 typically by a factor up to a few when head and tail both truncate hard.
 Jumps are computed only at steps that lose weight, so an untruncated chain
-costs two sweeps and ``M + 1`` contractions; a truncating step adds one exact
-step (bond up to ``2 chi`` for the head, ``4 chi`` for the tail) and one
-contraction.
+costs two sweeps and ``M + 1`` contractions. The ``pre`` objects are never
+built: both jumps need only ``<psi| R^dag O R |psi>`` with ``psi`` and ``O`` the
+capped head and tail, and ``R = c I - i s P`` (``c = cos(theta/2)``,
+``s = sin(theta/2)``) expands it exactly into
+
+    c^2 <O> + s^2 <P O P> + i c s (<P O> - <O P>),
+
+expectations of ``O`` with the Pauli string ``P`` applied to the physical
+indices of its sites, which leaves every bond as it is. A truncating step thus
+adds three contractions at bond ``chi``, and nothing ever exceeds the cap.
 """
 
 from __future__ import annotations
@@ -45,6 +52,8 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
+from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines.tensor_networks._core.kernels import apply_pauli
 from mpstab.qpu.measurement.pauli_expansion import fold_fidelity
 
 if TYPE_CHECKING:
@@ -55,6 +64,88 @@ __all__ = ["TelescopicScan", "telescopic_scan"]
 #: Weight one step may lose and still count as untruncated: rounding drift of
 #: an exact step is ~1e-14, a bond cap that bites loses more.
 _STEP_ROUNDOFF = 1e-12
+
+
+def _pauli_products(operator_sites, generator: str, array_module):
+    """
+    The ``(left, 4, right)`` sites of ``P O``, ``O P`` and ``P O P`` for the
+    Pauli string ``P = generator``, each with the bonds of ``O``.
+
+    ``P`` acts on the output index of every site for ``P O`` and on the input
+    index for ``O P``; there it multiplies by ``P^T``, which is ``P`` up to a
+    ``-1`` per ``Y``.
+    """
+    transpose_sign = (-1) ** generator.upper().count("Y")
+    left_sites, right_sites, both_sites = [], [], []
+    for site, label in zip(operator_sites, generator.upper()):
+        left_bond, _, right_bond = site.shape
+
+        def on_output(tensor):
+            tensor = tensor.reshape(left_bond, 2, 2 * right_bond)
+            return apply_pauli(tensor, label, array_module).reshape(
+                left_bond, 4, right_bond
+            )
+
+        def on_input(tensor):
+            tensor = tensor.reshape(2 * left_bond, 2, right_bond)
+            return apply_pauli(tensor, label, array_module).reshape(
+                left_bond, 4, right_bond
+            )
+
+        left = on_output(site)
+        left_sites.append(left)
+        right_sites.append(on_input(site))
+        both_sites.append(on_input(left))
+    right_sites[0] = transpose_sign * right_sites[0]
+    both_sites[0] = transpose_sign * both_sites[0]
+    return left_sites, right_sites, both_sites
+
+
+def rotated_expectation(engine, state, operator, rotation) -> complex:
+    """
+    ``<psi| R^dag O R |psi> / <psi|psi>`` for the rotation
+    ``R = exp(-i theta P / 2)``, exact, without building ``R |psi>`` or
+    ``R^dag O R``.
+
+    With ``c = cos(theta/2)`` and ``s = sin(theta/2)`` it is
+    ``c^2 <O> + s^2 <P O P> + i c s (<P O> - <O P>)``: four contractions of
+    ``state`` with ``operator``, a Pauli string applied to the physical indices
+    of its sites, every bond as it is.
+
+    Args:
+        engine: the tensor network engine of ``state`` and ``operator``, with a
+            site view.
+        state: the MPS ``psi``.
+        operator: the MPO ``O``.
+        rotation: the ``(generator, angle)`` pair of ``R``.
+
+    Returns:
+        The normalised expectation, complex (real when ``O`` is Hermitian).
+    """
+    generator, angle = rotation
+    cos_half, sin_half = np.cos(angle / 2), np.sin(angle / 2)
+    operator_sites = engine.operator_sites(operator)
+    view = engine.state_sites(state)
+    try:
+        norm = kernels.squared_norm(view, view.center, engine.linalg)
+        value = cos_half**2 * engine._operator_expectation(view, operator_sites)
+        if sin_half != 0:
+            left, right, both = _pauli_products(
+                operator_sites, generator, engine.linalg.xp
+            )
+            value += sin_half**2 * engine._operator_expectation(view, both)
+            value += (
+                1j
+                * cos_half
+                * sin_half
+                * (
+                    engine._operator_expectation(view, left)
+                    - engine._operator_expectation(view, right)
+                )
+            )
+    finally:
+        view.commit()
+    return complex(value / norm)
 
 
 @dataclass(frozen=True)
@@ -220,23 +311,9 @@ def telescopic_scan(
     size = len(chain)
     step = 1 if checkpoint is None else max(1, int(checkpoint))
 
-    def exact(function, *args):
-        """``function(*args)`` with no SVD cutoff: the step before truncation."""
-        cutoff = engine.svd_cutoff
-        engine.svd_cutoff = 0.0
-        try:
-            return function(*args)
-        finally:
-            engine.svd_cutoff = cutoff
-
     def evolve(state, rotation):
         state = engine.copy_state(state)
         engine.pauli_rots(state, [rotation], cap)
-        return state
-
-    def exact_evolve(state, rotation):
-        state = engine.copy_state(state)
-        exact(engine.pauli_rots, state, [rotation], None)
         return state
 
     # Forward sweep: the head at every position, kept every `step`.
@@ -279,10 +356,15 @@ def telescopic_scan(
     tail_jumps = np.zeros(size + 1)
     tail_truncated = np.zeros(size + 1, dtype=bool)
 
+    def pre_expectation(state, tail, rotation):
+        """The split with ``rotation`` applied exactly between head and tail."""
+        value = rotated_expectation(engine, state, tail, rotation)
+        return sign * float(np.real(value))
+
     def head_jump(position, tail):
         if position > 0 and head_truncated[position]:
-            before = exact_evolve(head(position - 1), chain[position - 1])
-            head_jumps[position] = expectation(before, tail) - values[position]
+            before = pre_expectation(head(position - 1), tail, chain[position - 1])
+            head_jumps[position] = before - values[position]
 
     values[size] = expectation(head(size), operator)
     head_jump(size, operator)
@@ -298,8 +380,8 @@ def telescopic_scan(
         state = head(position)
         values[position] = expectation(state, folded)
         if tail_truncated[position]:
-            before = exact(engine.conjugate_operator_many, operator, [rotation], None)
-            tail_jumps[position] = expectation(state, before) - values[position]
+            before = pre_expectation(state, operator, rotation)
+            tail_jumps[position] = before - values[position]
             bias += abs(tail_jumps[position])
         head_jump(position, folded)
         operator, weight = folded, new_weight

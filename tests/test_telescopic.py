@@ -3,6 +3,7 @@ import pytest
 from qibo import Circuit, gates
 
 from mpstab.evolutors.hqsmpo import HQSMPO
+from mpstab.evolutors.telescopic import rotated_expectation
 from mpstab.models.ansatze import HardwareEfficientBrickwork, RampedKickedIsing
 from mpstab.pauli import pauli_matrix
 
@@ -56,9 +57,51 @@ def test_untruncated_scan_is_exact_at_every_cut():
     assert scan.first_exact_cut == 0
 
 
+@pytest.mark.parametrize("generator", ["IXYZI", "YIIYI", "ZZIIY", "XXXXX", "IIZII"])
+@pytest.mark.parametrize("angle", [0.3, -1.1, np.pi])
+def test_rotated_expectation_is_the_exact_step(generator, angle):
+    # A truncated (unnormalised) head and a capped tail with Y's in it: the
+    # expansion equals the exact step, built at twice the bond of the head.
+    np.random.seed(1)
+    circuit = HardwareEfficientBrickwork(nqubits=5, nlayers=3).circuit
+    model = _model(circuit, 2)
+    engine = model.tn_engine
+    rotations = list(model._dressed_rotations())
+    state = model.initial_mps()
+    engine.pauli_rots(state, rotations[:12], 2)
+    operator = engine.conjugate_operator_many(
+        engine.pauli_mpo("IYZXI"), rotations[12:], 2
+    )
+    exact_state = engine.copy_state(state)
+    engine.pauli_rots(exact_state, [(generator, angle)], None)
+    expected = engine.expval(state_circuit=exact_state, operator=operator)
+    value = rotated_expectation(engine, state, operator, (generator, angle))
+    assert abs(value.imag) < 1e-12
+    assert value.real == pytest.approx(float(np.real(expected)), abs=1e-12)
+
+
+def test_scan_never_lifts_the_bond_cap():
+    # The jumps come from the expansion: no rotation and no fold runs uncapped.
+    circuit, observable = _twelve_qubits(0.3)
+    model = _model(circuit, 4)
+    engine = model.tn_engine
+    caps = []
+    for name in ("pauli_rots", "conjugate_operator_many"):
+        method = getattr(engine, name)
+
+        def capped(*args, method=method):
+            caps.append(args[-1])
+            return method(*args)
+
+        setattr(engine, name, capped)
+    scan = model.telescopic_scan(observable)
+    assert scan.head_truncated.any() and scan.tail_truncated.any()
+    assert caps and all(cap == 4 for cap in caps)
+
+
 def test_signed_estimate_misses_by_the_same_amount_at_every_cut():
-    # v_{s-1} + t_{s-1} = v_s + h_s at every step (both sides contract the same
-    # exact step), so v_m plus the signed estimate is one number at every cut,
+    # v_{s-1} + t_{s-1} = v_s + h_s at every step (both sides are the same
+    # exact step, <phi_{s-1}| R^dag O_s R |phi_{s-1}>), so v_m plus the signed estimate is one number at every cut,
     # and the estimate misses the error of every split by the same residual.
     np.random.seed(0)
     circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
