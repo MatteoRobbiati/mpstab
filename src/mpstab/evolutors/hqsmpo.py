@@ -509,6 +509,22 @@ class HQSMPO(HSMPO):
         self._apply_rotations(state_mps, head, "building head MPS")
         return state_mps
 
+    def _classical_head(self, observable: Observable, cut_index: int):
+        """
+        The dressed rotations ``[:cut_index]`` of the classical head; with
+        :attr:`light_cone`, only those inside the light cone of ``observable``
+        (:meth:`relevant_rotations`), as for its tail. The others cancel in the
+        exact value, so leaving them out spares only their truncation.
+        """
+        rotations = self._dressed_rotations()
+        if not self.light_cone:
+            return rotations[:cut_index]
+        return [
+            rotations[index]
+            for index in self.relevant_rotations(observable)
+            if index < cut_index
+        ]
+
     def _simulate_at_cut(
         self, terms: dict, constant: float, cut_index: int, max_bond_dimension
     ) -> ExpectationResult:
@@ -516,13 +532,15 @@ class HQSMPO(HSMPO):
         ``expectation_at_cut(method="simulation")``: the classical split, with
         the head applied to the state MPS and the tail folded into each term.
 
-        The head MPS is built once and shared by every term. ``truncation_l2``
+        The head MPS is built once and shared by every term; with
+        :attr:`light_cone` it skips the rotations no term can see, as each
+        term's tail does. ``truncation_l2``
         estimates the tail truncation only, with the same norm-ratio proxy as the
         ``"shadows"`` route; the head truncation is reported separately as
         ``state_fidelity``, the head MPS's squared norm, and is not part of
         ``total_error``.
         """
-        state_mps = self._head_state_mps(self._dressed_rotations()[:cut_index])
+        state_mps = self._head_state_mps(self._classical_head(terms, cut_index))
 
         value = constant
         truncation_l2 = 0.0
@@ -631,7 +649,7 @@ class HQSMPO(HSMPO):
         if not with_expval:
             return TailTruncation(fidelity_estimate, relative_frobenius_error, None)
 
-        state_mps = self._head_state_mps(self._dressed_rotations()[:cut_index])
+        state_mps = self._head_state_mps(self._classical_head(observable, cut_index))
 
         def expval(operator):
             return (
