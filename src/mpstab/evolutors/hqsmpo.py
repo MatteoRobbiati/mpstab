@@ -52,7 +52,7 @@ import warnings
 from collections import OrderedDict, namedtuple
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Tuple, Union
+from typing import List, Sequence, Tuple, Union
 
 import numpy as np
 from qibo import Circuit
@@ -87,7 +87,11 @@ from mpstab.qpu.synthesis import (
     resolve_synthesis,
 )
 from mpstab.qpu.synthesis.blocks import consolidate_blocks
-from mpstab.qpu.synthesis.hybrid import circuit_gates, original_then_extraction
+from mpstab.qpu.synthesis.hybrid import (
+    OriginalSynthesis,
+    circuit_gates,
+    original_then_extraction,
+)
 from mpstab.qpu.synthesis.search import SearchSynthesis
 from mpstab.qpu.synthesis.utils import (
     SymbolicAngle,
@@ -178,8 +182,13 @@ class HQSMPO(HSMPO):
         head_synthesis: how the head is resynthesised, a
             :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis` such as
             ``ExtractionSynthesis(connectivity="line")``, or the name of one
-            with its default options: ``"extraction"`` (default), ``"best"``,
-            ``"rustiq"`` or ``"cnot_ladder"``.
+            with its default options: ``"extraction"`` (default), ``"search"``,
+            ``"rustiq"``, ``"cnot_ladder"`` or ``"original"``, the original
+            circuit up to the cut, not resynthesised
+            (:class:`~mpstab.qpu.synthesis.hybrid.OriginalSynthesis`). A list
+            of them runs each and keeps the cheapest head (fewest two-qubit
+            gates, then the lowest two-qubit depth), e.g.
+            ``["extraction", "rustiq"]``.
         light_cone: drop the rotations the observable cannot see, from the
             head the device runs and from the tail that is folded, see
             :meth:`relevant_rotations`. Exact, and off by default.
@@ -189,10 +198,11 @@ class HQSMPO(HSMPO):
             keeping whichever head has the fewest two-qubit gates. With a light
             cone, the magic gates outside it are dropped from the original
             circuit too. Skipped for a synthesis bound to a connectivity and
-            for the CNOT ladder, which is kept as built.
+            for the CNOT ladder, which is kept as built, and moot for
+            ``"original"``, which is the original circuit itself.
     """
 
-    head_synthesis: Union[str, HeadSynthesis] = "extraction"
+    head_synthesis: Union[str, HeadSynthesis, Sequence] = "extraction"
     light_cone: bool = False
     original_prefix: bool = True
 
@@ -671,7 +681,7 @@ class HQSMPO(HSMPO):
     def resynthesize_head(
         self,
         cut_index: int,
-        synthesis: Union[str, HeadSynthesis, None] = None,
+        synthesis: Union[str, HeadSynthesis, Sequence, None] = None,
         observable: Union[Observable, None] = None,
     ) -> ResynthesizedHead:
         """
@@ -692,8 +702,9 @@ class HQSMPO(HSMPO):
 
         Args:
             cut_index: the split point.
-            synthesis: a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`
-                or the name of one (default: the instance's
+            synthesis: a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`,
+                the name of one, or a list of them, of which the cheapest head
+                is kept (default: the instance's
                 ``head_synthesis``).
             observable: keep only the head rotations inside the light cone of
                 this observable (:meth:`relevant_rotations`). The head is then
@@ -702,9 +713,21 @@ class HQSMPO(HSMPO):
         Raises:
             ValueError: on an unknown synthesis name.
         """
-        synthesis = resolve_synthesis(
-            self.head_synthesis if synthesis is None else synthesis
-        )
+        synthesis = self.head_synthesis if synthesis is None else synthesis
+        if isinstance(synthesis, (list, tuple)):
+            if not synthesis:
+                raise ValueError("An empty list of head syntheses.")
+            heads = [
+                self._resynthesize_head(cut_index, resolve_synthesis(s), observable)
+                for s in synthesis
+            ]
+            return min(heads, key=lambda pair: pair[1])[0]
+        return self._resynthesize_head(
+            cut_index, resolve_synthesis(synthesis), observable
+        )[0]
+
+    def _resynthesize_head(self, cut_index, synthesis, observable):
+        """:meth:`resynthesize_head` for one synthesis: the head and its cost."""
         dressed = self._dressed_rotations()
         values = [float(angle) for _, angle in dressed]
         indices = range(cut_index)
@@ -714,13 +737,27 @@ class HQSMPO(HSMPO):
             indices = keep = tuple(index for index in relevant if index < cut_index)
         indices = tuple(indices)
         original = None
-        if (
+        if isinstance(synthesis, OriginalSynthesis):
+            original = self._original_structure(cut_index, values)
+            if original is None:
+                raise ValueError(
+                    "The original head needs every gate in gate-list form, and "
+                    "the circuit has one without (e.g. GPI2)."
+                )
+        elif (
             self.original_prefix
             and cut_index > 0
             and synthesis.optimize
             and getattr(synthesis, "connectivity", None) is None
         ):
             original = self._original_structure(cut_index, values)
+            if original is None:
+                warnings.warn(
+                    "original_prefix is skipped: the circuit has a gate with no "
+                    "gate-list form (e.g. GPI2), so only "
+                    f"the {synthesis.name} head is tried.",
+                    stacklevel=3,
+                )
         cached = _resynthesize(
             tuple(dressed[index][0] for index in indices),
             indices,
@@ -736,7 +773,7 @@ class HQSMPO(HSMPO):
         if getattr(synthesis, "consolidate", False):
             head = consolidate_blocks(head, getattr(synthesis, "seed", 0))
             n_two_qubit_gates = count_two_qubit_gates(head)
-        return ResynthesizedHead(
+        resynthesized = ResynthesizedHead(
             circuit=head_to_qibo_circuit(head, self.nqubits),
             residual_circuit=head_to_qibo_circuit(cached.residual_gates, self.nqubits),
             residual_gates=cached.residual_gates,
@@ -745,6 +782,8 @@ class HQSMPO(HSMPO):
             cut_index=cut_index,
             method=cached.method,
         )
+        cost = head_cost(head, self.nqubits)
+        return resynthesized, cost
 
     def _original_structure(self, cut_index: int, values):
         """
@@ -1056,6 +1095,16 @@ def _synthesize_head(
     paulis, indices, values, nqubits, cut_index, synthesis, original, keep
 ) -> _CachedHead:
     """One synthesis for :func:`_resynthesize`, on symbolic angles."""
+    if isinstance(synthesis, OriginalSynthesis):
+        head, residual_gates = synthesis.head(
+            _with_symbols(original, values), cut_index, keep
+        )
+        return _CachedHead(
+            head=_frozen_gates(head),
+            residual_gates=_frozen_gates(residual_gates),
+            n_two_qubit_gates=count_two_qubit_gates(head),
+            method=synthesis.name,
+        )
     angles = [_symbolic(index, values) for index in indices]
     searching = isinstance(synthesis, SearchSynthesis) and original is not None
     try:
