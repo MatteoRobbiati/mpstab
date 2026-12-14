@@ -684,7 +684,7 @@
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.telescopic_scan">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">telescopic_scan</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">observable</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
         <span class="n">max_bond_dimension</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span>
         <span class="n">checkpoint</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">TelescopicScan</span><span class="p">:</span>
@@ -692,20 +692,24 @@
 <span class="sd">        The classical split of ``observable`` at every cut, with a telescopic</span>
 <span class="sd">        estimate of its error, from one forward and one backward sweep.</span>
 
-<span class="sd">        The head of each cut is evolved at ``max_bond_dimension`` and its tail</span>
-<span class="sd">        folded at the same cap, on the rotations in the light cone of the</span>
-<span class="sd">        observable, as :meth:`split_scan` does; at every step that truncates,</span>
-<span class="sd">        the same step taken exactly gives a jump of the value. The exact value</span>
-<span class="sd">        minus the split at cut ``k`` is, to first order, the sum of the head</span>
-<span class="sd">        jumps up to ``k`` and of the tail jumps from ``k`` on (an identity</span>
-<span class="sd">        when either side is exact). Their absolute sum estimates the error of</span>
-<span class="sd">        each classical split; the tail jumps alone estimate the bias of a</span>
+<span class="sd">        The head of each cut is evolved at ``max_bond_dimension`` on the</span>
+<span class="sd">        rotations in the light cone of the observable (of any of its strings),</span>
+<span class="sd">        and each string&#39;s tail is folded at the same cap on the rotations in</span>
+<span class="sd">        its own light cone. At every step that truncates, the same step taken</span>
+<span class="sd">        exactly gives a jump of the value, computed from the capped head and</span>
+<span class="sd">        tail without building anything above the cap. The exact value minus</span>
+<span class="sd">        the split at cut ``k`` is, to first order, the sum of the head jumps</span>
+<span class="sd">        up to ``k`` and of the tail jumps from ``k`` on (an identity when</span>
+<span class="sd">        either side is exact). Their absolute sum estimates the error of each</span>
+<span class="sd">        classical split; the tail jumps alone estimate the bias of a</span>
 <span class="sd">        truncated tail paired with an exact head, as in a hybrid run.</span>
 
 <span class="sd">        See :mod:`mpstab.evolutors.telescopic`.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            observable: a single Pauli string (qubit-0-leftmost).</span>
+<span class="sd">            observable: a Pauli string (qubit-0-leftmost) or a sum of them,</span>
+<span class="sd">                e.g. a ``SymbolicHamiltonian``, as for</span>
+<span class="sd">                :meth:`expectation_at_cut`.</span>
 <span class="sd">            max_bond_dimension: the cap of head and tail; ``-1`` means</span>
 <span class="sd">                ``self.max_bond_dimension``.</span>
 <span class="sd">            checkpoint: keep one head MPS every ``checkpoint`` positions and</span>
@@ -715,7 +719,6 @@
 <span class="sd">        Returns:</span>
 <span class="sd">            A :class:`~mpstab.evolutors.telescopic.TelescopicScan`.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">validate_pauli_string</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">telescopic_scan</span><span class="p">(</span>
             <span class="bp">self</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bond</span><span class="p">(</span><span class="n">max_bond_dimension</span><span class="p">),</span> <span class="n">checkpoint</span><span class="o">=</span><span class="n">checkpoint</span>
         <span class="p">)</span></div>
@@ -824,6 +827,22 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_apply_rotations</span><span class="p">(</span><span class="n">state_mps</span><span class="p">,</span> <span class="n">head</span><span class="p">,</span> <span class="s2">&quot;building head MPS&quot;</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">state_mps</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_classical_head</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The dressed rotations ``[:cut_index]`` of the classical head; with</span>
+<span class="sd">        :attr:`light_cone`, only those inside the light cone of ``observable``</span>
+<span class="sd">        (:meth:`relevant_rotations`), as for its tail. The others cancel in the</span>
+<span class="sd">        exact value, so leaving them out spares only their truncation.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">rotations</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">()</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">light_cone</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">rotations</span><span class="p">[:</span><span class="n">cut_index</span><span class="p">]</span>
+        <span class="k">return</span> <span class="p">[</span>
+            <span class="n">rotations</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+            <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">relevant_rotations</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">index</span> <span class="o">&lt;</span> <span class="n">cut_index</span>
+        <span class="p">]</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_simulate_at_cut</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">terms</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">constant</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">max_bond_dimension</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ExpectationResult</span><span class="p">:</span>
@@ -831,13 +850,15 @@
 <span class="sd">        ``expectation_at_cut(method=&quot;simulation&quot;)``: the classical split, with</span>
 <span class="sd">        the head applied to the state MPS and the tail folded into each term.</span>
 
-<span class="sd">        The head MPS is built once and shared by every term. ``truncation_l2``</span>
+<span class="sd">        The head MPS is built once and shared by every term; with</span>
+<span class="sd">        :attr:`light_cone` it skips the rotations no term can see, as each</span>
+<span class="sd">        term&#39;s tail does. ``truncation_l2``</span>
 <span class="sd">        estimates the tail truncation only, with the same norm-ratio proxy as the</span>
 <span class="sd">        ``&quot;shadows&quot;`` route; the head truncation is reported separately as</span>
 <span class="sd">        ``state_fidelity``, the head MPS&#39;s squared norm, and is not part of</span>
 <span class="sd">        ``total_error``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">state_mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_head_state_mps</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">()[:</span><span class="n">cut_index</span><span class="p">])</span>
+        <span class="n">state_mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_head_state_mps</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_classical_head</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">))</span>
 
         <span class="n">value</span> <span class="o">=</span> <span class="n">constant</span>
         <span class="n">truncation_l2</span> <span class="o">=</span> <span class="mf">0.0</span>
@@ -948,7 +969,7 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="n">with_expval</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">TailTruncation</span><span class="p">(</span><span class="n">fidelity_estimate</span><span class="p">,</span> <span class="n">relative_frobenius_error</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
 
-        <span class="n">state_mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_head_state_mps</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_dressed_rotations</span><span class="p">()[:</span><span class="n">cut_index</span><span class="p">])</span>
+        <span class="n">state_mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_head_state_mps</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_classical_head</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">))</span>
 
         <span class="k">def</span><span class="w"> </span><span class="nf">expval</span><span class="p">(</span><span class="n">operator</span><span class="p">):</span>
             <span class="k">return</span> <span class="p">(</span>
