@@ -214,6 +214,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../methods/theory_background.html">Theoretical Background, a snapshot</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../methods/fidelity_and_approximation.html">Fidelity and Approximation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../methods/exact_light_cone_contraction.html">Exact Light-Cone Contraction</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../../methods/hqsmpo/index.html">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../methods/hqsmpo/clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../methods/hqsmpo/rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
@@ -325,6 +326,15 @@
 <span class="c1">#: ``i**k`` for ``k = 0, 1, 2, 3``: a phase given as a power of ``i``, as</span>
 <span class="c1">#: :func:`multiply_codes` returns it, indexes this array.</span>
 <span class="n">POWERS_OF_I</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="n">j</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="n">j</span><span class="p">])</span>
+
+<span class="c1">#: Pauli labels in symplectic order: a label&#39;s code is ``x | z &lt;&lt; 1``</span>
+<span class="c1">#: (``I=0, X=1, Z=2, Y=3``), so that the product of two Paulis is, up to a</span>
+<span class="c1">#: phase, the XOR of their codes. Used where Paulis are bit masks: stabilizer</span>
+<span class="c1">#: tableaux and Clifford synthesis.</span>
+<span class="n">SYMPLECTIC_LABELS</span> <span class="o">=</span> <span class="s2">&quot;IXZY&quot;</span>
+
+<span class="c1">#: Symplectic code of each label, the inverse of :data:`SYMPLECTIC_LABELS`.</span>
+<span class="n">SYMPLECTIC_CODES</span> <span class="o">=</span> <span class="p">{</span><span class="n">label</span><span class="p">:</span> <span class="n">code</span> <span class="k">for</span> <span class="n">code</span><span class="p">,</span> <span class="n">label</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">SYMPLECTIC_LABELS</span><span class="p">)}</span>
 
 
 <div class="viewcode-block" id="pauli_matrix">

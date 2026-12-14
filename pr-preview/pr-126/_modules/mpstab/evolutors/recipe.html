@@ -214,6 +214,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../methods/theory_background.html">Theoretical Background, a snapshot</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../methods/fidelity_and_approximation.html">Fidelity and Approximation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../methods/exact_light_cone_contraction.html">Exact Light-Cone Contraction</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../../../methods/hqsmpo/index.html">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../../methods/hqsmpo/clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../methods/hqsmpo/rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
@@ -367,9 +368,16 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">gates</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.hsmpo</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.telescopic</span><span class="w"> </span><span class="kn">import</span> <span class="n">TelescopicScan</span><span class="p">,</span> <span class="n">telescopic_scan</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors</span><span class="w"> </span><span class="kn">import</span> <span class="n">contraction</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.hsmpo</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span><span class="p">,</span> <span class="n">_localize_cliffords</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.telescopic</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">FRAMES</span><span class="p">,</span>
+    <span class="n">TelescopicScan</span><span class="p">,</span>
+    <span class="n">_frame_chain</span><span class="p">,</span>
+    <span class="n">telescopic_scan</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">pauli_light_cone</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.measurement.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">PauliSampling</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.measurement.pauli_expansion</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">fold_fidelity</span><span class="p">,</span>
@@ -400,6 +408,21 @@
 
 <span class="c1">#: How the recipe decides whether a laptop is enough, besides the bounds.</span>
 <span class="n">_CLASSICAL_CHECKS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;telescopic&quot;</span><span class="p">,</span> <span class="s2">&quot;forward&quot;</span><span class="p">,</span> <span class="s2">&quot;bounds&quot;</span><span class="p">)</span>
+
+<span class="c1">#: Clifford frames the telescopic check can scan: the full frame alone, or the</span>
+<span class="c1">#: full and the local one, the classical verdict taking the better.</span>
+<span class="n">_CLIFFORD_FRAMES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;full&quot;</span><span class="p">,</span> <span class="s2">&quot;auto&quot;</span><span class="p">)</span>
+
+<span class="c1">#: The local frame is scanned only while its light cone has at most this many</span>
+<span class="c1">#: times the full frame&#39;s rotations: the scan costs about one step per</span>
+<span class="c1">#: rotation, and where the local frame paid off (brickwork, kicked Ising) the</span>
+<span class="c1">#: ratio was 1.3 to 3.7, where it did not (a surface code), about 6.</span>
+<span class="n">_LOCAL_FRAME_MAX_RATIO</span> <span class="o">=</span> <span class="mi">4</span>
+
+<span class="c1">#: How far below its greedy order the order search may be hoped to bring a</span>
+<span class="c1">#: contraction: a frame whose greedy order costs more than this times the flop</span>
+<span class="c1">#: budget is not searched. One search step on such a network can take minutes.</span>
+<span class="n">_SEARCH_GAIN</span> <span class="o">=</span> <span class="mf">1e3</span>
 
 
 <span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -523,10 +546,23 @@
 <span class="sd">            ``&quot;hybrid&quot;``: ``True`` for an exact tail, ``False`` for a tail</span>
 <span class="sd">            with an estimated bias. ``None`` when nothing classical enters the</span>
 <span class="sd">            answer (``&quot;quantum&quot;``).</span>
-<span class="sd">        telescopic: the telescopic scan, with ``classical_check=</span>
-<span class="sd">            &quot;telescopic&quot;``; then ``classical_expectation``,</span>
-<span class="sd">            ``classical_error`` and ``classical_fidelity`` are those of its best</span>
-<span class="sd">            classical cut, and ``first_exact_cut`` its ``k*``.</span>
+<span class="sd">        telescopic: the telescopic scan in the full frame, with</span>
+<span class="sd">            ``classical_check=&quot;telescopic&quot;``; ``first_exact_cut`` is its</span>
+<span class="sd">            ``k*``, and the device cuts come from it.</span>
+<span class="sd">        classical_method: what gives the classical verdict, or the best</span>
+<span class="sd">            classical value of a device verdict: ``&quot;bounds&quot;``,</span>
+<span class="sd">            ``&quot;exact_contraction&quot;`` (the light cone contracted exactly, no</span>
+<span class="sd">            cut), ``&quot;telescopic&quot;``, ``&quot;forward&quot;``, ``&quot;fold&quot;`` (the whole</span>
+<span class="sd">            chain folds untruncated, cut 0) or ``&quot;split&quot;`` (the head and tail</span>
+<span class="sd">            of ``k*`` both untruncated); ``None`` if no classical value was</span>
+<span class="sd">            computed.</span>
+<span class="sd">        classical_frame: the Clifford frame of the classical value,</span>
+<span class="sd">            ``&quot;full&quot;`` or ``&quot;local&quot;``. With ``&quot;local&quot;`` the cut and</span>
+<span class="sd">            ``optimal_cuts`` of a classical verdict count the rotations of the</span>
+<span class="sd">            local frame&#39;s chain (:attr:`telescopic_local`), not the HQSMPO&#39;s.</span>
+<span class="sd">        telescopic_local: the telescopic scan in the local frame, with</span>
+<span class="sd">            ``clifford_frame=&quot;auto&quot;`` when the local frame differs from the</span>
+<span class="sd">            full one. Only the classical verdict uses it.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">verdict</span><span class="p">:</span> <span class="nb">str</span>
@@ -556,6 +592,9 @@
     <span class="n">tail_bias_budget</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
     <span class="n">telescopic</span><span class="p">:</span> <span class="n">TelescopicScan</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">certified</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">classical_method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">classical_frame</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">telescopic_local</span><span class="p">:</span> <span class="n">TelescopicScan</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">original_shots</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
@@ -580,6 +619,18 @@
             <span class="sa">f</span><span class="s2">&quot;needs chi &lt;= 2^</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_log2_bond</span><span class="si">}</span><span class="s2"> &quot;</span>
             <span class="sa">f</span><span class="s2">&quot;(bound, </span><span class="si">{</span><span class="n">_ranges_text</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_classical_cuts</span><span class="p">())</span><span class="si">}</span><span class="s2">).&quot;</span><span class="p">,</span>
         <span class="p">]</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">classical_method</span> <span class="o">==</span> <span class="s2">&quot;exact_contraction&quot;</span><span class="p">:</span>
+            <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Exact contraction (</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_frame</span><span class="si">}</span><span class="s2"> frame): &lt;O&gt; = &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_expectation</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_seconds</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> s.&quot;</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">telescopic_local</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">scan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">telescopic_local</span>
+            <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Telescopic check, local frame: best split at k = </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">best_cut</span><span class="si">}</span><span class="s2"> &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;of </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">n_rotations</span><span class="si">}</span><span class="s2">, &lt;O&gt; = </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">best_value</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, estimated &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;error </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">best_error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">seconds</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> s.&quot;</span>
+            <span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">telescopic</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">scan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">telescopic</span>
             <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
@@ -588,7 +639,7 @@
                 <span class="sa">f</span><span class="s2">&quot;(head </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">head_errors</span><span class="p">[</span><span class="n">scan</span><span class="o">.</span><span class="n">best_position</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">, tail &quot;</span>
                 <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">tail_bias</span><span class="p">[</span><span class="n">scan</span><span class="o">.</span><span class="n">best_position</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">), </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">seconds</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> s.&quot;</span>
             <span class="p">)</span>
-        <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">classical_error</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">classical_method</span> <span class="o">==</span> <span class="s2">&quot;forward&quot;</span><span class="p">:</span>
             <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;Forward classical check: &lt;O&gt; = </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_expectation</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, &quot;</span>
                 <span class="sa">f</span><span class="s2">&quot;|&lt;O&gt;_chi - &lt;O&gt;_chi/2| = </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">classical_error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">, truncation &quot;</span>
@@ -751,6 +802,8 @@
     <span class="n">tail_bias</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
     <span class="n">classical_safety_both</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.25</span><span class="p">,</span>
     <span class="n">checkpoint</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">clifford_frame</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;auto&quot;</span><span class="p">,</span>
+    <span class="n">exact_contraction</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CutRecipe</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`</span>
@@ -788,6 +841,11 @@
         <span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">tail_bias</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Needs 0 &lt;= tail_bias &lt; 1, got </span><span class="si">{</span><span class="n">tail_bias</span><span class="si">!r}</span><span class="s2">.&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">clifford_frame</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_CLIFFORD_FRAMES</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Unknown clifford_frame </span><span class="si">{</span><span class="n">clifford_frame</span><span class="si">!r}</span><span class="s2">, expected one of &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_CLIFFORD_FRAMES</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
     <span class="k">if</span> <span class="n">tail_bias</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">classical_check</span> <span class="o">!=</span> <span class="s2">&quot;telescopic&quot;</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="s2">&quot;A truncated tail (tail_bias &gt; 0) needs the telescopic estimate of &quot;</span>
@@ -851,8 +909,42 @@
             <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
             <span class="n">within_shot_budget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
             <span class="n">certified</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="n">classical_method</span><span class="o">=</span><span class="s2">&quot;bounds&quot;</span><span class="p">,</span>
+            <span class="n">classical_frame</span><span class="o">=</span><span class="s2">&quot;full&quot;</span><span class="p">,</span>
             <span class="o">**</span><span class="n">common</span><span class="p">,</span>
         <span class="p">)</span>
+
+    <span class="c1"># Step 2c: the light cone contracted exactly, when it fits the flop budget.</span>
+    <span class="c1"># An exact value needs no estimate, so it settles the question.</span>
+    <span class="k">if</span> <span class="n">exact_contraction</span><span class="p">:</span>
+        <span class="n">exact</span> <span class="o">=</span> <span class="n">_exact_check</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">exact</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">value</span><span class="p">,</span> <span class="n">frame</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">exact</span>
+            <span class="n">common</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+                <span class="n">classical_expectation</span><span class="o">=</span><span class="n">value</span><span class="p">,</span>
+                <span class="n">classical_error</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
+                <span class="n">classical_fidelity</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span>
+                <span class="n">classical_seconds</span><span class="o">=</span><span class="n">seconds</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="k">return</span> <span class="n">CutRecipe</span><span class="p">(</span>
+                <span class="n">verdict</span><span class="o">=</span><span class="s2">&quot;classical&quot;</span><span class="p">,</span>
+                <span class="n">cut</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                <span class="n">optimal_cuts</span><span class="o">=</span><span class="p">(),</span>
+                <span class="n">profitable_cuts</span><span class="o">=</span><span class="p">(),</span>
+                <span class="n">reason</span><span class="o">=</span><span class="p">(</span>
+                    <span class="s2">&quot;The light cone of the observable contracts exactly within &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">contraction</span><span class="o">.</span><span class="n">EXACT_CONTRACTION_FLOP_BUDGET</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> flops &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;(</span><span class="si">{</span><span class="n">frame</span><span class="si">}</span><span class="s2"> frame): &lt;O&gt; = </span><span class="si">{</span><span class="n">value</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2"> on a laptop, with no &quot;</span>
+                    <span class="s2">&quot;truncation.&quot;</span>
+                <span class="p">),</span>
+                <span class="n">first_exact_cut</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
+                <span class="n">within_shot_budget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                <span class="n">certified</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                <span class="n">classical_method</span><span class="o">=</span><span class="s2">&quot;exact_contraction&quot;</span><span class="p">,</span>
+                <span class="n">classical_frame</span><span class="o">=</span><span class="n">frame</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+            <span class="p">)</span>
 
     <span class="n">bias_budget</span> <span class="o">=</span> <span class="n">tail_bias</span> <span class="o">*</span> <span class="n">epsilon</span>
     <span class="n">common</span><span class="p">[</span><span class="s2">&quot;tail_bias_budget&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">bias_budget</span>
@@ -872,58 +964,90 @@
         <span class="n">scan</span> <span class="o">=</span> <span class="n">telescopic_scan</span><span class="p">(</span>
             <span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">checkpoint</span><span class="o">=</span><span class="n">checkpoint</span><span class="p">,</span> <span class="n">on_tail</span><span class="o">=</span><span class="n">collector</span>
         <span class="p">)</span>
+        <span class="n">scans</span> <span class="o">=</span> <span class="p">[</span><span class="n">scan</span><span class="p">]</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="n">clifford_frame</span> <span class="o">==</span> <span class="s2">&quot;auto&quot;</span>
+            <span class="ow">and</span> <span class="ow">not</span> <span class="n">scan</span><span class="o">.</span><span class="n">exact_positions</span><span class="o">.</span><span class="n">any</span><span class="p">()</span>
+            <span class="ow">and</span> <span class="n">_local_frame_affordable</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">light_cone</span><span class="p">))</span>
+        <span class="p">):</span>
+            <span class="c1"># The local frame, for the classical verdict only: the device heads</span>
+            <span class="c1"># are resynthesised from the full frame&#39;s chain. Not when the full</span>
+            <span class="c1"># frame already has an exact split: nothing to improve on, and the</span>
+            <span class="c1"># local chain, one rotation per two-qubit Clifford, can be far</span>
+            <span class="c1"># longer.</span>
+            <span class="n">local</span> <span class="o">=</span> <span class="n">telescopic_scan</span><span class="p">(</span>
+                <span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">checkpoint</span><span class="o">=</span><span class="n">checkpoint</span><span class="p">,</span> <span class="n">frame</span><span class="o">=</span><span class="s2">&quot;local&quot;</span>
+            <span class="p">)</span>
+            <span class="n">scans</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">local</span><span class="p">)</span>
+            <span class="n">common</span><span class="p">[</span><span class="s2">&quot;telescopic_local&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">local</span>
+        <span class="n">reported</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">scans</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">candidate</span><span class="p">:</span> <span class="n">candidate</span><span class="o">.</span><span class="n">best_error</span><span class="p">)</span>
         <span class="n">common</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
-            <span class="n">classical_expectation</span><span class="o">=</span><span class="n">scan</span><span class="o">.</span><span class="n">best_value</span><span class="p">,</span>
-            <span class="n">classical_error</span><span class="o">=</span><span class="n">scan</span><span class="o">.</span><span class="n">best_error</span><span class="p">,</span>
-            <span class="n">classical_fidelity</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">scan</span><span class="o">.</span><span class="n">head_fidelity</span><span class="p">[</span><span class="n">scan</span><span class="o">.</span><span class="n">best_position</span><span class="p">]),</span>
-            <span class="n">classical_seconds</span><span class="o">=</span><span class="n">scan</span><span class="o">.</span><span class="n">seconds</span><span class="p">,</span>
+            <span class="n">classical_expectation</span><span class="o">=</span><span class="n">reported</span><span class="o">.</span><span class="n">best_value</span><span class="p">,</span>
+            <span class="n">classical_error</span><span class="o">=</span><span class="n">reported</span><span class="o">.</span><span class="n">best_error</span><span class="p">,</span>
+            <span class="n">classical_fidelity</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">reported</span><span class="o">.</span><span class="n">head_fidelity</span><span class="p">[</span><span class="n">reported</span><span class="o">.</span><span class="n">best_position</span><span class="p">]),</span>
+            <span class="n">classical_seconds</span><span class="o">=</span><span class="nb">sum</span><span class="p">(</span><span class="n">candidate</span><span class="o">.</span><span class="n">seconds</span> <span class="k">for</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="n">scans</span><span class="p">),</span>
             <span class="n">first_exact_cut</span><span class="o">=</span><span class="n">scan</span><span class="o">.</span><span class="n">first_exact_cut</span><span class="p">,</span>
             <span class="n">telescopic</span><span class="o">=</span><span class="n">scan</span><span class="p">,</span>
+            <span class="n">classical_method</span><span class="o">=</span><span class="s2">&quot;telescopic&quot;</span><span class="p">,</span>
+            <span class="n">classical_frame</span><span class="o">=</span><span class="n">reported</span><span class="o">.</span><span class="n">frame</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="c1"># Per-cut threshold: classical_safety * epsilon, tightened to</span>
         <span class="c1"># classical_safety_both * epsilon where head and tail both truncate,</span>
         <span class="c1"># since there the first-order estimate can miss by a factor of a few.</span>
-        <span class="c1"># An exact split (nothing truncated) is preferred, then the smallest</span>
-        <span class="c1"># estimate among the cuts within their threshold.</span>
-        <span class="n">errors</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">conservative_errors</span>
-        <span class="n">both</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">head_truncated_upto</span> <span class="o">&amp;</span> <span class="n">scan</span><span class="o">.</span><span class="n">tail_truncated_from</span>
-        <span class="n">threshold</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">both</span><span class="p">,</span> <span class="n">classical_safety_both</span><span class="p">,</span> <span class="n">classical_safety</span><span class="p">)</span> <span class="o">*</span> <span class="n">epsilon</span>
-        <span class="n">accepted</span> <span class="o">=</span> <span class="n">errors</span> <span class="o">&lt;=</span> <span class="n">threshold</span>
-        <span class="n">exact</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">exact_positions</span>
-        <span class="k">if</span> <span class="n">accepted</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-            <span class="k">if</span> <span class="n">exact</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-                <span class="n">best</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">exact</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">candidates</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">accepted</span><span class="p">)</span>
-                <span class="n">best</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">candidates</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">argmin</span><span class="p">(</span><span class="n">errors</span><span class="p">[</span><span class="n">candidates</span><span class="p">])])</span>
-            <span class="n">certified</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">exact</span><span class="p">[</span><span class="n">best</span><span class="p">])</span>
-            <span class="n">cut</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">cut</span><span class="p">(</span><span class="n">best</span><span class="p">)</span>
+        <span class="c1"># An exact split (nothing truncated) is preferred, the full frame</span>
+        <span class="c1"># first, then the smallest estimate among the cuts within their</span>
+        <span class="c1"># threshold, in either frame.</span>
+        <span class="n">splits</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="p">(</span><span class="n">candidate</span><span class="p">,)</span>
+            <span class="o">+</span> <span class="n">_classical_split</span><span class="p">(</span>
+                <span class="n">candidate</span><span class="p">,</span> <span class="n">epsilon</span><span class="p">,</span> <span class="n">classical_safety</span><span class="p">,</span> <span class="n">classical_safety_both</span>
+            <span class="p">)</span>
+            <span class="k">for</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="n">scans</span>
+        <span class="p">]</span>
+        <span class="n">chosen</span> <span class="o">=</span> <span class="nb">next</span><span class="p">((</span><span class="n">split</span> <span class="k">for</span> <span class="n">split</span> <span class="ow">in</span> <span class="n">splits</span> <span class="k">if</span> <span class="n">split</span><span class="p">[</span><span class="mi">2</span><span class="p">]),</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">chosen</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">accepted_splits</span> <span class="o">=</span> <span class="p">[</span><span class="n">split</span> <span class="k">for</span> <span class="n">split</span> <span class="ow">in</span> <span class="n">splits</span> <span class="k">if</span> <span class="n">split</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">accepted_splits</span><span class="p">:</span>
+                <span class="n">chosen</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span>
+                    <span class="n">accepted_splits</span><span class="p">,</span>
+                    <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">split</span><span class="p">:</span> <span class="n">split</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">conservative_errors</span><span class="p">[</span><span class="n">split</span><span class="p">[</span><span class="mi">1</span><span class="p">]],</span>
+                <span class="p">)</span>
+        <span class="k">if</span> <span class="n">chosen</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">chosen_scan</span><span class="p">,</span> <span class="n">best</span><span class="p">,</span> <span class="n">certified</span><span class="p">,</span> <span class="n">accepted</span><span class="p">,</span> <span class="n">both</span> <span class="o">=</span> <span class="n">chosen</span>
+            <span class="n">errors</span> <span class="o">=</span> <span class="n">chosen_scan</span><span class="o">.</span><span class="n">conservative_errors</span>
+            <span class="n">cut</span> <span class="o">=</span> <span class="n">chosen_scan</span><span class="o">.</span><span class="n">cut</span><span class="p">(</span><span class="n">best</span><span class="p">)</span>
+            <span class="n">where</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="s2">&quot;&quot;</span>
+                <span class="k">if</span> <span class="n">chosen_scan</span><span class="o">.</span><span class="n">frame</span> <span class="o">==</span> <span class="s2">&quot;full&quot;</span>
+                <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot; of the local frame&#39;s </span><span class="si">{</span><span class="n">chosen_scan</span><span class="o">.</span><span class="n">n_rotations</span><span class="si">}</span><span class="s2"> rotations&quot;</span>
+            <span class="p">)</span>
             <span class="n">common</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
-                <span class="n">classical_expectation</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">scan</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">best</span><span class="p">]),</span>
+                <span class="n">classical_expectation</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">chosen_scan</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">best</span><span class="p">]),</span>
                 <span class="n">classical_error</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">errors</span><span class="p">[</span><span class="n">best</span><span class="p">]),</span>
-                <span class="n">classical_fidelity</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">scan</span><span class="o">.</span><span class="n">head_fidelity</span><span class="p">[</span><span class="n">best</span><span class="p">]),</span>
+                <span class="n">classical_fidelity</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">chosen_scan</span><span class="o">.</span><span class="n">head_fidelity</span><span class="p">[</span><span class="n">best</span><span class="p">]),</span>
+                <span class="n">classical_frame</span><span class="o">=</span><span class="n">chosen_scan</span><span class="o">.</span><span class="n">frame</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="k">if</span> <span class="n">certified</span><span class="p">:</span>
                 <span class="n">reason</span> <span class="o">=</span> <span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;At k = </span><span class="si">{</span><span class="n">cut</span><span class="si">}</span><span class="s2"> neither the head MPS nor the tail MPO &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;At k = </span><span class="si">{</span><span class="n">cut</span><span class="si">}{</span><span class="n">where</span><span class="si">}</span><span class="s2"> neither the head MPS nor the tail MPO &quot;</span>
                     <span class="s2">&quot;truncates at chi_max: the split computes &lt;O&gt; = &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2"> exactly on a laptop.&quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">chosen_scan</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2"> exactly on a laptop.&quot;</span>
                 <span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">factor</span> <span class="o">=</span> <span class="n">classical_safety_both</span> <span class="k">if</span> <span class="n">both</span><span class="p">[</span><span class="n">best</span><span class="p">]</span> <span class="k">else</span> <span class="n">classical_safety</span>
                 <span class="n">reason</span> <span class="o">=</span> <span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;The classical split at k = </span><span class="si">{</span><span class="n">cut</span><span class="si">}</span><span class="s2"> gives &lt;O&gt; = &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, with a telescopic error estimate &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;of </span><span class="si">{</span><span class="n">errors</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> (head </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">head_errors</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">, &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;tail </span><span class="si">{</span><span class="n">scan</span><span class="o">.</span><span class="n">tail_bias</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">) &lt;= </span><span class="si">{</span><span class="n">factor</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2"> * epsilon: &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;The classical split at k = </span><span class="si">{</span><span class="n">cut</span><span class="si">}{</span><span class="n">where</span><span class="si">}</span><span class="s2"> gives &lt;O&gt; = &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">chosen_scan</span><span class="o">.</span><span class="n">values</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, with a telescopic error &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;estimate of </span><span class="si">{</span><span class="n">errors</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2"> (head &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">chosen_scan</span><span class="o">.</span><span class="n">head_errors</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">, tail &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">chosen_scan</span><span class="o">.</span><span class="n">tail_bias</span><span class="p">[</span><span class="n">best</span><span class="p">]</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">) &lt;= </span><span class="si">{</span><span class="n">factor</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2"> * epsilon: &quot;</span>
                     <span class="s2">&quot;no device is needed (an estimate, not a certificate).&quot;</span>
                 <span class="p">)</span>
+            <span class="n">supported</span> <span class="o">=</span> <span class="n">chosen_scan</span><span class="o">.</span><span class="n">exact_positions</span> <span class="k">if</span> <span class="n">certified</span> <span class="k">else</span> <span class="n">accepted</span>
             <span class="k">return</span> <span class="n">CutRecipe</span><span class="p">(</span>
                 <span class="n">verdict</span><span class="o">=</span><span class="s2">&quot;classical&quot;</span><span class="p">,</span>
                 <span class="n">cut</span><span class="o">=</span><span class="n">cut</span><span class="p">,</span>
-                <span class="n">optimal_cuts</span><span class="o">=</span><span class="n">_ranges</span><span class="p">(</span>
-                    <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">scan</span><span class="o">.</span><span class="n">at_cuts</span><span class="p">(</span><span class="n">exact</span> <span class="k">if</span> <span class="n">certified</span> <span class="k">else</span> <span class="n">accepted</span><span class="p">))</span>
-                <span class="p">),</span>
+                <span class="n">optimal_cuts</span><span class="o">=</span><span class="n">_ranges</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">chosen_scan</span><span class="o">.</span><span class="n">at_cuts</span><span class="p">(</span><span class="n">supported</span><span class="p">))),</span>
                 <span class="n">profitable_cuts</span><span class="o">=</span><span class="p">(),</span>
                 <span class="n">reason</span><span class="o">=</span><span class="n">reason</span><span class="p">,</span>
                 <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
@@ -947,7 +1071,7 @@
         <span class="c1"># mild: two runs that both lose most of the state can agree on a wrong</span>
         <span class="c1"># value, so the run at chi_max must also keep classical_min_fidelity.</span>
         <span class="k">if</span> <span class="n">classical_check</span> <span class="o">==</span> <span class="s2">&quot;forward&quot;</span><span class="p">:</span>
-            <span class="n">value</span><span class="p">,</span> <span class="n">error</span><span class="p">,</span> <span class="n">fidelity</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">_forward_check</span><span class="p">(</span>
+            <span class="n">value</span><span class="p">,</span> <span class="n">error</span><span class="p">,</span> <span class="n">fidelity</span><span class="p">,</span> <span class="n">seconds</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="n">_forward_check</span><span class="p">(</span>
                 <span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">max_bond_dimension</span>
             <span class="p">)</span>
             <span class="n">common</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
@@ -955,6 +1079,8 @@
                 <span class="n">classical_error</span><span class="o">=</span><span class="n">error</span><span class="p">,</span>
                 <span class="n">classical_fidelity</span><span class="o">=</span><span class="n">fidelity</span><span class="p">,</span>
                 <span class="n">classical_seconds</span><span class="o">=</span><span class="n">seconds</span><span class="p">,</span>
+                <span class="n">classical_method</span><span class="o">=</span><span class="s2">&quot;forward&quot;</span><span class="p">,</span>
+                <span class="n">classical_frame</span><span class="o">=</span><span class="n">frame</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="k">if</span> <span class="p">(</span>
                 <span class="n">error</span> <span class="o">&lt;=</span> <span class="n">classical_safety</span> <span class="o">*</span> <span class="n">epsilon</span>
@@ -997,7 +1123,7 @@
                 <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
                 <span class="n">within_shot_budget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
                 <span class="n">certified</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-                <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+                <span class="o">**</span><span class="p">{</span><span class="o">**</span><span class="n">common</span><span class="p">,</span> <span class="s2">&quot;classical_method&quot;</span><span class="p">:</span> <span class="s2">&quot;fold&quot;</span><span class="p">,</span> <span class="s2">&quot;classical_frame&quot;</span><span class="p">:</span> <span class="s2">&quot;full&quot;</span><span class="p">},</span>
             <span class="p">)</span>
 
         <span class="c1"># Step 3b: the head of k* on the laptop too. With the tail exact, an</span>
@@ -1023,7 +1149,11 @@
                     <span class="n">scores</span><span class="o">=</span><span class="p">(),</span>
                     <span class="n">within_shot_budget</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
                     <span class="n">certified</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-                    <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+                    <span class="o">**</span><span class="p">{</span>
+                        <span class="o">**</span><span class="n">common</span><span class="p">,</span>
+                        <span class="s2">&quot;classical_method&quot;</span><span class="p">:</span> <span class="s2">&quot;split&quot;</span><span class="p">,</span>
+                        <span class="s2">&quot;classical_frame&quot;</span><span class="p">:</span> <span class="s2">&quot;full&quot;</span><span class="p">,</span>
+                    <span class="p">},</span>
                 <span class="p">)</span>
 
         <span class="n">first_device_cut</span> <span class="o">=</span> <span class="n">first_exact_cut</span>
@@ -1116,11 +1246,15 @@
 <span class="sd">    Step 2b: ``&lt;O&gt;`` from the light-cone rotations evolved forward with HSMPO</span>
 <span class="sd">    at ``max_bond_dimension``, in the Clifford frame ``&quot;auto&quot;`` picks.</span>
 
+<span class="sd">    The MPS evolution is asked for explicitly: ``method=&quot;auto&quot;`` could</span>
+<span class="sd">    contract the light cone exactly instead, which step 2c already tried.</span>
+
 <span class="sd">    Returns:</span>
-<span class="sd">        ``(value, error, fidelity, seconds)``: the expectation, the error</span>
+<span class="sd">        ``(value, error, fidelity, seconds, frame)``: the expectation, the error</span>
 <span class="sd">        estimate ``|&lt;O&gt;_chi - &lt;O&gt;_{chi/2}|`` (0 if the run at ``chi`` is</span>
 <span class="sd">        untruncated, ``inf`` if ``chi = 1`` truncates), the truncation fidelity</span>
-<span class="sd">        at ``chi``, and the wall-clock seconds of the check.</span>
+<span class="sd">        at ``chi``, the wall-clock seconds of the check and the frame of the</span>
+<span class="sd">        run at ``chi``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
     <span class="n">forward</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span>
@@ -1132,16 +1266,109 @@
         <span class="n">tn_engine</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">tn_engine</span><span class="p">,</span>
         <span class="n">clifford_frame</span><span class="o">=</span><span class="s2">&quot;auto&quot;</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="n">value</span><span class="p">,</span> <span class="n">fidelity</span> <span class="o">=</span> <span class="n">forward</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">return_fidelity</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">value</span><span class="p">,</span> <span class="n">fidelity</span> <span class="o">=</span> <span class="n">forward</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span>
+        <span class="n">pauli</span><span class="p">,</span> <span class="n">return_fidelity</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;mps_evolution&quot;</span>
+    <span class="p">)</span>
     <span class="n">value</span><span class="p">,</span> <span class="n">fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">value</span><span class="p">)),</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">fidelity</span><span class="p">))</span>
+    <span class="n">frame</span> <span class="o">=</span> <span class="n">forward</span><span class="o">.</span><span class="n">last_frame</span>
     <span class="k">if</span> <span class="n">fidelity</span> <span class="o">&gt;=</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">_LOST_WEIGHT_TOLERANCE</span><span class="p">:</span>
         <span class="n">error</span> <span class="o">=</span> <span class="mf">0.0</span>
     <span class="k">elif</span> <span class="n">max_bond_dimension</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
         <span class="n">error</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;inf&quot;</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">forward</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="o">=</span> <span class="n">max_bond_dimension</span> <span class="o">//</span> <span class="mi">2</span>
-        <span class="n">error</span> <span class="o">=</span> <span class="nb">abs</span><span class="p">(</span><span class="n">value</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">forward</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">pauli</span><span class="p">))))</span>
-    <span class="k">return</span> <span class="n">value</span><span class="p">,</span> <span class="n">error</span><span class="p">,</span> <span class="n">fidelity</span><span class="p">,</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span>
+        <span class="n">half</span> <span class="o">=</span> <span class="n">forward</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;mps_evolution&quot;</span><span class="p">)</span>
+        <span class="n">error</span> <span class="o">=</span> <span class="nb">abs</span><span class="p">(</span><span class="n">value</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">half</span><span class="p">)))</span>
+    <span class="k">return</span> <span class="n">value</span><span class="p">,</span> <span class="n">error</span><span class="p">,</span> <span class="n">fidelity</span><span class="p">,</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span><span class="p">,</span> <span class="n">frame</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_exact_check</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Step 2c: ``&lt;O&gt;`` from the light cone contracted exactly</span>
+<span class="sd">    (:mod:`~mpstab.evolutors.contraction`), if it fits</span>
+<span class="sd">    :data:`~mpstab.evolutors.contraction.EXACT_CONTRACTION_FLOP_BUDGET`.</span>
+
+<span class="sd">    The full frame is tried first, the local one only if the full one does not</span>
+<span class="sd">    fit. A frame whose greedy order costs more than ``_SEARCH_GAIN`` times the</span>
+<span class="sd">    budget is dropped without an order search, which on such a network can</span>
+<span class="sd">    take minutes. Otherwise the cost is that of the order cotengra finds, and</span>
+<span class="sd">    its search is bounded in time: near the budget, whether a circuit fits can</span>
+<span class="sd">    depend on the machine. The value, when there is one, is exact either way.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(value, frame, seconds)``, or ``None`` if no frame fits the budget.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+    <span class="n">budget</span> <span class="o">=</span> <span class="n">contraction</span><span class="o">.</span><span class="n">EXACT_CONTRACTION_FLOP_BUDGET</span>
+    <span class="n">vectors</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">_initial_vectors</span><span class="p">()</span>
+    <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="n">FRAMES</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">frame</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">_has_local_frame</span><span class="p">(</span><span class="n">model</span><span class="p">):</span>
+            <span class="k">continue</span>
+        <span class="n">rotations</span><span class="p">,</span> <span class="n">clifford_circuit</span> <span class="o">=</span> <span class="n">_frame_chain</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">frame</span><span class="p">)</span>
+        <span class="n">backpropagated</span><span class="p">,</span> <span class="n">sign</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate</span><span class="p">(</span>
+            <span class="n">observable</span><span class="o">=</span><span class="n">pauli</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="o">=</span><span class="n">clifford_circuit</span>
+        <span class="p">)</span>
+        <span class="n">kept</span> <span class="o">=</span> <span class="n">pauli_light_cone</span><span class="p">(</span>
+            <span class="p">[</span><span class="n">generator</span> <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">],</span> <span class="p">[</span><span class="n">backpropagated</span><span class="p">],</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span>
+        <span class="p">)</span>
+        <span class="n">network</span> <span class="o">=</span> <span class="n">contraction</span><span class="o">.</span><span class="n">light_cone_network</span><span class="p">(</span>
+            <span class="p">[</span><span class="n">rotations</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">],</span> <span class="n">backpropagated</span><span class="p">,</span> <span class="n">vectors</span>
+        <span class="p">)</span>
+        <span class="n">greedy</span> <span class="o">=</span> <span class="n">network</span><span class="o">.</span><span class="n">contraction_tree</span><span class="p">(</span><span class="n">optimize</span><span class="o">=</span><span class="s2">&quot;greedy&quot;</span><span class="p">,</span> <span class="n">output_inds</span><span class="o">=</span><span class="p">())</span>
+        <span class="k">if</span> <span class="n">greedy</span><span class="o">.</span><span class="n">total_flops</span><span class="p">()</span> <span class="o">&gt;</span> <span class="n">_SEARCH_GAIN</span> <span class="o">*</span> <span class="n">budget</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="n">tree</span> <span class="o">=</span> <span class="n">contraction</span><span class="o">.</span><span class="n">plan_contraction</span><span class="p">(</span><span class="n">network</span><span class="p">,</span> <span class="n">budget</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">tree</span><span class="o">.</span><span class="n">total_flops</span><span class="p">()</span> <span class="o">&gt;</span> <span class="n">budget</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="n">value</span> <span class="o">=</span> <span class="n">sign</span> <span class="o">*</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">contraction</span><span class="o">.</span><span class="n">contract</span><span class="p">(</span><span class="n">network</span><span class="p">,</span> <span class="n">tree</span><span class="p">)))</span>
+        <span class="k">return</span> <span class="n">value</span><span class="p">,</span> <span class="n">frame</span><span class="p">,</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_local_frame_affordable</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">full_light_cone</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Whether the telescopic check scans the local frame too: the circuit has</span>
+<span class="sd">    two-qubit Clifford gates, and the local light cone has at most</span>
+<span class="sd">    ``_LOCAL_FRAME_MAX_RATIO`` times the ``full_light_cone`` rotations.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">_has_local_frame</span><span class="p">(</span><span class="n">model</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="n">rotations</span><span class="p">,</span> <span class="n">clifford_circuit</span> <span class="o">=</span> <span class="n">_frame_chain</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="s2">&quot;local&quot;</span><span class="p">)</span>
+    <span class="n">backpropagated</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate</span><span class="p">(</span>
+        <span class="n">observable</span><span class="o">=</span><span class="n">pauli</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="o">=</span><span class="n">clifford_circuit</span>
+    <span class="p">)</span>
+    <span class="n">local</span> <span class="o">=</span> <span class="n">pauli_light_cone</span><span class="p">(</span>
+        <span class="p">[</span><span class="n">generator</span> <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">],</span> <span class="p">[</span><span class="n">backpropagated</span><span class="p">],</span> <span class="n">model</span><span class="o">.</span><span class="n">nqubits</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">local</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">_LOCAL_FRAME_MAX_RATIO</span> <span class="o">*</span> <span class="nb">max</span><span class="p">(</span><span class="n">full_light_cone</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_has_local_frame</span><span class="p">(</span><span class="n">model</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether the local frame differs from the full one: two-qubit Cliffords.&quot;&quot;&quot;</span>
+    <span class="n">local_magic_gates</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">_localize_cliffords</span><span class="p">(</span>
+        <span class="n">model</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">clifford_circuit</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">local_magic_gates</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_classical_split</span><span class="p">(</span><span class="n">scan</span><span class="p">,</span> <span class="n">epsilon</span><span class="p">,</span> <span class="n">safety</span><span class="p">,</span> <span class="n">safety_both</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The best classical split of a telescopic ``scan``: ``(position, certified,</span>
+<span class="sd">    accepted, both)``, ``position`` ``None`` if no cut is within its</span>
+<span class="sd">    threshold, ``classical_safety * epsilon`` or ``classical_safety_both *</span>
+<span class="sd">    epsilon`` where head and tail both truncate. A split that truncates nothing</span>
+<span class="sd">    comes first.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">errors</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">conservative_errors</span>
+    <span class="n">both</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">head_truncated_upto</span> <span class="o">&amp;</span> <span class="n">scan</span><span class="o">.</span><span class="n">tail_truncated_from</span>
+    <span class="n">accepted</span> <span class="o">=</span> <span class="n">errors</span> <span class="o">&lt;=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">both</span><span class="p">,</span> <span class="n">safety_both</span><span class="p">,</span> <span class="n">safety</span><span class="p">)</span> <span class="o">*</span> <span class="n">epsilon</span>
+    <span class="n">exact</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">exact_positions</span>
+    <span class="k">if</span> <span class="n">exact</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">exact</span><span class="p">)[</span><span class="mi">0</span><span class="p">]),</span> <span class="kc">True</span><span class="p">,</span> <span class="n">accepted</span><span class="p">,</span> <span class="n">both</span>
+    <span class="k">if</span> <span class="n">accepted</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="n">candidates</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">accepted</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">candidates</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">argmin</span><span class="p">(</span><span class="n">errors</span><span class="p">[</span><span class="n">candidates</span><span class="p">])]),</span> <span class="kc">False</span><span class="p">,</span> <span class="n">accepted</span><span class="p">,</span> <span class="n">both</span>
+    <span class="k">return</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">False</span><span class="p">,</span> <span class="n">accepted</span><span class="p">,</span> <span class="n">both</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_head_fidelity</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">rotations</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">,</span> <span class="n">cut</span><span class="p">,</span> <span class="n">max_bond_dimension</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>

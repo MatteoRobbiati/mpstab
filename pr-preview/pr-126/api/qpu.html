@@ -215,6 +215,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../methods/theory_background.html">Theoretical Background, a snapshot</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../methods/fidelity_and_approximation.html">Fidelity and Approximation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../methods/exact_light_cone_contraction.html">Exact Light-Cone Contraction</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../methods/hqsmpo/index.html">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../methods/hqsmpo/clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../methods/hqsmpo/rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
@@ -354,14 +355,14 @@ prepares matters, which the synthesisers use. Five are available:</p>
 <ul class="simple">
 <li><p><a class="reference internal" href="#mpstab.qpu.synthesis.extraction.ExtractionSynthesis" title="mpstab.qpu.synthesis.extraction.ExtractionSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">ExtractionSynthesis</span></code></a>: Clifford
 extraction aware of the input state, dependency-free and connectivity-aware.</p></li>
-<li><p><a class="reference internal" href="#mpstab.qpu.synthesis.best.BestSynthesis" title="mpstab.qpu.synthesis.best.BestSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">BestSynthesis</span></code></a>: runs several and keeps
-the shortest head.</p></li>
 <li><p><a class="reference internal" href="#mpstab.qpu.synthesis.search.SearchSynthesis" title="mpstab.qpu.synthesis.search.SearchSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">SearchSynthesis</span></code></a>: spends a time budget
 on a beam search and on resynthesising suffixes of the best head.</p></li>
 <li><p><a class="reference internal" href="#mpstab.qpu.synthesis.rustiq.RustiqSynthesis" title="mpstab.qpu.synthesis.rustiq.RustiqSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">RustiqSynthesis</span></code></a>: rustiq’s Pauli-network
 synthesis (optional dependency, needed only when synthesising).</p></li>
 <li><p><a class="reference internal" href="#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis" title="mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">CnotLadderSynthesis</span></code></a>: the textbook
 decomposition, with an identity residual.</p></li>
+<li><p><a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.OriginalSynthesis" title="mpstab.qpu.synthesis.hybrid.OriginalSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">OriginalSynthesis</span></code></a>: no synthesis, the
+original circuit up to the cut.</p></li>
 </ul>
 <p>Every head but the CNOT ladder’s is cleaned up by
 <a class="reference internal" href="#mpstab.qpu.synthesis.optimize.optimize_head" title="mpstab.qpu.synthesis.optimize.optimize_head"><code class="xref py py-func docutils literal notranslate"><span class="pre">optimize_head()</span></code></a>.
@@ -533,10 +534,12 @@ stabilizer drops from the rotation.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>connectivity</strong> – <code class="docutils literal notranslate"><span class="pre">None</span></code> (all-to-all), <code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code>, or the edges
-<code class="docutils literal notranslate"><span class="pre">[(q0,</span> <span class="pre">q1),</span> <span class="pre">...]</span></code> of the device coupling graph, in the qubit
-numbering of the strings. A CNOT between distant qubits is charged
-the SWAPs that route it.</p></li>
+<li><p><strong>connectivity</strong> – the coupling graph of the device, in the qubit numbering
+of the strings: <code class="docutils literal notranslate"><span class="pre">None</span></code> (all-to-all), <code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code>, a graph (e.g. a
+<code class="docutils literal notranslate"><span class="pre">networkx.Graph</span></code>), an adjacency mapping or the edges
+<code class="docutils literal notranslate"><span class="pre">[(q0,</span> <span class="pre">q1),</span> <span class="pre">...]</span></code>, see <a class="reference internal" href="#mpstab.qpu.synthesis.extraction.connectivity_edges" title="mpstab.qpu.synthesis.extraction.connectivity_edges"><code class="xref py py-func docutils literal notranslate"><span class="pre">connectivity_edges()</span></code></a>. The device may
+have more qubits than the circuit. A CNOT between distant qubits is
+charged the SWAPs that route it.</p></li>
 <li><p><strong>restarts</strong> – randomised runs on top of the deterministic ones; the
 cheapest head is kept.</p></li>
 <li><p><strong>seed</strong> – seed of the randomised runs.</p></li>
@@ -559,14 +562,50 @@ gates at every step. Slower, and never worse.</p></li>
 <dl class="py function">
 <dt class="sig sig-object py" id="mpstab.qpu.synthesis.extraction.connectivity_distances">
 <span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.extraction.</span></span><span class="sig-name descname"><span class="pre">connectivity_distances</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">connectivity</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/extraction.html#connectivity_distances"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.extraction.connectivity_distances" title="Link to this definition">¶</a></dt>
-<dd><p>All-pairs distances of a device connectivity, as a <code class="docutils literal notranslate"><span class="pre">nqubits</span> <span class="pre">x</span> <span class="pre">nqubits</span></code>
-array, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for all-to-all.</p>
+<dd><p>All-pairs distances of a device connectivity between the first <code class="docutils literal notranslate"><span class="pre">nqubits</span></code>
+qubits, as a <code class="docutils literal notranslate"><span class="pre">nqubits</span> <span class="pre">x</span> <span class="pre">nqubits</span></code> array, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for all-to-all.</p>
+<p>The device may have more qubits than the circuit: the circuit sits on the
+nodes <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">..</span> <span class="pre">nqubits</span> <span class="pre">-</span> <span class="pre">1</span></code> and the distances may run through the others.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>connectivity</strong> – <code class="docutils literal notranslate"><span class="pre">None</span></code> (all-to-all), <code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code> (qubit <code class="docutils literal notranslate"><span class="pre">q</span></code> next to
-<code class="docutils literal notranslate"><span class="pre">q</span> <span class="pre">+</span> <span class="pre">1</span></code>), or the edges <code class="docutils literal notranslate"><span class="pre">[(q0,</span> <span class="pre">q1),</span> <span class="pre">...]</span></code> of the coupling graph.</p></li>
-<li><p><strong>nqubits</strong> – number of qubits.</p></li>
+<li><p><strong>connectivity</strong> – anything <a class="reference internal" href="#mpstab.qpu.synthesis.extraction.connectivity_edges" title="mpstab.qpu.synthesis.extraction.connectivity_edges"><code class="xref py py-func docutils literal notranslate"><span class="pre">connectivity_edges()</span></code></a> accepts: <code class="docutils literal notranslate"><span class="pre">None</span></code>,
+<code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code>, a graph, an adjacency mapping or a list of edges.</p></li>
+<li><p><strong>nqubits</strong> – number of qubits of the circuit.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – if two qubits of the circuit are not joined by any path.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.qpu.synthesis.extraction.connectivity_edges">
+<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.extraction.</span></span><span class="sig-name descname"><span class="pre">connectivity_edges</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">connectivity</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/extraction.html#connectivity_edges"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.extraction.connectivity_edges" title="Link to this definition">¶</a></dt>
+<dd><p>The edges of a device connectivity, as a sorted tuple of <code class="docutils literal notranslate"><span class="pre">(q0,</span> <span class="pre">q1)</span></code> with
+<code class="docutils literal notranslate"><span class="pre">q0</span> <span class="pre">&lt;</span> <span class="pre">q1</span></code> (hashable, and the same for every way of writing one graph).
+<code class="docutils literal notranslate"><span class="pre">None</span></code> and <code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code> are returned as they are.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>connectivity</strong> – <p>the coupling graph of the device, as any of</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">None</span></code>: all-to-all;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code>: qubit <code class="docutils literal notranslate"><span class="pre">q</span></code> next to <code class="docutils literal notranslate"><span class="pre">q</span> <span class="pre">+</span> <span class="pre">1</span></code>;</p></li>
+<li><p>a graph: a <code class="docutils literal notranslate"><span class="pre">networkx.Graph</span></code> (anything with <code class="docutils literal notranslate"><span class="pre">.edges</span></code>) or a
+<code class="docutils literal notranslate"><span class="pre">rustworkx.PyGraph</span></code> (anything with <code class="docutils literal notranslate"><span class="pre">.edge_list()</span></code>);</p></li>
+<li><p>an adjacency mapping <code class="docutils literal notranslate"><span class="pre">{q:</span> <span class="pre">[neighbours</span> <span class="pre">of</span> <span class="pre">q],</span> <span class="pre">...}</span></code>;</p></li>
+<li><p>the edges <code class="docutils literal notranslate"><span class="pre">[(q0,</span> <span class="pre">q1),</span> <span class="pre">...]</span></code>.</p></li>
+</ul>
+<p>The nodes are the qubit indices of the Pauli strings, so they must
+be non-negative integers. Directions, repeated edges and self-loops
+are ignored.</p>
+</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – on an unknown name, or on an edge that is not a pair.</p></li>
+<li><p><strong>TypeError</strong> – on a node that is not a non-negative integer.</p></li>
 </ul>
 </dd>
 </dl>
@@ -638,30 +677,6 @@ other syntheses are checked against, so its head is left as built.</p>
 <span class="sig-name descname"><span class="pre">optimize</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ClassVar</span><span class="p"><span class="pre">[</span></span><span class="pre">bool</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></span><a class="headerlink" href="#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis.optimize" title="Link to this definition">¶</a></dt>
 <dd><p>Whether <code class="xref py py-meth docutils literal notranslate"><span class="pre">synthesize()</span></code> cleans the head up with
 <a class="reference internal" href="#mpstab.qpu.synthesis.optimize.optimize_head" title="mpstab.qpu.synthesis.optimize.optimize_head"><code class="xref py py-func docutils literal notranslate"><span class="pre">optimize_head()</span></code></a>.</p>
-</dd></dl>
-
-</dd></dl>
-
-<p id="module-mpstab.qpu.synthesis.best">Head synthesis by a portfolio: run several synthesisers, keep the shortest head.</p>
-<dl class="py class">
-<dt class="sig sig-object py" id="mpstab.qpu.synthesis.best.BestSynthesis">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.best.</span></span><span class="sig-name descname"><span class="pre">BestSynthesis</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">candidates</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">tuple</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">(ExtractionSynthesis(connectivity=None,</span> <span class="pre">restarts=8,</span> <span class="pre">seed=0,</span> <span class="pre">beam_width=0,</span> <span class="pre">beam_branch=3),</span> <span class="pre">ExtractionSynthesis(connectivity=None,</span> <span class="pre">restarts=32,</span> <span class="pre">seed=1,</span> <span class="pre">beam_width=0,</span> <span class="pre">beam_branch=3),</span> <span class="pre">RustiqSynthesis(metric='count',</span> <span class="pre">preserve_order=True,</span> <span class="pre">nshuffles=20),</span> <span class="pre">RustiqSynthesis(metric='depth',</span> <span class="pre">preserve_order=True,</span> <span class="pre">nshuffles=20))</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/best.html#BestSynthesis"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.best.BestSynthesis" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference internal" href="#mpstab.qpu.synthesis.abstract.HeadSynthesis" title="mpstab.qpu.synthesis.abstract.HeadSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">HeadSynthesis</span></code></a></p>
-<p>Run every synthesiser of <code class="docutils literal notranslate"><span class="pre">candidates</span></code> and keep the head with the fewest
-two-qubit gates, then the lowest two-qubit depth, then the fewest gates.
-A candidate whose optional dependency is missing is skipped.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>candidates</strong> – the synthesisers to try. By default extraction, as is and
-with many more restarts, and rustiq with qubit shuffles for both of
-its metrics; it is never worse than any of them.</p>
-</dd>
-</dl>
-<dl class="py attribute">
-<dt class="sig sig-object py" id="mpstab.qpu.synthesis.best.BestSynthesis.name">
-<span class="sig-name descname"><span class="pre">name</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ClassVar</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'best'</span></span><a class="headerlink" href="#mpstab.qpu.synthesis.best.BestSynthesis.name" title="Link to this definition">¶</a></dt>
-<dd><p>Short name, reported as
-<a class="reference internal" href="evolutors.html#mpstab.evolutors.hqsmpo.ResynthesizedHead.method" title="mpstab.evolutors.hqsmpo.ResynthesizedHead.method"><code class="xref py py-attr docutils literal notranslate"><span class="pre">method</span></code></a>.</p>
 </dd></dl>
 
 </dd></dl>
@@ -804,6 +819,56 @@ Clifford part scrambles the dressed rotations are better served by such a
 prefix than by synthesising the whole head; shallow ones by a short prefix or
 none. <a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.original_then_extraction" title="mpstab.qpu.synthesis.hybrid.original_then_extraction"><code class="xref py py-func docutils literal notranslate"><span class="pre">original_then_extraction()</span></code></a> tries several prefixes and keeps the
 shortest head.</p>
+<p><a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.OriginalSynthesis" title="mpstab.qpu.synthesis.hybrid.OriginalSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">OriginalSynthesis</span></code></a> (<code class="docutils literal notranslate"><span class="pre">&quot;original&quot;</span></code>) runs the original circuit up to the
+cut as the head, without competing with any synthesis.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="mpstab.qpu.synthesis.hybrid.OriginalSynthesis">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.hybrid.</span></span><span class="sig-name descname"><span class="pre">OriginalSynthesis</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">absorb</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/hybrid.html#OriginalSynthesis"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.hybrid.OriginalSynthesis" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#mpstab.qpu.synthesis.abstract.HeadSynthesis" title="mpstab.qpu.synthesis.abstract.HeadSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">HeadSynthesis</span></code></a></p>
+<p>The original circuit up to the cut as the head, not resynthesised: the
+device runs the circuit’s own gates, the magic gates outside the light cone
+dropped, and the residual undoes their Clifford gates.</p>
+<p>It is chosen as is, not compared with any synthesis, e.g. for a circuit
+native to the device, whose structure the compiler handles better than a
+resynthesis of the dressed strings. It needs the circuit, not only its
+dressed rotations, so it is built by
+<a class="reference internal" href="evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.resynthesize_head" title="mpstab.evolutors.hqsmpo.HQSMPO.resynthesize_head"><code class="xref py py-meth docutils literal notranslate"><span class="pre">resynthesize_head()</span></code></a> and has no
+<code class="xref py py-meth docutils literal notranslate"><span class="pre">synthesize()</span></code>. In a list of syntheses it competes with the others like
+any of them.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>absorb</strong> – clean the head up with
+<a class="reference internal" href="#mpstab.qpu.synthesis.optimize.optimize_head" title="mpstab.qpu.synthesis.optimize.optimize_head"><code class="xref py py-func docutils literal notranslate"><span class="pre">optimize_head()</span></code></a>: the Clifford
+gates with no magic gate in their future move into the residual,
+equal gates that meet cancel and one-qubit Clifford gates are
+rewritten. <code class="docutils literal notranslate"><span class="pre">False</span></code> runs the gates exactly as in the circuit.</p>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.qpu.synthesis.hybrid.OriginalSynthesis.head">
+<span class="sig-name descname"><span class="pre">head</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">circuit</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cut_index</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">keep</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span></span></span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/hybrid.html#OriginalSynthesis.head"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.hybrid.OriginalSynthesis.head" title="Link to this definition">¶</a></dt>
+<dd><p><code class="docutils literal notranslate"><span class="pre">(head,</span> <span class="pre">residual)</span></code> of the circuit cut after its <code class="docutils literal notranslate"><span class="pre">cut_index</span></code>-th magic
+gate, see <a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.original_head" title="mpstab.qpu.synthesis.hybrid.original_head"><code class="xref py py-func docutils literal notranslate"><span class="pre">original_head()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>circuit</strong> – the partitioned circuit, from <a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.circuit_gates" title="mpstab.qpu.synthesis.hybrid.circuit_gates"><code class="xref py py-func docutils literal notranslate"><span class="pre">circuit_gates()</span></code></a>.</p></li>
+<li><p><strong>cut_index</strong> – magic gates in the head.</p></li>
+<li><p><strong>keep</strong> – indices of the magic gates to keep (<code class="docutils literal notranslate"><span class="pre">None</span></code>: all).</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="mpstab.qpu.synthesis.hybrid.OriginalSynthesis.name">
+<span class="sig-name descname"><span class="pre">name</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ClassVar</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'original'</span></span><a class="headerlink" href="#mpstab.qpu.synthesis.hybrid.OriginalSynthesis.name" title="Link to this definition">¶</a></dt>
+<dd><p>Short name, reported as
+<a class="reference internal" href="evolutors.html#mpstab.evolutors.hqsmpo.ResynthesizedHead.method" title="mpstab.evolutors.hqsmpo.ResynthesizedHead.method"><code class="xref py py-attr docutils literal notranslate"><span class="pre">method</span></code></a>.</p>
+</dd></dl>
+
+</dd></dl>
+
 <dl class="py function">
 <dt class="sig sig-object py" id="mpstab.qpu.synthesis.hybrid.circuit_gates">
 <span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.hybrid.</span></span><span class="sig-name descname"><span class="pre">circuit_gates</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">clifford_queue</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">magic_gates</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">angles</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/hybrid.html#circuit_gates"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.hybrid.circuit_gates" title="Link to this definition">¶</a></dt>
@@ -967,20 +1032,14 @@ does, found by multiplying in commuting group elements greedily.</p>
 
 <p id="module-mpstab.qpu.synthesis.paulis">Single- and two-qubit Pauli algebra on small integer codes, shared by the
 synthesisers.</p>
-<p>A single-qubit Pauli is a code <code class="docutils literal notranslate"><span class="pre">x</span> <span class="pre">|</span> <span class="pre">z</span> <span class="pre">&lt;&lt;</span> <span class="pre">1</span></code>: <code class="docutils literal notranslate"><span class="pre">0</span></code> is <code class="docutils literal notranslate"><span class="pre">I</span></code>, <code class="docutils literal notranslate"><span class="pre">1</span></code> <code class="docutils literal notranslate"><span class="pre">X</span></code>,
-<code class="docutils literal notranslate"><span class="pre">2</span></code> <code class="docutils literal notranslate"><span class="pre">Z</span></code> and <code class="docutils literal notranslate"><span class="pre">3</span></code> <code class="docutils literal notranslate"><span class="pre">Y</span></code>, so that the product of two Paulis, up to a phase,
-is the XOR of their codes. A Pauli on an ordered pair of qubits <code class="docutils literal notranslate"><span class="pre">(a,</span> <span class="pre">b)</span></code> is
-the code <code class="docutils literal notranslate"><span class="pre">code_a</span> <span class="pre">+</span> <span class="pre">4</span> <span class="pre">*</span> <span class="pre">code_b</span></code>.</p>
+<p>A single-qubit Pauli is its symplectic code
+(<a class="reference internal" href="pauli.html#mpstab.pauli.SYMPLECTIC_CODES" title="mpstab.pauli.SYMPLECTIC_CODES"><code class="xref py py-data docutils literal notranslate"><span class="pre">SYMPLECTIC_CODES</span></code></a>), so that the product of two Paulis,
+up to a phase, is the XOR of their codes. A Pauli on an ordered pair of qubits
+<code class="docutils literal notranslate"><span class="pre">(a,</span> <span class="pre">b)</span></code> is the code <code class="docutils literal notranslate"><span class="pre">code_a</span> <span class="pre">+</span> <span class="pre">4</span> <span class="pre">*</span> <span class="pre">code_b</span></code>.</p>
 <p>The two-qubit Cliffords the synthesisers place are the controlled Paulis
 <code class="docutils literal notranslate"><span class="pre">C(A,</span> <span class="pre">B)</span> <span class="pre">=</span> <span class="pre">(I</span> <span class="pre">+</span> <span class="pre">A_a)</span> <span class="pre">/</span> <span class="pre">2</span> <span class="pre">+</span> <span class="pre">(I</span> <span class="pre">-</span> <span class="pre">A_a)</span> <span class="pre">/</span> <span class="pre">2</span> <span class="pre">B_b</span></code>, one for every pair of
 non-identity <code class="docutils literal notranslate"><span class="pre">A,</span> <span class="pre">B</span></code>: the CNOT is <code class="docutils literal notranslate"><span class="pre">C(Z,</span> <span class="pre">X)</span></code>, the CZ <code class="docutils literal notranslate"><span class="pre">C(Z,</span> <span class="pre">Z)</span></code>. Up to
 single-qubit Cliffords they are all the CNOT, and each is its own inverse.</p>
-<dl class="py data">
-<dt class="sig sig-object py" id="mpstab.qpu.synthesis.paulis.CODE">
-<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.paulis.</span></span><span class="sig-name descname"><span class="pre">CODE</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'I':</span> <span class="pre">0,</span> <span class="pre">'X':</span> <span class="pre">1,</span> <span class="pre">'Y':</span> <span class="pre">3,</span> <span class="pre">'Z':</span> <span class="pre">2}</span></span><a class="headerlink" href="#mpstab.qpu.synthesis.paulis.CODE" title="Link to this definition">¶</a></dt>
-<dd><p>Code of each Pauli label, and back.</p>
-</dd></dl>
-
 <dl class="py data">
 <dt class="sig sig-object py" id="mpstab.qpu.synthesis.paulis.CONTROLLED_PAULIS">
 <span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.paulis.</span></span><span class="sig-name descname"><span class="pre">CONTROLLED_PAULIS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">((1,</span> <span class="pre">1),</span> <span class="pre">(1,</span> <span class="pre">2),</span> <span class="pre">(1,</span> <span class="pre">3),</span> <span class="pre">(2,</span> <span class="pre">1),</span> <span class="pre">(2,</span> <span class="pre">2),</span> <span class="pre">(2,</span> <span class="pre">3),</span> <span class="pre">(3,</span> <span class="pre">1),</span> <span class="pre">(3,</span> <span class="pre">2),</span> <span class="pre">(3,</span> <span class="pre">3))</span></span><a class="headerlink" href="#mpstab.qpu.synthesis.paulis.CONTROLLED_PAULIS" title="Link to this definition">¶</a></dt>
@@ -2230,15 +2289,12 @@ counts in.</p>
 </ul>
 </li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.extraction.connectivity_distances"><code class="docutils literal notranslate"><span class="pre">connectivity_distances()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.qpu.synthesis.extraction.connectivity_edges"><code class="docutils literal notranslate"><span class="pre">connectivity_edges()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.extraction.extract"><code class="docutils literal notranslate"><span class="pre">extract()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.extraction.merge_rotations"><code class="docutils literal notranslate"><span class="pre">merge_rotations()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis"><code class="docutils literal notranslate"><span class="pre">CnotLadderSynthesis</span></code></a><ul>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis.name"><code class="docutils literal notranslate"><span class="pre">CnotLadderSynthesis.name</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis.optimize"><code class="docutils literal notranslate"><span class="pre">CnotLadderSynthesis.optimize</span></code></a></li>
-</ul>
-</li>
-<li><a class="reference internal" href="#mpstab.qpu.synthesis.best.BestSynthesis"><code class="docutils literal notranslate"><span class="pre">BestSynthesis</span></code></a><ul>
-<li><a class="reference internal" href="#mpstab.qpu.synthesis.best.BestSynthesis.name"><code class="docutils literal notranslate"><span class="pre">BestSynthesis.name</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.search.SearchSynthesis"><code class="docutils literal notranslate"><span class="pre">SearchSynthesis</span></code></a><ul>
@@ -2255,6 +2311,11 @@ counts in.</p>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.blocks.collect_blocks"><code class="docutils literal notranslate"><span class="pre">collect_blocks()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.blocks.consolidate_blocks"><code class="docutils literal notranslate"><span class="pre">consolidate_blocks()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.blocks.minimum_cnots"><code class="docutils literal notranslate"><span class="pre">minimum_cnots()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.OriginalSynthesis"><code class="docutils literal notranslate"><span class="pre">OriginalSynthesis</span></code></a><ul>
+<li><a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.OriginalSynthesis.head"><code class="docutils literal notranslate"><span class="pre">OriginalSynthesis.head()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.OriginalSynthesis.name"><code class="docutils literal notranslate"><span class="pre">OriginalSynthesis.name</span></code></a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.circuit_gates"><code class="docutils literal notranslate"><span class="pre">circuit_gates()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.original_head"><code class="docutils literal notranslate"><span class="pre">original_head()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.hybrid.original_then_extraction"><code class="docutils literal notranslate"><span class="pre">original_then_extraction()</span></code></a></li>
@@ -2272,7 +2333,6 @@ counts in.</p>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.stabilizers.anticommute"><code class="docutils literal notranslate"><span class="pre">anticommute()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.stabilizers.apply_named_gate"><code class="docutils literal notranslate"><span class="pre">apply_named_gate()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.stabilizers.multiply"><code class="docutils literal notranslate"><span class="pre">multiply()</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.qpu.synthesis.paulis.CODE"><code class="docutils literal notranslate"><span class="pre">CODE</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.paulis.CONTROLLED_PAULIS"><code class="docutils literal notranslate"><span class="pre">CONTROLLED_PAULIS</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.paulis.PAIR_WEIGHT_CHANGE"><code class="docutils literal notranslate"><span class="pre">PAIR_WEIGHT_CHANGE</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.paulis.PHASE"><code class="docutils literal notranslate"><span class="pre">PHASE</span></code></a></li>
