@@ -308,7 +308,9 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">numbers</span><span class="w"> </span><span class="kn">import</span> <span class="n">Integral</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -360,35 +362,101 @@
 <span class="n">_KEEP_FIRST</span> <span class="o">=</span> <span class="n">_keep_first_table</span><span class="p">()</span>
 
 
-<div class="viewcode-block" id="connectivity_distances">
-<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.extraction.connectivity_distances">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">connectivity_distances</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+<div class="viewcode-block" id="connectivity_edges">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.extraction.connectivity_edges">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">connectivity_edges</span><span class="p">(</span><span class="n">connectivity</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    All-pairs distances of a device connectivity, as a ``nqubits x nqubits``</span>
-<span class="sd">    array, or ``None`` for all-to-all.</span>
+<span class="sd">    The edges of a device connectivity, as a sorted tuple of ``(q0, q1)`` with</span>
+<span class="sd">    ``q0 &lt; q1`` (hashable, and the same for every way of writing one graph).</span>
+<span class="sd">    ``None`` and ``&quot;line&quot;`` are returned as they are.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        connectivity: ``None`` (all-to-all), ``&quot;line&quot;`` (qubit ``q`` next to</span>
-<span class="sd">            ``q + 1``), or the edges ``[(q0, q1), ...]`` of the coupling graph.</span>
-<span class="sd">        nqubits: number of qubits.</span>
+<span class="sd">        connectivity: the coupling graph of the device, as any of</span>
+
+<span class="sd">            - ``None``: all-to-all;</span>
+<span class="sd">            - ``&quot;line&quot;``: qubit ``q`` next to ``q + 1``;</span>
+<span class="sd">            - a graph: a ``networkx.Graph`` (anything with ``.edges``) or a</span>
+<span class="sd">              ``rustworkx.PyGraph`` (anything with ``.edge_list()``);</span>
+<span class="sd">            - an adjacency mapping ``{q: [neighbours of q], ...}``;</span>
+<span class="sd">            - the edges ``[(q0, q1), ...]``.</span>
+
+<span class="sd">            The nodes are the qubit indices of the Pauli strings, so they must</span>
+<span class="sd">            be non-negative integers. Directions, repeated edges and self-loops</span>
+<span class="sd">            are ignored.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: on an unknown name, or on an edge that is not a pair.</span>
+<span class="sd">        TypeError: on a node that is not a non-negative integer.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">connectivity</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
         <span class="k">if</span> <span class="n">connectivity</span> <span class="o">!=</span> <span class="s2">&quot;line&quot;</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Unknown connectivity </span><span class="si">{</span><span class="n">connectivity</span><span class="si">!r}</span><span class="s2">: use &#39;line&#39; or a list of edges.&quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;Unknown connectivity </span><span class="si">{</span><span class="n">connectivity</span><span class="si">!r}</span><span class="s2">: use &#39;line&#39;, a graph, &quot;</span>
+                <span class="s2">&quot;an adjacency mapping or a list of edges.&quot;</span>
             <span class="p">)</span>
-        <span class="n">edges</span> <span class="o">=</span> <span class="p">[(</span><span class="n">q</span><span class="p">,</span> <span class="n">q</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nqubits</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)]</span>
+        <span class="k">return</span> <span class="n">connectivity</span>
+    <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="s2">&quot;edge_list&quot;</span><span class="p">):</span>  <span class="c1"># rustworkx</span>
+        <span class="n">pairs</span> <span class="o">=</span> <span class="n">connectivity</span><span class="o">.</span><span class="n">edge_list</span><span class="p">()</span>
+    <span class="k">elif</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="s2">&quot;edges&quot;</span><span class="p">):</span>  <span class="c1"># networkx</span>
+        <span class="n">edges</span> <span class="o">=</span> <span class="n">connectivity</span><span class="o">.</span><span class="n">edges</span>
+        <span class="n">pairs</span> <span class="o">=</span> <span class="n">edges</span><span class="p">()</span> <span class="k">if</span> <span class="nb">callable</span><span class="p">(</span><span class="n">edges</span><span class="p">)</span> <span class="k">else</span> <span class="n">edges</span>
+    <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+        <span class="n">pairs</span> <span class="o">=</span> <span class="p">[(</span><span class="n">q</span><span class="p">,</span> <span class="n">other</span><span class="p">)</span> <span class="k">for</span> <span class="n">q</span><span class="p">,</span> <span class="n">others</span> <span class="ow">in</span> <span class="n">connectivity</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">for</span> <span class="n">other</span> <span class="ow">in</span> <span class="n">others</span><span class="p">]</span>
     <span class="k">else</span><span class="p">:</span>
-        <span class="n">edges</span> <span class="o">=</span> <span class="p">[</span><span class="nb">tuple</span><span class="p">(</span><span class="n">edge</span><span class="p">)</span> <span class="k">for</span> <span class="n">edge</span> <span class="ow">in</span> <span class="n">connectivity</span><span class="p">]</span>
-    <span class="n">neighbours</span> <span class="o">=</span> <span class="p">[[]</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nqubits</span><span class="p">)]</span>
+        <span class="n">pairs</span> <span class="o">=</span> <span class="n">connectivity</span>
+
+    <span class="n">edges</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+    <span class="k">for</span> <span class="n">pair</span> <span class="ow">in</span> <span class="n">pairs</span><span class="p">:</span>
+        <span class="n">pair</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">pair</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">pair</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;A connectivity edge must be a pair of qubits: </span><span class="si">{</span><span class="n">pair</span><span class="si">!r}</span><span class="s2">.&quot;</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">pair</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">Integral</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span> <span class="ow">or</span> <span class="n">node</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;Connectivity node </span><span class="si">{</span><span class="n">node</span><span class="si">!r}</span><span class="s2"> is not a qubit index: relabel &quot;</span>
+                    <span class="s2">&quot;the graph with the integers 0, 1, ... numbering the qubits &quot;</span>
+                    <span class="s2">&quot;of the circuit (e.g. networkx.relabel_nodes).&quot;</span>
+                <span class="p">)</span>
+        <span class="n">q0</span><span class="p">,</span> <span class="n">q1</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">node</span><span class="p">)</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">pair</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">q0</span> <span class="o">!=</span> <span class="n">q1</span><span class="p">:</span>
+            <span class="n">edges</span><span class="o">.</span><span class="n">add</span><span class="p">((</span><span class="n">q0</span><span class="p">,</span> <span class="n">q1</span><span class="p">))</span>
+    <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">edges</span><span class="p">))</span></div>
+
+
+
+<div class="viewcode-block" id="connectivity_distances">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.extraction.connectivity_distances">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">connectivity_distances</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    All-pairs distances of a device connectivity between the first ``nqubits``</span>
+<span class="sd">    qubits, as a ``nqubits x nqubits`` array, or ``None`` for all-to-all.</span>
+
+<span class="sd">    The device may have more qubits than the circuit: the circuit sits on the</span>
+<span class="sd">    nodes ``0 .. nqubits - 1`` and the distances may run through the others.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        connectivity: anything :func:`connectivity_edges` accepts: ``None``,</span>
+<span class="sd">            ``&quot;line&quot;``, a graph, an adjacency mapping or a list of edges.</span>
+<span class="sd">        nqubits: number of qubits of the circuit.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: if two qubits of the circuit are not joined by any path.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">edges</span> <span class="o">=</span> <span class="n">connectivity_edges</span><span class="p">(</span><span class="n">connectivity</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">edges</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">edges</span> <span class="o">==</span> <span class="s2">&quot;line&quot;</span><span class="p">:</span>
+        <span class="n">edges</span> <span class="o">=</span> <span class="p">[(</span><span class="n">q</span><span class="p">,</span> <span class="n">q</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nqubits</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)]</span>
+    <span class="n">n_nodes</span> <span class="o">=</span> <span class="nb">max</span><span class="p">([</span><span class="n">nqubits</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="n">q1</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">q1</span> <span class="ow">in</span> <span class="n">edges</span><span class="p">])</span>
+    <span class="n">neighbours</span> <span class="o">=</span> <span class="p">[[]</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_nodes</span><span class="p">)]</span>
     <span class="k">for</span> <span class="n">q0</span><span class="p">,</span> <span class="n">q1</span> <span class="ow">in</span> <span class="n">edges</span><span class="p">:</span>
         <span class="n">neighbours</span><span class="p">[</span><span class="n">q0</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">q1</span><span class="p">)</span>
         <span class="n">neighbours</span><span class="p">[</span><span class="n">q1</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">q0</span><span class="p">)</span>
     <span class="n">distances</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">source</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nqubits</span><span class="p">):</span>
-        <span class="n">row</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">nqubits</span>
+        <span class="n">row</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">n_nodes</span>
         <span class="n">row</span><span class="p">[</span><span class="n">source</span><span class="p">]</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="n">frontier</span> <span class="o">=</span> <span class="p">[</span><span class="n">source</span><span class="p">]</span>
         <span class="k">while</span> <span class="n">frontier</span><span class="p">:</span>
@@ -399,8 +467,13 @@
                         <span class="n">row</span><span class="p">[</span><span class="n">other</span><span class="p">]</span> <span class="o">=</span> <span class="n">row</span><span class="p">[</span><span class="n">qubit</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span>
                         <span class="n">following</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
             <span class="n">frontier</span> <span class="o">=</span> <span class="n">following</span>
+        <span class="n">row</span> <span class="o">=</span> <span class="n">row</span><span class="p">[:</span><span class="n">nqubits</span><span class="p">]</span>
         <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">d</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">row</span><span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;The connectivity graph is not connected.&quot;</span><span class="p">)</span>
+            <span class="n">unreachable</span> <span class="o">=</span> <span class="n">row</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">&quot;The connectivity graph is not connected: no path between &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;qubits </span><span class="si">{</span><span class="n">source</span><span class="si">}</span><span class="s2"> and </span><span class="si">{</span><span class="n">unreachable</span><span class="si">}</span><span class="s2"> of the </span><span class="si">{</span><span class="n">nqubits</span><span class="si">}</span><span class="s2">-qubit circuit.&quot;</span>
+            <span class="p">)</span>
         <span class="n">distances</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">distances</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span></div>
 
@@ -966,10 +1039,12 @@
 <span class="sd">    stabilizer drops from the rotation.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">        connectivity: ``None`` (all-to-all), ``&quot;line&quot;``, or the edges</span>
-<span class="sd">            ``[(q0, q1), ...]`` of the device coupling graph, in the qubit</span>
-<span class="sd">            numbering of the strings. A CNOT between distant qubits is charged</span>
-<span class="sd">            the SWAPs that route it.</span>
+<span class="sd">        connectivity: the coupling graph of the device, in the qubit numbering</span>
+<span class="sd">            of the strings: ``None`` (all-to-all), ``&quot;line&quot;``, a graph (e.g. a</span>
+<span class="sd">            ``networkx.Graph``), an adjacency mapping or the edges</span>
+<span class="sd">            ``[(q0, q1), ...]``, see :func:`connectivity_edges`. The device may</span>
+<span class="sd">            have more qubits than the circuit. A CNOT between distant qubits is</span>
+<span class="sd">            charged the SWAPs that route it.</span>
 <span class="sd">        restarts: randomised runs on top of the deterministic ones; the</span>
 <span class="sd">            cheapest head is kept.</span>
 <span class="sd">        seed: seed of the randomised runs.</span>
@@ -988,11 +1063,9 @@
     <span class="n">name</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;extraction&quot;</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-        <span class="n">connectivity</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">connectivity</span>
-        <span class="k">if</span> <span class="n">connectivity</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-            <span class="c1"># hashable, so the instance can key the resynthesis cache</span>
-            <span class="n">connectivity</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">tuple</span><span class="p">(</span><span class="n">edge</span><span class="p">)</span> <span class="k">for</span> <span class="n">edge</span> <span class="ow">in</span> <span class="n">connectivity</span><span class="p">)</span>
-            <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;connectivity&quot;</span><span class="p">,</span> <span class="n">connectivity</span><span class="p">)</span>
+        <span class="c1"># a canonical tuple of edges whatever the input (graph, mapping, list):</span>
+        <span class="c1"># hashable, so the instance can key the resynthesis cache</span>
+        <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;connectivity&quot;</span><span class="p">,</span> <span class="n">connectivity_edges</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">connectivity</span><span class="p">))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_synthesize</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">extract</span><span class="p">(</span>

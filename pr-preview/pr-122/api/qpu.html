@@ -533,10 +533,12 @@ stabilizer drops from the rotation.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>connectivity</strong> – <code class="docutils literal notranslate"><span class="pre">None</span></code> (all-to-all), <code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code>, or the edges
-<code class="docutils literal notranslate"><span class="pre">[(q0,</span> <span class="pre">q1),</span> <span class="pre">...]</span></code> of the device coupling graph, in the qubit
-numbering of the strings. A CNOT between distant qubits is charged
-the SWAPs that route it.</p></li>
+<li><p><strong>connectivity</strong> – the coupling graph of the device, in the qubit numbering
+of the strings: <code class="docutils literal notranslate"><span class="pre">None</span></code> (all-to-all), <code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code>, a graph (e.g. a
+<code class="docutils literal notranslate"><span class="pre">networkx.Graph</span></code>), an adjacency mapping or the edges
+<code class="docutils literal notranslate"><span class="pre">[(q0,</span> <span class="pre">q1),</span> <span class="pre">...]</span></code>, see <a class="reference internal" href="#mpstab.qpu.synthesis.extraction.connectivity_edges" title="mpstab.qpu.synthesis.extraction.connectivity_edges"><code class="xref py py-func docutils literal notranslate"><span class="pre">connectivity_edges()</span></code></a>. The device may
+have more qubits than the circuit. A CNOT between distant qubits is
+charged the SWAPs that route it.</p></li>
 <li><p><strong>restarts</strong> – randomised runs on top of the deterministic ones; the
 cheapest head is kept.</p></li>
 <li><p><strong>seed</strong> – seed of the randomised runs.</p></li>
@@ -559,14 +561,50 @@ gates at every step. Slower, and never worse.</p></li>
 <dl class="py function">
 <dt class="sig sig-object py" id="mpstab.qpu.synthesis.extraction.connectivity_distances">
 <span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.extraction.</span></span><span class="sig-name descname"><span class="pre">connectivity_distances</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">connectivity</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/extraction.html#connectivity_distances"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.extraction.connectivity_distances" title="Link to this definition">¶</a></dt>
-<dd><p>All-pairs distances of a device connectivity, as a <code class="docutils literal notranslate"><span class="pre">nqubits</span> <span class="pre">x</span> <span class="pre">nqubits</span></code>
-array, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for all-to-all.</p>
+<dd><p>All-pairs distances of a device connectivity between the first <code class="docutils literal notranslate"><span class="pre">nqubits</span></code>
+qubits, as a <code class="docutils literal notranslate"><span class="pre">nqubits</span> <span class="pre">x</span> <span class="pre">nqubits</span></code> array, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for all-to-all.</p>
+<p>The device may have more qubits than the circuit: the circuit sits on the
+nodes <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">..</span> <span class="pre">nqubits</span> <span class="pre">-</span> <span class="pre">1</span></code> and the distances may run through the others.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>connectivity</strong> – <code class="docutils literal notranslate"><span class="pre">None</span></code> (all-to-all), <code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code> (qubit <code class="docutils literal notranslate"><span class="pre">q</span></code> next to
-<code class="docutils literal notranslate"><span class="pre">q</span> <span class="pre">+</span> <span class="pre">1</span></code>), or the edges <code class="docutils literal notranslate"><span class="pre">[(q0,</span> <span class="pre">q1),</span> <span class="pre">...]</span></code> of the coupling graph.</p></li>
-<li><p><strong>nqubits</strong> – number of qubits.</p></li>
+<li><p><strong>connectivity</strong> – anything <a class="reference internal" href="#mpstab.qpu.synthesis.extraction.connectivity_edges" title="mpstab.qpu.synthesis.extraction.connectivity_edges"><code class="xref py py-func docutils literal notranslate"><span class="pre">connectivity_edges()</span></code></a> accepts: <code class="docutils literal notranslate"><span class="pre">None</span></code>,
+<code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code>, a graph, an adjacency mapping or a list of edges.</p></li>
+<li><p><strong>nqubits</strong> – number of qubits of the circuit.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><strong>ValueError</strong> – if two qubits of the circuit are not joined by any path.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.qpu.synthesis.extraction.connectivity_edges">
+<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.extraction.</span></span><span class="sig-name descname"><span class="pre">connectivity_edges</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">connectivity</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/extraction.html#connectivity_edges"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.extraction.connectivity_edges" title="Link to this definition">¶</a></dt>
+<dd><p>The edges of a device connectivity, as a sorted tuple of <code class="docutils literal notranslate"><span class="pre">(q0,</span> <span class="pre">q1)</span></code> with
+<code class="docutils literal notranslate"><span class="pre">q0</span> <span class="pre">&lt;</span> <span class="pre">q1</span></code> (hashable, and the same for every way of writing one graph).
+<code class="docutils literal notranslate"><span class="pre">None</span></code> and <code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code> are returned as they are.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>connectivity</strong> – <p>the coupling graph of the device, as any of</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">None</span></code>: all-to-all;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;line&quot;</span></code>: qubit <code class="docutils literal notranslate"><span class="pre">q</span></code> next to <code class="docutils literal notranslate"><span class="pre">q</span> <span class="pre">+</span> <span class="pre">1</span></code>;</p></li>
+<li><p>a graph: a <code class="docutils literal notranslate"><span class="pre">networkx.Graph</span></code> (anything with <code class="docutils literal notranslate"><span class="pre">.edges</span></code>) or a
+<code class="docutils literal notranslate"><span class="pre">rustworkx.PyGraph</span></code> (anything with <code class="docutils literal notranslate"><span class="pre">.edge_list()</span></code>);</p></li>
+<li><p>an adjacency mapping <code class="docutils literal notranslate"><span class="pre">{q:</span> <span class="pre">[neighbours</span> <span class="pre">of</span> <span class="pre">q],</span> <span class="pre">...}</span></code>;</p></li>
+<li><p>the edges <code class="docutils literal notranslate"><span class="pre">[(q0,</span> <span class="pre">q1),</span> <span class="pre">...]</span></code>.</p></li>
+</ul>
+<p>The nodes are the qubit indices of the Pauli strings, so they must
+be non-negative integers. Directions, repeated edges and self-loops
+are ignored.</p>
+</p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>ValueError</strong> – on an unknown name, or on an edge that is not a pair.</p></li>
+<li><p><strong>TypeError</strong> – on a node that is not a non-negative integer.</p></li>
 </ul>
 </dd>
 </dl>
@@ -2138,6 +2176,7 @@ counts in.</p>
 </ul>
 </li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.extraction.connectivity_distances"><code class="docutils literal notranslate"><span class="pre">connectivity_distances()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.qpu.synthesis.extraction.connectivity_edges"><code class="docutils literal notranslate"><span class="pre">connectivity_edges()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.extraction.extract"><code class="docutils literal notranslate"><span class="pre">extract()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.extraction.merge_rotations"><code class="docutils literal notranslate"><span class="pre">merge_rotations()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis"><code class="docutils literal notranslate"><span class="pre">CnotLadderSynthesis</span></code></a><ul>

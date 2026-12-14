@@ -319,7 +319,11 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">SYMPLECTIC_CODES</span><span class="p">,</span> <span class="n">SYMPLECTIC_LABELS</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">HeadSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.blocks</span><span class="w"> </span><span class="kn">import</span> <span class="n">consolidate_blocks</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.extraction</span><span class="w"> </span><span class="kn">import</span> <span class="n">connectivity_distances</span><span class="p">,</span> <span class="n">extract</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.extraction</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">connectivity_distances</span><span class="p">,</span>
+    <span class="n">connectivity_edges</span><span class="p">,</span>
+    <span class="n">extract</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.optimize</span><span class="w"> </span><span class="kn">import</span> <span class="n">optimize_head</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.stabilizers</span><span class="w"> </span><span class="kn">import</span> <span class="n">StabilizerGroup</span><span class="p">,</span> <span class="n">apply_named_gate</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -514,10 +518,7 @@
     <span class="n">name</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;search&quot;</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-        <span class="n">connectivity</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">connectivity</span>
-        <span class="k">if</span> <span class="n">connectivity</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">connectivity</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-            <span class="n">connectivity</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">tuple</span><span class="p">(</span><span class="n">edge</span><span class="p">)</span> <span class="k">for</span> <span class="n">edge</span> <span class="ow">in</span> <span class="n">connectivity</span><span class="p">)</span>
-            <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;connectivity&quot;</span><span class="p">,</span> <span class="n">connectivity</span><span class="p">)</span>
+        <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">&quot;connectivity&quot;</span><span class="p">,</span> <span class="n">connectivity_edges</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">connectivity</span><span class="p">))</span>
 
 <div class="viewcode-block" id="SearchSynthesis.initial">
 <a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.search.SearchSynthesis.initial">[docs]</a>
