@@ -823,7 +823,8 @@ cut as the head, without competing with any synthesis.</p>
 <dl class="py class">
 <dt class="sig sig-object py" id="mpstab.qpu.synthesis.hybrid.OriginalSynthesis">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.hybrid.</span></span><span class="sig-name descname"><span class="pre">OriginalSynthesis</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">absorb</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/hybrid.html#OriginalSynthesis"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.hybrid.OriginalSynthesis" title="Link to this definition">¶</a></dt>
-<dd><p>The original circuit up to the cut as the head, not resynthesised: the
+<dd><p>Bases: <a class="reference internal" href="#mpstab.qpu.synthesis.abstract.HeadSynthesis" title="mpstab.qpu.synthesis.abstract.HeadSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">HeadSynthesis</span></code></a></p>
+<p>The original circuit up to the cut as the head, not resynthesised: the
 device runs the circuit’s own gates, the magic gates outside the light cone
 dropped, and the residual undoes their Clifford gates.</p>
 <p>It is chosen as is, not compared with any synthesis, e.g. for a circuit
