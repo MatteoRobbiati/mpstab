@@ -308,7 +308,7 @@
 
 <span class="sd">A synthesiser is a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`</span>
 <span class="sd">holding its own options. The head runs on ``|0...0&gt;`` and only the state it</span>
-<span class="sd">prepares matters, which the synthesisers use. Four are available:</span>
+<span class="sd">prepares matters, which the synthesisers use. Five are available:</span>
 
 <span class="sd">- :class:`~mpstab.qpu.synthesis.extraction.ExtractionSynthesis`: Clifford</span>
 <span class="sd">  extraction aware of the input state, dependency-free and connectivity-aware.</span>
@@ -318,6 +318,8 @@
 <span class="sd">  synthesis (optional dependency, needed only when synthesising).</span>
 <span class="sd">- :class:`~mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis`: the textbook</span>
 <span class="sd">  decomposition, with an identity residual.</span>
+<span class="sd">- :class:`~mpstab.qpu.synthesis.hybrid.OriginalSynthesis`: no synthesis, the</span>
+<span class="sd">  original circuit up to the cut.</span>
 
 <span class="sd">Every head but the CNOT ladder&#39;s is cleaned up by</span>
 <span class="sd">:func:`~mpstab.qpu.synthesis.optimize.optimize_head`.</span>
@@ -331,6 +333,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">HeadSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.cnot_ladder</span><span class="w"> </span><span class="kn">import</span> <span class="n">CnotLadderSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.extraction</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExtractionSynthesis</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">OriginalSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.rustiq</span><span class="w"> </span><span class="kn">import</span> <span class="n">RustiqSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.search</span><span class="w"> </span><span class="kn">import</span> <span class="n">SearchSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -347,6 +350,7 @@
         <span class="n">ExtractionSynthesis</span><span class="p">,</span>
         <span class="n">CnotLadderSynthesis</span><span class="p">,</span>
         <span class="n">SearchSynthesis</span><span class="p">,</span>
+        <span class="n">OriginalSynthesis</span><span class="p">,</span>
     <span class="p">)</span>
 <span class="p">}</span>
 
@@ -376,6 +380,7 @@
     <span class="s2">&quot;CnotLadderSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ExtractionSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;HeadSynthesis&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;OriginalSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RustiqSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SearchSynthesis&quot;</span><span class="p">,</span>
     <span class="s2">&quot;count_two_qubit_gates&quot;</span><span class="p">,</span>

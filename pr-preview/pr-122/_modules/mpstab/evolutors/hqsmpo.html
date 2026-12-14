@@ -380,7 +380,11 @@
     <span class="n">resolve_synthesis</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.blocks</span><span class="w"> </span><span class="kn">import</span> <span class="n">consolidate_blocks</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="n">circuit_gates</span><span class="p">,</span> <span class="n">original_then_extraction</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.hybrid</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">OriginalSynthesis</span><span class="p">,</span>
+    <span class="n">circuit_gates</span><span class="p">,</span>
+    <span class="n">original_then_extraction</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.search</span><span class="w"> </span><span class="kn">import</span> <span class="n">SearchSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">SymbolicAngle</span><span class="p">,</span>
@@ -474,9 +478,12 @@
 <span class="sd">            :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis` such as</span>
 <span class="sd">            ``ExtractionSynthesis(connectivity=&quot;line&quot;)``, or the name of one</span>
 <span class="sd">            with its default options: ``&quot;extraction&quot;`` (default), ``&quot;search&quot;``,</span>
-<span class="sd">            ``&quot;rustiq&quot;`` or ``&quot;cnot_ladder&quot;``. A list of them runs each and</span>
-<span class="sd">            keeps the cheapest head (fewest two-qubit gates, then the lowest</span>
-<span class="sd">            two-qubit depth), e.g. ``[&quot;extraction&quot;, &quot;rustiq&quot;]``.</span>
+<span class="sd">            ``&quot;rustiq&quot;``, ``&quot;cnot_ladder&quot;`` or ``&quot;original&quot;``, the original</span>
+<span class="sd">            circuit up to the cut, not resynthesised</span>
+<span class="sd">            (:class:`~mpstab.qpu.synthesis.hybrid.OriginalSynthesis`). A list</span>
+<span class="sd">            of them runs each and keeps the cheapest head (fewest two-qubit</span>
+<span class="sd">            gates, then the lowest two-qubit depth), e.g.</span>
+<span class="sd">            ``[&quot;extraction&quot;, &quot;rustiq&quot;]``.</span>
 <span class="sd">        light_cone: drop the rotations the observable cannot see, from the</span>
 <span class="sd">            head the device runs and from the tail that is folded, see</span>
 <span class="sd">            :meth:`relevant_rotations`. Exact, and off by default.</span>
@@ -486,7 +493,8 @@
 <span class="sd">            keeping whichever head has the fewest two-qubit gates. With a light</span>
 <span class="sd">            cone, the magic gates outside it are dropped from the original</span>
 <span class="sd">            circuit too. Skipped for a synthesis bound to a connectivity and</span>
-<span class="sd">            for the CNOT ladder, which is kept as built.</span>
+<span class="sd">            for the CNOT ladder, which is kept as built, and moot for</span>
+<span class="sd">            ``&quot;original&quot;``, which is the original circuit itself.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">head_synthesis</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HeadSynthesis</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;extraction&quot;</span>
@@ -832,7 +840,14 @@
             <span class="n">indices</span> <span class="o">=</span> <span class="n">keep</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">index</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">relevant</span> <span class="k">if</span> <span class="n">index</span> <span class="o">&lt;</span> <span class="n">cut_index</span><span class="p">)</span>
         <span class="n">indices</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">indices</span><span class="p">)</span>
         <span class="n">original</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="k">if</span> <span class="p">(</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="n">OriginalSynthesis</span><span class="p">):</span>
+            <span class="n">original</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_original_structure</span><span class="p">(</span><span class="n">cut_index</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">original</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="s2">&quot;The original head needs every gate in gate-list form, and &quot;</span>
+                    <span class="s2">&quot;the circuit has one without (e.g. GPI2).&quot;</span>
+                <span class="p">)</span>
+        <span class="k">elif</span> <span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">original_prefix</span>
             <span class="ow">and</span> <span class="n">cut_index</span> <span class="o">&gt;</span> <span class="mi">0</span>
             <span class="ow">and</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">optimize</span>
@@ -1190,6 +1205,16 @@
     <span class="n">paulis</span><span class="p">,</span> <span class="n">indices</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">synthesis</span><span class="p">,</span> <span class="n">original</span><span class="p">,</span> <span class="n">keep</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_CachedHead</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;One synthesis for :func:`_resynthesize`, on symbolic angles.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="n">OriginalSynthesis</span><span class="p">):</span>
+        <span class="n">head</span><span class="p">,</span> <span class="n">residual_gates</span> <span class="o">=</span> <span class="n">synthesis</span><span class="o">.</span><span class="n">head</span><span class="p">(</span>
+            <span class="n">_with_symbols</span><span class="p">(</span><span class="n">original</span><span class="p">,</span> <span class="n">values</span><span class="p">),</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">keep</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">_CachedHead</span><span class="p">(</span>
+            <span class="n">head</span><span class="o">=</span><span class="n">_frozen_gates</span><span class="p">(</span><span class="n">head</span><span class="p">),</span>
+            <span class="n">residual_gates</span><span class="o">=</span><span class="n">_frozen_gates</span><span class="p">(</span><span class="n">residual_gates</span><span class="p">),</span>
+            <span class="n">n_two_qubit_gates</span><span class="o">=</span><span class="n">count_two_qubit_gates</span><span class="p">(</span><span class="n">head</span><span class="p">),</span>
+            <span class="n">method</span><span class="o">=</span><span class="n">synthesis</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+        <span class="p">)</span>
     <span class="n">angles</span> <span class="o">=</span> <span class="p">[</span><span class="n">_symbolic</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">values</span><span class="p">)</span> <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">indices</span><span class="p">]</span>
     <span class="n">searching</span> <span class="o">=</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">synthesis</span><span class="p">,</span> <span class="n">SearchSynthesis</span><span class="p">)</span> <span class="ow">and</span> <span class="n">original</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
     <span class="k">try</span><span class="p">:</span>

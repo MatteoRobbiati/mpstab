@@ -861,9 +861,12 @@ as <code class="xref py py-class docutils literal notranslate"><span class="pre"
 <a class="reference internal" href="qpu.html#mpstab.qpu.synthesis.abstract.HeadSynthesis" title="mpstab.qpu.synthesis.abstract.HeadSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">HeadSynthesis</span></code></a> such as
 <code class="docutils literal notranslate"><span class="pre">ExtractionSynthesis(connectivity=&quot;line&quot;)</span></code>, or the name of one
 with its default options: <code class="docutils literal notranslate"><span class="pre">&quot;extraction&quot;</span></code> (default), <code class="docutils literal notranslate"><span class="pre">&quot;search&quot;</span></code>,
-<code class="docutils literal notranslate"><span class="pre">&quot;rustiq&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;cnot_ladder&quot;</span></code>. A list of them runs each and
-keeps the cheapest head (fewest two-qubit gates, then the lowest
-two-qubit depth), e.g. <code class="docutils literal notranslate"><span class="pre">[&quot;extraction&quot;,</span> <span class="pre">&quot;rustiq&quot;]</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">&quot;rustiq&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;cnot_ladder&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;original&quot;</span></code>, the original
+circuit up to the cut, not resynthesised
+(<a class="reference internal" href="qpu.html#mpstab.qpu.synthesis.hybrid.OriginalSynthesis" title="mpstab.qpu.synthesis.hybrid.OriginalSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">OriginalSynthesis</span></code></a>). A list
+of them runs each and keeps the cheapest head (fewest two-qubit
+gates, then the lowest two-qubit depth), e.g.
+<code class="docutils literal notranslate"><span class="pre">[&quot;extraction&quot;,</span> <span class="pre">&quot;rustiq&quot;]</span></code>.</p></li>
 <li><p><strong>light_cone</strong> – drop the rotations the observable cannot see, from the
 head the device runs and from the tail that is folded, see
 <a class="reference internal" href="#mpstab.evolutors.hqsmpo.HQSMPO.relevant_rotations" title="mpstab.evolutors.hqsmpo.HQSMPO.relevant_rotations"><code class="xref py py-meth docutils literal notranslate"><span class="pre">relevant_rotations()</span></code></a>. Exact, and off by default.</p></li>
@@ -873,7 +876,8 @@ circuit and synthesise the rest
 keeping whichever head has the fewest two-qubit gates. With a light
 cone, the magic gates outside it are dropped from the original
 circuit too. Skipped for a synthesis bound to a connectivity and
-for the CNOT ladder, which is kept as built.</p></li>
+for the CNOT ladder, which is kept as built, and moot for
+<code class="docutils literal notranslate"><span class="pre">&quot;original&quot;</span></code>, which is the original circuit itself.</p></li>
 </ul>
 </dd>
 </dl>

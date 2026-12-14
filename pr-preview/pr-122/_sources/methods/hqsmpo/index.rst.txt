@@ -81,7 +81,12 @@ which can also be run separately.
      rustiq's Pauli-network synthesis, an optional dependency; see
      :doc:`rustiq_resynthesis`;
    - ``"cnot_ladder"`` (:class:`~mpstab.qpu.synthesis.CnotLadderSynthesis`):
-     the textbook decomposition, with no residual.
+     the textbook decomposition, with no residual;
+   - ``"original"`` (:class:`~mpstab.qpu.synthesis.OriginalSynthesis`): no
+     synthesis, the original circuit up to the cut, its Clifford gates with no
+     magic gate after them moved into the residual (``absorb=False`` keeps
+     them). Useful for a circuit native to the device, whose structure the
+     compiler handles better than a resynthesis of the dressed strings.
 
    ``head_synthesis`` also takes a list of them, of which the cheapest head is
    kept (fewest two-qubit gates, then the lowest two-qubit depth), e.g.
@@ -89,7 +94,9 @@ which can also be run separately.
 
    With ``original_prefix=True`` (the default) the heads that run a prefix of
    the original circuit and synthesise the rest compete too, so the head is
-   never longer than the original circuit up to the cut.
+   never longer than the original circuit up to the cut. ``"original"``
+   instead runs the original circuit whatever the other heads cost, and with
+   ``original_prefix=False`` the chosen synthesis runs alone.
 
    A head depends on the angles only through which of their combinations are
    multiples of :math:`\pi/2`: it is synthesised once per structure and
