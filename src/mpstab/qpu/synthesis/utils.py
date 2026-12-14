@@ -9,6 +9,8 @@ gate ``(name, qubits)`` with ``name`` in :data:`CLIFFORD_GATES`.
 from __future__ import annotations
 
 import inspect
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import numpy as np
 from qibo import Circuit, gates
@@ -103,6 +105,111 @@ class PauliImage:
 _AXIS_ROTATION = {"X": "RX", "Y": "RY", "Z": "RZ"}
 
 
+#: Angles closer than this to a multiple of ``pi / 2`` make Clifford rotations.
+CLIFFORD_TOLERANCE = 1e-10
+
+
+#: The decisions on symbolic angles being recorded, if any (see
+#: :func:`record_decisions`).
+_DECISIONS: ContextVar = ContextVar("decisions", default=None)
+
+
+def quarter_turns(angle: float):
+    """
+    ``k`` if ``angle`` is ``k * pi / 2`` (mod ``2 pi``), else ``None``. On a
+    :class:`SymbolicAngle`, the answer is recorded while
+    :func:`record_decisions` is on: it is the only test of an angle's value a
+    synthesis makes.
+    """
+    k = float(angle) / (np.pi / 2)
+    nearest = round(k)
+    turns = (
+        int(nearest) % 4
+        if abs(k - nearest) * (np.pi / 2) < CLIFFORD_TOLERANCE
+        else None
+    )
+    decisions = _DECISIONS.get()
+    if decisions is not None and isinstance(angle, SymbolicAngle):
+        decisions.add((angle.terms, turns))
+    return turns
+
+
+@contextmanager
+def record_decisions():
+    """
+    Record every :func:`quarter_turns` of a :class:`SymbolicAngle` made inside
+    the block, as a set of ``(terms, turns)``: a head synthesised there holds
+    for any input angles giving the same answers (:func:`decisions_hold`).
+    """
+    decisions: set = set()
+    token = _DECISIONS.set(decisions)
+    try:
+        yield decisions
+    finally:
+        _DECISIONS.reset(token)
+
+
+def decisions_hold(decisions, inputs) -> bool:
+    """Whether the input angles ``inputs`` answer ``decisions`` the same way."""
+    return all(
+        quarter_turns(sum(c * inputs[i] for i, c in terms)) == turns
+        for terms, turns in decisions
+    )
+
+
+class SymbolicAngle(float):
+    """
+    A rotation angle that remembers which input angles it is made of:
+    ``terms`` is ``((index, coefficient), ...)``, the angle being
+    ``sum(coefficient * inputs[index])``. It is a ``float`` with the value of
+    the inputs it was built from, so a synthesis runs on it unchanged; sums and
+    sign flips keep the terms, so the head it gives can be evaluated again on
+    other inputs (:func:`evaluate_angle`).
+    """
+
+    __slots__ = ("terms",)
+
+    def __new__(cls, value, terms):
+        angle = super().__new__(cls, value)
+        angle.terms = tuple(terms)
+        return angle
+
+    def __add__(self, other):
+        if not isinstance(other, SymbolicAngle):
+            return float(self) + other
+        terms = dict(self.terms)
+        for index, coefficient in other.terms:
+            terms[index] = terms.get(index, 0) + coefficient
+        return SymbolicAngle(
+            float(self) + float(other),
+            sorted((i, c) for i, c in terms.items() if c),
+        )
+
+    __radd__ = __add__
+
+    def __mul__(self, other):
+        if isinstance(other, int) and not isinstance(other, bool):
+            return SymbolicAngle(
+                float(self) * other, [(i, c * other) for i, c in self.terms]
+            )
+        return float(self) * other
+
+    __rmul__ = __mul__
+
+    def __neg__(self):
+        return self * -1
+
+    def __reduce__(self):
+        return (SymbolicAngle, (float(self), self.terms))
+
+
+def evaluate_angle(angle, inputs):
+    """The value of ``angle`` for the input angles ``inputs``."""
+    if isinstance(angle, SymbolicAngle):
+        return float(sum(c * inputs[i] for i, c in angle.terms))
+    return float(angle)
+
+
 def place_rotations(skeleton, paulis, angles, nqubits) -> list:
     """
     Interleave one single-qubit rotation per Pauli into a Clifford ``skeleton``.
@@ -143,7 +250,7 @@ def place_rotations(skeleton, paulis, angles, nqubits) -> list:
         support = [q for q in range(nqubits) if image.labels[q] != "I"]
         qubit = support[0] if support else 0
         axis = image.labels[qubit] if support else "Z"
-        head.append((_AXIS_ROTATION[axis], [qubit], float(angles[i]) * image.sign))
+        head.append((_AXIS_ROTATION[axis], [qubit], angles[i] * int(image.sign)))
         resolved[i] = True
         for later in blocks[i]:
             blockers[later] -= 1
@@ -190,3 +297,112 @@ def head_to_qibo_circuit(head: list[tuple], nqubits: int) -> Circuit:
 def count_two_qubit_gates(head: list[tuple]) -> int:
     """Number of two-qubit gates in a synthesised gate list."""
     return sum(1 for entry in head if len(entry) == 2 and len(entry[1]) == 2)
+
+
+#: The inverse of every Clifford gate name of :data:`CLIFFORD_GATES`.
+CLIFFORD_INVERSE = {
+    "H": "H",
+    "S": "Sd",
+    "Sd": "S",
+    "SqrtX": "SqrtXd",
+    "SqrtXd": "SqrtX",
+    "X": "X",
+    "Y": "Y",
+    "Z": "Z",
+    "CNOT": "CNOT",
+    "CZ": "CZ",
+}
+
+_QIBO_CLIFFORDS = {
+    "h": [("H", 0)],
+    "s": [("S", 0)],
+    "sdg": [("Sd", 0)],
+    "sx": [("SqrtX", 0)],
+    "sxdg": [("SqrtXd", 0)],
+    "x": [("X", 0)],
+    "y": [("Y", 0)],
+    "z": [("Z", 0)],
+    "id": [],
+    "cx": [("CNOT", 0, 1)],
+    "cz": [("CZ", 0, 1)],
+    "cy": [("Sd", 1), ("CNOT", 0, 1), ("S", 1)],
+    "swap": [("CNOT", 0, 1), ("CNOT", 1, 0), ("CNOT", 0, 1)],
+}
+
+#: Rotations by ``k * pi / 2`` as Clifford gates, up to a global phase.
+_QUARTER_TURNS = {
+    "rz": {1: ["S"], 2: ["Z"], 3: ["Sd"]},
+    "rx": {1: ["SqrtX"], 2: ["X"], 3: ["SqrtXd"]},
+    "ry": {1: ["Z", "H"], 2: ["Y"], 3: ["H", "Z"]},
+}
+
+
+def qibo_gate_to_gates(gate, clifford_only: bool = False, angle=None):
+    """
+    A qibo gate in the gate-list format, or ``None`` if it has no such form.
+
+    Args:
+        gate: a qibo gate.
+        clifford_only: only Clifford gates, rotations by a multiple of
+            ``pi / 2`` among them; any other rotation gives ``None``.
+        angle: the rotation angle to write, e.g. a :class:`SymbolicAngle`
+            (default: the gate's own).
+    """
+    qubits = list(gate.qubits)
+    name = gate.name
+    if name in _QIBO_CLIFFORDS:
+        return [
+            (entry[0], [qubits[i] for i in entry[1:]])
+            for entry in _QIBO_CLIFFORDS[name]
+        ]
+    if name in ("rx", "ry", "rz", "rzz"):
+        value = float(gate.parameters[0])
+        turns = value / (np.pi / 2)
+        k = int(round(turns)) % 4
+        if abs(turns - round(turns)) < 1e-10:
+            if name == "rzz":
+                body = {1: ["S"], 2: ["Z"], 3: ["Sd"]}.get(k, [])
+                core = [(gate_name, [qubits[1]]) for gate_name in body]
+                if not core:
+                    return []
+                return [("CNOT", qubits)] + core + [("CNOT", qubits)]
+            return [
+                (gate_name, qubits) for gate_name in _QUARTER_TURNS[name].get(k, [])
+            ]
+        if clifford_only:
+            return None
+        if angle is None:
+            angle = value
+        if name == "rzz":
+            return [("CNOT", qubits), ("RZ", [qubits[1]], angle), ("CNOT", qubits)]
+        return [(name.upper(), qubits, angle)]
+    return None
+
+
+def two_qubit_depth(head: list[tuple], nqubits: int) -> int:
+    """Depth of a gate list counting its two-qubit gates only."""
+    level = [0] * nqubits
+    for entry in head:
+        qubits = entry[1]
+        if len(entry) == 2 and len(qubits) == 2:
+            depth = max(level[q] for q in qubits) + 1
+            for q in qubits:
+                level[q] = depth
+    return max(level, default=0)
+
+
+def head_cost(head: list[tuple], nqubits: int, distances=None) -> tuple:
+    """
+    How heads are ranked: two-qubit gates, their depth, then all gates. With
+    the ``distances`` of a device, a two-qubit gate between qubits at distance
+    ``d`` counts ``1 + 3 (d - 1)``, the SWAPs that route it.
+    """
+    if distances is None:
+        two_qubit = count_two_qubit_gates(head)
+    else:
+        two_qubit = sum(
+            1 + 3 * (distances[entry[1][0]][entry[1][1]] - 1)
+            for entry in head
+            if len(entry) == 2 and len(entry[1]) == 2
+        )
+    return (two_qubit, two_qubit_depth(head, nqubits), len(head))

@@ -15,6 +15,17 @@ from typing import ClassVar
 from mpstab.qpu.synthesis.abstract import HeadSynthesis
 from mpstab.qpu.synthesis.utils import place_rotations
 
+#: The inverse of each gate a rustiq skeleton is made of.
+_INVERSE = {
+    "CNOT": "CNOT",
+    "CZ": "CZ",
+    "H": "H",
+    "S": "Sd",
+    "Sd": "S",
+    "SqrtX": "SqrtXd",
+    "SqrtXd": "SqrtX",
+}
+
 try:
     from rustiq import Metric, pauli_network_synthesis
 except ImportError:  # optional dependency
@@ -39,22 +50,20 @@ class RustiqSynthesis(HeadSynthesis):
     """
     rustiq's Pauli-network synthesis, which cancels gates across rotations.
 
-    ``rustiq.pauli_network_synthesis`` called with ``fix_clifford=False``
-    returns a skeleton that is a prefix of the one it returns with
-    ``fix_clifford=True``. The prefix becomes the head; what the longer version
-    appends is the residual. The residual gate list is non-deterministic across
-    runs (``fix_clifford=True`` draws randomly) even though the Clifford it
-    implements is unique, so compare Cliffords (e.g. with
-    :meth:`~mpstab.engines.StabilizersEngine.clifford_images`) rather than gate
-    lists.
+    ``rustiq.pauli_network_synthesis`` (with ``fix_clifford=False``) returns a
+    Clifford skeleton into which the rotations are placed. The head is the
+    skeleton with its rotations; the residual undoes the skeleton's Clifford,
+    its gates inverted in reverse order.
 
     Args:
         metric: what rustiq minimises, ``"count"`` or ``"depth"``.
         preserve_order: keep the (non-commuting) rotation order.
+        nshuffles: qubit-ordering shuffles rustiq tries, keeping the best.
     """
 
     metric: str = "count"
     preserve_order: bool = True
+    nshuffles: int = 0
 
     name: ClassVar[str] = "rustiq"
 
@@ -66,15 +75,8 @@ class RustiqSynthesis(HeadSynthesis):
         _require_rustiq()
         metric = Metric(self.metric)
         skeleton = pauli_network_synthesis(
-            paulis, metric, self.preserve_order, fix_clifford=False
+            paulis, metric, self.preserve_order, self.nshuffles, fix_clifford=False
         )
-        fixed = pauli_network_synthesis(
-            paulis, metric, self.preserve_order, fix_clifford=True
-        )
-        if fixed[: len(skeleton)] != skeleton:
-            raise RuntimeError(
-                "rustiq returned a fix_clifford=True skeleton that does not extend "
-                "the fix_clifford=False one; cannot split off a Clifford residual."
-            )
         head = place_rotations(skeleton, paulis, angles, nqubits)
-        return head, fixed[len(skeleton) :]
+        residual = [(_INVERSE[name], qubits) for name, qubits in reversed(skeleton)]
+        return head, residual
