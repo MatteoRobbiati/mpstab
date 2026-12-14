@@ -1,9 +1,12 @@
 import numpy as np
 import pytest
 from qibo import Circuit, gates
+from qibo.hamiltonians import SymbolicHamiltonian
+from qibo.symbols import X, Y, Z
 
 from mpstab.evolutors.hqsmpo import HQSMPO
-from mpstab.evolutors.telescopic import rotated_expectation
+from mpstab.evolutors.telescopic import rotated_expectation, telescopic_scan
+from mpstab.hamiltonians import pauli_terms
 from mpstab.models.ansatze import HardwareEfficientBrickwork, RampedKickedIsing
 from mpstab.pauli import pauli_matrix
 
@@ -12,6 +15,23 @@ def _exact(circuit, observable):
     state = circuit().state()
     matrix = pauli_matrix(observable)
     return float(np.real(np.vdot(state, matrix @ state)))
+
+
+def _exact_observable(circuit, observable, nqubits):
+    constant, terms = pauli_terms(observable, nqubits)
+    return constant + sum(
+        coefficient * _exact(circuit, pauli) for pauli, coefficient in terms.items()
+    )
+
+
+def _hamiltonian(nqubits):
+    """Terms with different light cones, a Y, and a constant."""
+    return SymbolicHamiltonian(
+        0.7
+        + Z(0) * Z(1)
+        - 0.5 * X(nqubits // 2)
+        + 0.3 * Y(nqubits - 2) * Z(nqubits - 1)
+    )
 
 
 def _twelve_qubits(tail_angle):
@@ -232,3 +252,89 @@ def test_recipe_device_verdicts_say_whether_the_tail_is_exact():
     assert result.certified is True
     with pytest.raises(ValueError, match="classical_safety_both"):
         model.recipe(observable, classical_safety_both=0.6)
+
+
+def test_multi_term_scan_with_an_exact_head_is_exact_with_its_jumps():
+    # chi = 64 keeps the head exact; the SVD cutoff still trims ~1e-8 off the
+    # tail of the YZ string, and its jump puts it back: with an exact head the
+    # telescopic sum is an identity.
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
+    observable = _hamiltonian(6)
+    scan = _model(circuit, 64).telescopic_scan(observable)
+    assert not scan.head_truncated.any()
+    exact = _exact_observable(circuit, observable, 6)
+    assert np.allclose(scan.values, exact, atol=1e-6)
+    assert np.allclose(scan.values + scan.signed_errors, exact, atol=1e-12)
+
+
+def test_multi_term_light_cone_is_the_union():
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
+    model = _model(circuit, 64)
+    observable = _hamiltonian(6)
+    _, terms = pauli_terms(observable, 6)
+    union = set()
+    for pauli in terms:
+        union |= set(model.relevant_rotations(pauli))
+    assert model.telescopic_scan(observable).light_cone == tuple(sorted(union))
+
+
+def test_multi_term_estimate_misses_by_the_same_amount_at_every_cut():
+    # The telescoping identity of the single string holds for the sum: each
+    # string's tail skips the rotations it cannot see, exactly.
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=3).circuit
+    observable = _hamiltonian(6)
+    scan = _model(circuit, 2).telescopic_scan(observable)
+    assert scan.head_truncated.any() and scan.tail_truncated.any()
+    errors = _exact_observable(circuit, observable, 6) - scan.values
+    residual = scan.signed_errors - errors
+    assert np.abs(errors).max() > 1e-2
+    assert np.ptp(residual) < 1e-10
+
+
+def test_one_weighted_string_scales_the_scan():
+    circuit, observable = _twelve_qubits(0.3)
+    model = _model(circuit, 4)
+    plain = model.telescopic_scan(observable)
+    scaled = model.telescopic_scan({observable: -2.5})
+    for name in ("values", "head_jumps", "tail_jumps"):
+        assert np.allclose(getattr(scaled, name), -2.5 * getattr(plain, name))
+    for name in ("head_truncated", "tail_truncated", "head_fidelity"):
+        assert np.array_equal(getattr(scaled, name), getattr(plain, name))
+
+
+def test_multi_term_checkpoint_gives_the_same_scan():
+    circuit, _ = _twelve_qubits(0.3)
+    model = _model(circuit, 4)
+    observable = _hamiltonian(12)
+    full = model.telescopic_scan(observable)
+    light = model.telescopic_scan(observable, checkpoint=5)
+    for name in ("values", "head_jumps", "tail_jumps", "head_fidelity"):
+        assert np.array_equal(getattr(full, name), getattr(light, name))
+
+
+def test_on_tail_needs_a_single_string():
+    circuit, _ = _twelve_qubits(0.3)
+    model = _model(circuit, 4)
+    with pytest.raises(ValueError, match="single Pauli string"):
+        telescopic_scan(model, _hamiltonian(12), 4, on_tail=lambda *args: None)
+
+
+@pytest.mark.parametrize("multi_term", [False, True])
+def test_untruncated_scan_matches_expectation_at_cut(multi_term):
+    # Without truncation the split of the scan is the classical split a user
+    # gets from expectation_at_cut at every cut. Under truncation the two
+    # differ: the scan evolves only the light-cone head, one rotation at a
+    # time, and folds the tail one rotation at a time.
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
+    observable = _hamiltonian(6) if multi_term else "IIIZII"
+    model = _model(circuit, 64)
+    scan = model.telescopic_scan(observable)
+    assert not scan.head_truncated.any()
+    per_cut = scan.at_cuts(scan.values)
+    for cut in range(scan.n_rotations + 1):
+        result = model.expectation_at_cut(observable, cut, method="simulation")
+        assert result.value == pytest.approx(per_cut[cut], abs=1e-10)

@@ -373,7 +373,7 @@ class HQSMPO(HSMPO):
 
     def telescopic_scan(
         self,
-        observable: str,
+        observable: Observable,
         max_bond_dimension: Union[int, None] = -1,
         checkpoint: Union[int, None] = None,
     ) -> TelescopicScan:
@@ -381,20 +381,24 @@ class HQSMPO(HSMPO):
         The classical split of ``observable`` at every cut, with a telescopic
         estimate of its error, from one forward and one backward sweep.
 
-        The head of each cut is evolved at ``max_bond_dimension`` and its tail
-        folded at the same cap, on the rotations in the light cone of the
-        observable, as :meth:`split_scan` does; at every step that truncates,
-        the same step taken exactly gives a jump of the value. The exact value
-        minus the split at cut ``k`` is, to first order, the sum of the head
-        jumps up to ``k`` and of the tail jumps from ``k`` on (an identity
-        when either side is exact). Their absolute sum estimates the error of
-        each classical split; the tail jumps alone estimate the bias of a
+        The head of each cut is evolved at ``max_bond_dimension`` on the
+        rotations in the light cone of the observable (of any of its strings),
+        and each string's tail is folded at the same cap on the rotations in
+        its own light cone. At every step that truncates, the same step taken
+        exactly gives a jump of the value, computed from the capped head and
+        tail without building anything above the cap. The exact value minus
+        the split at cut ``k`` is, to first order, the sum of the head jumps
+        up to ``k`` and of the tail jumps from ``k`` on (an identity when
+        either side is exact). Their absolute sum estimates the error of each
+        classical split; the tail jumps alone estimate the bias of a
         truncated tail paired with an exact head, as in a hybrid run.
 
         See :mod:`mpstab.evolutors.telescopic`.
 
         Args:
-            observable: a single Pauli string (qubit-0-leftmost).
+            observable: a Pauli string (qubit-0-leftmost) or a sum of them,
+                e.g. a ``SymbolicHamiltonian``, as for
+                :meth:`expectation_at_cut`.
             max_bond_dimension: the cap of head and tail; ``-1`` means
                 ``self.max_bond_dimension``.
             checkpoint: keep one head MPS every ``checkpoint`` positions and
@@ -404,7 +408,6 @@ class HQSMPO(HSMPO):
         Returns:
             A :class:`~mpstab.evolutors.telescopic.TelescopicScan`.
         """
-        validate_pauli_string(observable, self.nqubits)
         return telescopic_scan(
             self, observable, self._bond(max_bond_dimension), checkpoint=checkpoint
         )

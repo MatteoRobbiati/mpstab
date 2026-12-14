@@ -1,11 +1,14 @@
 """
 Telescopic error estimate of the classical splits of an HQSMPO chain.
 
-The chain of the ``M`` dressed rotations in the light cone of a Pauli observable
+The chain of the ``M`` dressed rotations in the light cone of an observable
+``O = c_0 + sum_j c_j P_j`` (the union of the light cones of its Pauli strings)
 is cut at every position ``m = 0..M``: the head ``phi_m`` is the MPS of the first
 ``m`` rotations, evolved at the bond cap ``chi``, and the tail ``O_m`` is the
-observable with the last ``M - m`` rotations folded in, at the same cap. The
-split at ``m`` gives ``v_m = <phi_m| O_m |phi_m>``.
+observable with the last ``M - m`` rotations folded in, at the same cap, one
+MPO per string. A string skips the rotations outside its own light cone: they
+commute with its folded tail, so skipping them is exact. The split at ``m``
+gives ``v_m = c_0 + sum_j c_j <phi_m| O_m^j |phi_m>``.
 
 Every truncation is one jump. With ``pre`` the object one rotation before
 truncation (the exact step, no cap and no SVD cutoff):
@@ -15,7 +18,10 @@ truncation (the exact step, no cap and no SVD cutoff):
 - head jump ``h_m = <phi_m^pre| O_m |phi_m^pre> - <phi_m| O_m |phi_m>``, where
   ``phi_m^pre`` applies rotation ``m - 1`` to ``phi_{m-1}`` exactly.
 
-The exact value minus ``v_m`` telescopes into these jumps,
+With several strings both jumps are those of the observable, the
+``c_j``-weighted sums over the strings: the head is shared, and the tail jump
+of a step adds the strings whose fold lost weight there. The exact value minus
+``v_m`` telescopes into these jumps,
 
     <O> - v_m  ~=  sum_{s <= m} h_s  +  sum_{s >= m} t_s,
 
@@ -54,10 +60,12 @@ import numpy as np
 
 from mpstab.engines.tensor_networks._core import kernels
 from mpstab.engines.tensor_networks._core.kernels import apply_pauli
+from mpstab.hamiltonians import pauli_terms
 from mpstab.qpu.measurement.pauli_expansion import fold_fidelity
 
 if TYPE_CHECKING:
     from mpstab.evolutors.hqsmpo import HQSMPO
+    from mpstab.hamiltonians import Observable
 
 __all__ = ["TelescopicScan", "telescopic_scan"]
 
@@ -162,7 +170,8 @@ class TelescopicScan:
 
     Attributes:
         n_rotations: ``K``, the dressed rotations of the chain.
-        light_cone: the indices of the ``M`` rotations the observable sees.
+        light_cone: the indices of the ``M`` rotations the observable sees,
+            any of its strings.
         max_bond_dimension: the cap ``chi`` of head and tail.
         values: ``v_m``, the classical split at each position.
         head_jumps: ``h_m`` (``h_0 = 0``).
@@ -274,18 +283,20 @@ class TelescopicScan:
 
 def telescopic_scan(
     model: HQSMPO,
-    pauli: str,
+    observable: Observable,
     max_bond_dimension: int | None,
     checkpoint: int | None = None,
     on_tail: Callable | None = None,
 ) -> TelescopicScan:
     """
-    The telescopic scan of ``model`` for the Pauli string ``pauli``; see
+    The telescopic scan of ``model`` for ``observable``; see
     :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.telescopic_scan`.
 
     Args:
         model: the HQSMPO instance (full Clifford frame).
-        pauli: a single Pauli string.
+        observable: a Pauli string, or a sum of them in any format of
+            :func:`~mpstab.hamiltonians.pauli_terms` (e.g. a
+            ``SymbolicHamiltonian``).
         max_bond_dimension: the cap ``chi`` of head and tail.
         checkpoint: keep one head MPS every ``checkpoint`` positions and
             recompute the others during the backward sweep, for twice the head
@@ -294,20 +305,38 @@ def telescopic_scan(
         on_tail: called as ``on_tail(m, operator, bias)`` after each tail
             fold, from ``m = M`` down, with the tail MPO of position ``m``
             (rotations ``m..M-1`` folded) and its bias so far,
-            ``sum_{s >= m} |t_s|``.
+            ``sum_{s >= m} |t_s|``. Only for a single Pauli string.
 
     Returns:
         A :class:`TelescopicScan`.
+
+    Raises:
+        ValueError: if ``on_tail`` is given for an observable that is not a
+            single Pauli string.
     """
     start_time = time.perf_counter()
     engine = model.tn_engine
     cap = max_bond_dimension
     rotations = model._dressed_rotations()
-    backpropagated, sign = model.stab_engine.backpropagate(
-        observable=pauli, clifford_circuit=model.clifford_circuit
-    )
-    light_cone = tuple(sorted(model._light_cone([backpropagated])))
+    constant, terms = pauli_terms(observable, model.nqubits)
+    # Each string in the frame, with its coefficient times the frame's sign.
+    factors, frame_paulis = [], []
+    for pauli, coefficient in terms.items():
+        backpropagated, sign = model.stab_engine.backpropagate(
+            observable=pauli, clifford_circuit=model.clifford_circuit
+        )
+        factors.append(sign * float(np.real(coefficient)))
+        frame_paulis.append(backpropagated)
+    if on_tail is not None and len(frame_paulis) != 1:
+        raise ValueError(
+            "on_tail follows the tail of a single Pauli string; the observable "
+            f"has {len(frame_paulis)}."
+        )
+    cones = [set(model._light_cone([pauli])) for pauli in frame_paulis]
+    light_cone = tuple(sorted(set().union(*cones)))
     chain = [rotations[index] for index in light_cone]
+    # sees[j][m]: whether string j folds the rotation at position m.
+    sees = [[index in cone for index in light_cone] for cone in cones]
     size = len(chain)
     step = 1 if checkpoint is None else max(1, int(checkpoint))
 
@@ -344,49 +373,81 @@ def telescopic_scan(
                 segment[index + 1] = state
         return segment[position]
 
-    # The observable in the frame, nothing folded yet (the cut K), in the
+    # Every string in the frame, nothing folded yet (the cut K), in the
     # canonical gauge every later fold starts from.
-    operator = engine.conjugate_operator_many(engine.pauli_mpo(backpropagated), [], cap)
+    operators = [
+        engine.conjugate_operator_many(engine.pauli_mpo(pauli), [], cap)
+        for pauli in frame_paulis
+    ]
 
     def expectation(state, tail):
-        return sign * float(np.real(engine.expval(state_circuit=state, operator=tail)))
+        return float(np.real(engine.expval(state_circuit=state, operator=tail)))
+
+    def pre_expectation(state, tail, rotation):
+        """One string with ``rotation`` applied exactly between head and tail."""
+        return float(np.real(rotated_expectation(engine, state, tail, rotation)))
 
     values = np.zeros(size + 1)
     head_jumps = np.zeros(size + 1)
     tail_jumps = np.zeros(size + 1)
     tail_truncated = np.zeros(size + 1, dtype=bool)
 
-    def pre_expectation(state, tail, rotation):
-        """The split with ``rotation`` applied exactly between head and tail."""
-        value = rotated_expectation(engine, state, tail, rotation)
-        return sign * float(np.real(value))
+    def split(position, tails):
+        """``v_position`` and the expectation of each string."""
+        state = head(position)
+        term_values = [expectation(state, tail) for tail in tails]
+        value = constant + sum(
+            factor * term for factor, term in zip(factors, term_values)
+        )
+        return value, term_values
 
-    def head_jump(position, tail):
+    def head_jump(position, tails):
         if position > 0 and head_truncated[position]:
-            before = pre_expectation(head(position - 1), tail, chain[position - 1])
+            state = head(position - 1)
+            before = constant
+            for term, (factor, tail) in enumerate(zip(factors, tails)):
+                if sees[term][position - 1]:
+                    before += factor * pre_expectation(state, tail, chain[position - 1])
+                else:  # the rotation commutes with this tail
+                    before += factor * expectation(state, tail)
             head_jumps[position] = before - values[position]
 
-    values[size] = expectation(head(size), operator)
-    head_jump(size, operator)
-    weight = fold_fidelity(engine.operator_site_arrays(operator), model.nqubits)
+    values[size], _ = split(size, operators)
+    head_jump(size, operators)
+    weights = [
+        fold_fidelity(engine.operator_site_arrays(operator), model.nqubits)
+        for operator in operators
+    ]
     bias = 0.0
     if on_tail is not None:
-        on_tail(size, operator, bias)
+        on_tail(size, operators[0], bias)
     for position in range(size - 1, -1, -1):
         rotation = chain[position]
-        folded = engine.conjugate_operator_many(operator, [rotation], cap)
-        new_weight = fold_fidelity(engine.operator_site_arrays(folded), model.nqubits)
-        tail_truncated[position] = weight - new_weight > _STEP_ROUNDOFF
-        state = head(position)
-        values[position] = expectation(state, folded)
-        if tail_truncated[position]:
-            before = pre_expectation(state, operator, rotation)
-            tail_jumps[position] = before - values[position]
+        folded, new_weights, truncated = [], [], []
+        for term, (operator, weight) in enumerate(zip(operators, weights)):
+            if sees[term][position]:
+                operator = engine.conjugate_operator_many(operator, [rotation], cap)
+                new_weight = fold_fidelity(
+                    engine.operator_site_arrays(operator), model.nqubits
+                )
+            else:
+                new_weight = weight
+            folded.append(operator)
+            new_weights.append(new_weight)
+            truncated.append(weight - new_weight > _STEP_ROUNDOFF)
+        values[position], term_values = split(position, folded)
+        if any(truncated):
+            tail_truncated[position] = True
+            state = head(position)
+            for term, factor in enumerate(factors):
+                if truncated[term]:
+                    before = pre_expectation(state, operators[term], rotation)
+                    tail_jumps[position] += factor * (before - term_values[term])
             bias += abs(tail_jumps[position])
         head_jump(position, folded)
-        operator, weight = folded, new_weight
+        operators, weights = folded, new_weights
         if on_tail is not None:
-            on_tail(position, operator, bias)
+            on_tail(position, operators[0], bias)
 
     return TelescopicScan(
         n_rotations=len(rotations),
