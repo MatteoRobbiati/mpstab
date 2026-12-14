@@ -33,10 +33,6 @@ residual.
    :members:
    :show-inheritance:
 
-.. automodule:: mpstab.qpu.synthesis.best
-   :members:
-   :show-inheritance:
-
 .. automodule:: mpstab.qpu.synthesis.search
    :members:
    :show-inheritance:
@@ -46,6 +42,7 @@ residual.
 
 .. automodule:: mpstab.qpu.synthesis.hybrid
    :members:
+   :show-inheritance:
 
 .. automodule:: mpstab.qpu.synthesis.optimize
    :members:
