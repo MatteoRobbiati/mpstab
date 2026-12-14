@@ -252,6 +252,8 @@ class HQSMPO(HSMPO):
         tail_bias: float = 0.0,
         checkpoint: Union[int, None] = None,
         classical_safety_both: float = 0.25,
+        clifford_frame: str = "auto",
+        exact_contraction: bool = True,
     ) -> CutRecipe:
         """
         Decide whether ``observable`` on this circuit is best computed
@@ -340,6 +342,21 @@ class HQSMPO(HSMPO):
                 a certificate.
             checkpoint: memory of the telescopic scan, see
                 :meth:`telescopic_scan`.
+            clifford_frame: the frames of the telescopic check. ``"auto"``
+                (default) scans the local frame too, when the circuit has
+                two-qubit Clifford gates, the full frame has no exact split
+                and the local light cone is at most four times the full one,
+                and takes the better classical split of the two: the local frame keeps every rotation on the
+                support of its gate, and often truncates less. The device cuts
+                always come from the full frame, whose heads the recipe
+                resynthesises. ``"full"`` scans the full frame only.
+            exact_contraction: before any truncated check, contract the light
+                cone of the observable exactly
+                (:mod:`~mpstab.evolutors.contraction`), in the full frame or
+                else the local one, if it fits
+                :data:`~mpstab.evolutors.contraction.EXACT_CONTRACTION_FLOP_BUDGET`
+                flops: the verdict is then ``"classical"`` and certified, with
+                no cut. ``False`` skips it.
 
         Returns:
             A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
@@ -379,6 +396,8 @@ class HQSMPO(HSMPO):
             tail_bias=tail_bias,
             checkpoint=checkpoint,
             classical_safety_both=classical_safety_both,
+            clifford_frame=clifford_frame,
+            exact_contraction=exact_contraction,
         )
 
     def telescopic_scan(
@@ -386,6 +405,7 @@ class HQSMPO(HSMPO):
         observable: Observable,
         max_bond_dimension: Union[int, None] = -1,
         checkpoint: Union[int, None] = None,
+        frame: str = "full",
     ) -> TelescopicScan:
         """
         The classical split of ``observable`` at every cut, with a telescopic
@@ -414,12 +434,21 @@ class HQSMPO(HSMPO):
             checkpoint: keep one head MPS every ``checkpoint`` positions and
                 recompute the rest, trading a second head evolution for
                 memory; ``None`` (default) keeps them all.
+            frame: the Clifford frame of the chain: ``"full"`` (default), the
+                one the heads are cut from, or ``"local"``, which keeps the
+                two-qubit Clifford gates as rotations on their own support
+                (as ``HSMPO(clifford_frame="local")``). The cuts of a local
+                scan count the local chain's rotations.
 
         Returns:
             A :class:`~mpstab.evolutors.telescopic.TelescopicScan`.
         """
         return telescopic_scan(
-            self, observable, self._bond(max_bond_dimension), checkpoint=checkpoint
+            self,
+            observable,
+            self._bond(max_bond_dimension),
+            checkpoint=checkpoint,
+            frame=frame,
         )
 
     def build_post_head_mpo(

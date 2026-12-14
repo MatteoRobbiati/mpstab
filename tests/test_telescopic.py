@@ -4,11 +4,20 @@ from qibo import Circuit, gates
 from qibo.hamiltonians import SymbolicHamiltonian
 from qibo.symbols import X, Y, Z
 
+from mpstab.evolutors import contraction
 from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.evolutors.telescopic import rotated_expectation, telescopic_scan
 from mpstab.hamiltonians import pauli_terms
 from mpstab.models.ansatze import HardwareEfficientBrickwork, RampedKickedIsing
 from mpstab.pauli import pauli_matrix
+
+
+@pytest.fixture(autouse=True)
+def _no_exact_contraction(monkeypatch):
+    """These circuits stand for ones too wide to contract: no light cone fits,
+    not even one that simplifies to a scalar. The recipe's exact contraction
+    (step 2c) is tested on its own, with its budget restored."""
+    monkeypatch.setattr(contraction, "EXACT_CONTRACTION_FLOP_BUDGET", -1.0)
 
 
 def _exact(circuit, observable):
@@ -221,7 +230,7 @@ def test_recipe_tightens_the_threshold_where_both_sides_truncate():
     # one side only is above 0.5 * epsilon.
     circuit, observable = _twelve_qubits(0.15)
     model = _model(circuit, 4)
-    options = dict(epsilon=3.5e-3, max_shots=None, n_cuts=2)
+    options = dict(epsilon=3.5e-3, max_shots=None, n_cuts=2, clifford_frame="full")
     assert model.recipe(observable, **options).verdict != "classical"
     loose = model.recipe(observable, classical_safety_both=0.5, **options)
     assert loose.verdict == "classical"
@@ -338,3 +347,45 @@ def test_untruncated_scan_matches_expectation_at_cut(multi_term):
     for cut in range(scan.n_rotations + 1):
         result = model.expectation_at_cut(observable, cut, method="simulation")
         assert result.value == pytest.approx(per_cut[cut], abs=1e-10)
+
+
+def test_local_frame_scan_is_exact_when_untruncated():
+    # The local frame keeps the two-qubit Cliffords as rotations: a longer
+    # chain, the same value at every cut.
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
+    observable = _hamiltonian(6)
+    model = _model(circuit, 64)
+    full = model.telescopic_scan(observable)
+    local = model.telescopic_scan(observable, frame="local")
+    assert local.frame == "local" and full.frame == "full"
+    assert local.n_rotations > full.n_rotations
+    assert not local.head_truncated.any()
+    exact = _exact_observable(circuit, observable, 6)
+    assert np.allclose(local.values + local.signed_errors, exact, atol=1e-12)
+
+
+def test_scan_rejects_an_unknown_frame():
+    circuit, observable = _twelve_qubits(0.3)
+    with pytest.raises(ValueError, match="frame"):
+        _model(circuit, 4).telescopic_scan(observable, frame="auto")
+
+
+def test_recipe_takes_the_better_frame():
+    # At chi = 4 the full frame's best split estimates 1.1e-2, the local
+    # frame's 1.7e-3: only the local one is within the threshold.
+    circuit, observable = _twelve_qubits(0.3)
+    model = _model(circuit, 4)
+    full = model.recipe(observable, epsilon=1e-2, clifford_frame="full")
+    assert full.verdict != "classical"
+    assert full.telescopic_local is None
+    auto = model.recipe(observable, epsilon=1e-2)
+    assert auto.verdict == "classical" and auto.certified is False
+    assert auto.classical_method == "telescopic"
+    assert auto.classical_frame == "local"
+    assert auto.telescopic_local.n_rotations > auto.n_rotations
+    assert auto.telescopic.frame == "full"
+    assert abs(auto.classical_expectation - _exact(circuit, observable)) < 5e-3
+    assert "local frame" in auto.summary()
+    with pytest.raises(ValueError, match="clifford_frame"):
+        model.recipe(observable, clifford_frame="local")

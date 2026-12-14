@@ -72,9 +72,16 @@ from typing import TYPE_CHECKING, Sequence
 import numpy as np
 from qibo import gates
 
-from mpstab.evolutors.hsmpo import HSMPO
-from mpstab.evolutors.telescopic import TelescopicScan, telescopic_scan
+from mpstab.evolutors import contraction
+from mpstab.evolutors.hsmpo import HSMPO, _localize_cliffords
+from mpstab.evolutors.telescopic import (
+    FRAMES,
+    TelescopicScan,
+    _frame_chain,
+    telescopic_scan,
+)
 from mpstab.hamiltonians import Observable, pauli_terms
+from mpstab.pauli import pauli_light_cone
 from mpstab.qpu.measurement.pauli import PauliSampling
 from mpstab.qpu.measurement.pauli_expansion import (
     fold_fidelity,
@@ -105,6 +112,21 @@ _VARIANCES = ("best", "pauli", "shadows", "biased_shadows")
 
 #: How the recipe decides whether a laptop is enough, besides the bounds.
 _CLASSICAL_CHECKS = ("telescopic", "forward", "bounds")
+
+#: Clifford frames the telescopic check can scan: the full frame alone, or the
+#: full and the local one, the classical verdict taking the better.
+_CLIFFORD_FRAMES = ("full", "auto")
+
+#: The local frame is scanned only while its light cone has at most this many
+#: times the full frame's rotations: the scan costs about one step per
+#: rotation, and where the local frame paid off (brickwork, kicked Ising) the
+#: ratio was 1.3 to 3.7, where it did not (a surface code), about 6.
+_LOCAL_FRAME_MAX_RATIO = 4
+
+#: How far below its greedy order the order search may be hoped to bring a
+#: contraction: a frame whose greedy order costs more than this times the flop
+#: budget is not searched. One search step on such a network can take minutes.
+_SEARCH_GAIN = 1e3
 
 
 @dataclass(frozen=True)
@@ -226,10 +248,23 @@ class CutRecipe:
             ``"hybrid"``: ``True`` for an exact tail, ``False`` for a tail
             with an estimated bias. ``None`` when nothing classical enters the
             answer (``"quantum"``).
-        telescopic: the telescopic scan, with ``classical_check=
-            "telescopic"``; then ``classical_expectation``,
-            ``classical_error`` and ``classical_fidelity`` are those of its best
-            classical cut, and ``first_exact_cut`` its ``k*``.
+        telescopic: the telescopic scan in the full frame, with
+            ``classical_check="telescopic"``; ``first_exact_cut`` is its
+            ``k*``, and the device cuts come from it.
+        classical_method: what gives the classical verdict, or the best
+            classical value of a device verdict: ``"bounds"``,
+            ``"exact_contraction"`` (the light cone contracted exactly, no
+            cut), ``"telescopic"``, ``"forward"``, ``"fold"`` (the whole
+            chain folds untruncated, cut 0) or ``"split"`` (the head and tail
+            of ``k*`` both untruncated); ``None`` if no classical value was
+            computed.
+        classical_frame: the Clifford frame of the classical value,
+            ``"full"`` or ``"local"``. With ``"local"`` the cut and
+            ``optimal_cuts`` of a classical verdict count the rotations of the
+            local frame's chain (:attr:`telescopic_local`), not the HQSMPO's.
+        telescopic_local: the telescopic scan in the local frame, with
+            ``clifford_frame="auto"`` when the local frame differs from the
+            full one. Only the classical verdict uses it.
     """
 
     verdict: str
@@ -259,6 +294,9 @@ class CutRecipe:
     tail_bias_budget: float = 0.0
     telescopic: TelescopicScan | None = None
     certified: bool | None = None
+    classical_method: str | None = None
+    classical_frame: str | None = None
+    telescopic_local: TelescopicScan | None = None
 
     @property
     def original_shots(self) -> float:
@@ -281,6 +319,18 @@ class CutRecipe:
             f"needs chi <= 2^{self.classical_log2_bond} "
             f"(bound, {_ranges_text(self._classical_cuts())}).",
         ]
+        if self.classical_method == "exact_contraction":
+            lines.append(
+                f"Exact contraction ({self.classical_frame} frame): <O> = "
+                f"{self.classical_expectation:.6g}, {self.classical_seconds:.3g} s."
+            )
+        if self.telescopic_local is not None:
+            scan = self.telescopic_local
+            lines.append(
+                f"Telescopic check, local frame: best split at k = {scan.best_cut} "
+                f"of {scan.n_rotations}, <O> = {scan.best_value:.6g}, estimated "
+                f"error {scan.best_error:.3g}, {scan.seconds:.3g} s."
+            )
         if self.telescopic is not None:
             scan = self.telescopic
             lines.append(
@@ -289,7 +339,7 @@ class CutRecipe:
                 f"(head {scan.head_errors[scan.best_position]:.3g}, tail "
                 f"{scan.tail_bias[scan.best_position]:.3g}), {scan.seconds:.3g} s."
             )
-        elif self.classical_error is not None:
+        elif self.classical_method == "forward":
             lines.append(
                 f"Forward classical check: <O> = {self.classical_expectation:.6g}, "
                 f"|<O>_chi - <O>_chi/2| = {self.classical_error:.3g}, truncation "
@@ -450,6 +500,8 @@ def run_recipe(
     tail_bias: float = 0.0,
     classical_safety_both: float = 0.25,
     checkpoint: int | None = None,
+    clifford_frame: str = "auto",
+    exact_contraction: bool = True,
 ) -> CutRecipe:
     """
     The recipe on ``model``; see :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.recipe`
@@ -487,6 +539,11 @@ def run_recipe(
         )
     if not 0 <= tail_bias < 1:
         raise ValueError(f"Needs 0 <= tail_bias < 1, got {tail_bias!r}.")
+    if clifford_frame not in _CLIFFORD_FRAMES:
+        raise ValueError(
+            f"Unknown clifford_frame {clifford_frame!r}, expected one of "
+            f"{_CLIFFORD_FRAMES}."
+        )
     if tail_bias > 0 and classical_check != "telescopic":
         raise ValueError(
             "A truncated tail (tail_bias > 0) needs the telescopic estimate of "
@@ -550,8 +607,42 @@ def run_recipe(
             scores=(),
             within_shot_budget=None,
             certified=True,
+            classical_method="bounds",
+            classical_frame="full",
             **common,
         )
+
+    # Step 2c: the light cone contracted exactly, when it fits the flop budget.
+    # An exact value needs no estimate, so it settles the question.
+    if exact_contraction:
+        exact = _exact_check(model, pauli)
+        if exact is not None:
+            value, frame, seconds = exact
+            common.update(
+                classical_expectation=value,
+                classical_error=0.0,
+                classical_fidelity=1.0,
+                classical_seconds=seconds,
+            )
+            return CutRecipe(
+                verdict="classical",
+                cut=None,
+                optimal_cuts=(),
+                profitable_cuts=(),
+                reason=(
+                    "The light cone of the observable contracts exactly within "
+                    f"{contraction.EXACT_CONTRACTION_FLOP_BUDGET:.3g} flops "
+                    f"({frame} frame): <O> = {value:.6g} on a laptop, with no "
+                    "truncation."
+                ),
+                first_exact_cut=None,
+                scores=(),
+                within_shot_budget=None,
+                certified=True,
+                classical_method="exact_contraction",
+                classical_frame=frame,
+                **common,
+            )
 
     bias_budget = tail_bias * epsilon
     common["tail_bias_budget"] = bias_budget
@@ -571,58 +662,90 @@ def run_recipe(
         scan = telescopic_scan(
             model, pauli, max_bond_dimension, checkpoint=checkpoint, on_tail=collector
         )
+        scans = [scan]
+        if (
+            clifford_frame == "auto"
+            and not scan.exact_positions.any()
+            and _local_frame_affordable(model, pauli, len(light_cone))
+        ):
+            # The local frame, for the classical verdict only: the device heads
+            # are resynthesised from the full frame's chain. Not when the full
+            # frame already has an exact split: nothing to improve on, and the
+            # local chain, one rotation per two-qubit Clifford, can be far
+            # longer.
+            local = telescopic_scan(
+                model, pauli, max_bond_dimension, checkpoint=checkpoint, frame="local"
+            )
+            scans.append(local)
+            common["telescopic_local"] = local
+        reported = min(scans, key=lambda candidate: candidate.best_error)
         common.update(
-            classical_expectation=scan.best_value,
-            classical_error=scan.best_error,
-            classical_fidelity=float(scan.head_fidelity[scan.best_position]),
-            classical_seconds=scan.seconds,
+            classical_expectation=reported.best_value,
+            classical_error=reported.best_error,
+            classical_fidelity=float(reported.head_fidelity[reported.best_position]),
+            classical_seconds=sum(candidate.seconds for candidate in scans),
             first_exact_cut=scan.first_exact_cut,
             telescopic=scan,
+            classical_method="telescopic",
+            classical_frame=reported.frame,
         )
         # Per-cut threshold: classical_safety * epsilon, tightened to
         # classical_safety_both * epsilon where head and tail both truncate,
         # since there the first-order estimate can miss by a factor of a few.
-        # An exact split (nothing truncated) is preferred, then the smallest
-        # estimate among the cuts within their threshold.
-        errors = scan.conservative_errors
-        both = scan.head_truncated_upto & scan.tail_truncated_from
-        threshold = np.where(both, classical_safety_both, classical_safety) * epsilon
-        accepted = errors <= threshold
-        exact = scan.exact_positions
-        if accepted.any():
-            if exact.any():
-                best = int(np.flatnonzero(exact)[0])
-            else:
-                candidates = np.flatnonzero(accepted)
-                best = int(candidates[np.argmin(errors[candidates])])
-            certified = bool(exact[best])
-            cut = scan.cut(best)
+        # An exact split (nothing truncated) is preferred, the full frame
+        # first, then the smallest estimate among the cuts within their
+        # threshold, in either frame.
+        splits = [
+            (candidate,)
+            + _classical_split(
+                candidate, epsilon, classical_safety, classical_safety_both
+            )
+            for candidate in scans
+        ]
+        chosen = next((split for split in splits if split[2]), None)
+        if chosen is None:
+            accepted_splits = [split for split in splits if split[1] is not None]
+            if accepted_splits:
+                chosen = min(
+                    accepted_splits,
+                    key=lambda split: split[0].conservative_errors[split[1]],
+                )
+        if chosen is not None:
+            chosen_scan, best, certified, accepted, both = chosen
+            errors = chosen_scan.conservative_errors
+            cut = chosen_scan.cut(best)
+            where = (
+                ""
+                if chosen_scan.frame == "full"
+                else f" of the local frame's {chosen_scan.n_rotations} rotations"
+            )
             common.update(
-                classical_expectation=float(scan.values[best]),
+                classical_expectation=float(chosen_scan.values[best]),
                 classical_error=float(errors[best]),
-                classical_fidelity=float(scan.head_fidelity[best]),
+                classical_fidelity=float(chosen_scan.head_fidelity[best]),
+                classical_frame=chosen_scan.frame,
             )
             if certified:
                 reason = (
-                    f"At k = {cut} neither the head MPS nor the tail MPO "
+                    f"At k = {cut}{where} neither the head MPS nor the tail MPO "
                     "truncates at chi_max: the split computes <O> = "
-                    f"{scan.values[best]:.6g} exactly on a laptop."
+                    f"{chosen_scan.values[best]:.6g} exactly on a laptop."
                 )
             else:
                 factor = classical_safety_both if both[best] else classical_safety
                 reason = (
-                    f"The classical split at k = {cut} gives <O> = "
-                    f"{scan.values[best]:.6g}, with a telescopic error estimate "
-                    f"of {errors[best]:.3g} (head {scan.head_errors[best]:.3g}, "
-                    f"tail {scan.tail_bias[best]:.3g}) <= {factor:g} * epsilon: "
+                    f"The classical split at k = {cut}{where} gives <O> = "
+                    f"{chosen_scan.values[best]:.6g}, with a telescopic error "
+                    f"estimate of {errors[best]:.3g} (head "
+                    f"{chosen_scan.head_errors[best]:.3g}, tail "
+                    f"{chosen_scan.tail_bias[best]:.3g}) <= {factor:g} * epsilon: "
                     "no device is needed (an estimate, not a certificate)."
                 )
+            supported = chosen_scan.exact_positions if certified else accepted
             return CutRecipe(
                 verdict="classical",
                 cut=cut,
-                optimal_cuts=_ranges(
-                    np.flatnonzero(scan.at_cuts(exact if certified else accepted))
-                ),
+                optimal_cuts=_ranges(np.flatnonzero(chosen_scan.at_cuts(supported))),
                 profitable_cuts=(),
                 reason=reason,
                 scores=(),
@@ -646,7 +769,7 @@ def run_recipe(
         # mild: two runs that both lose most of the state can agree on a wrong
         # value, so the run at chi_max must also keep classical_min_fidelity.
         if classical_check == "forward":
-            value, error, fidelity, seconds = _forward_check(
+            value, error, fidelity, seconds, frame = _forward_check(
                 model, pauli, max_bond_dimension
             )
             common.update(
@@ -654,6 +777,8 @@ def run_recipe(
                 classical_error=error,
                 classical_fidelity=fidelity,
                 classical_seconds=seconds,
+                classical_method="forward",
+                classical_frame=frame,
             )
             if (
                 error <= classical_safety * epsilon
@@ -696,7 +821,7 @@ def run_recipe(
                 scores=(),
                 within_shot_budget=None,
                 certified=True,
-                **common,
+                **{**common, "classical_method": "fold", "classical_frame": "full"},
             )
 
         # Step 3b: the head of k* on the laptop too. With the tail exact, an
@@ -722,7 +847,11 @@ def run_recipe(
                     scores=(),
                     within_shot_budget=None,
                     certified=True,
-                    **common,
+                    **{
+                        **common,
+                        "classical_method": "split",
+                        "classical_frame": "full",
+                    },
                 )
 
         first_device_cut = first_exact_cut
@@ -815,11 +944,15 @@ def _forward_check(model, pauli, max_bond_dimension):
     Step 2b: ``<O>`` from the light-cone rotations evolved forward with HSMPO
     at ``max_bond_dimension``, in the Clifford frame ``"auto"`` picks.
 
+    The MPS evolution is asked for explicitly: ``method="auto"`` could
+    contract the light cone exactly instead, which step 2c already tried.
+
     Returns:
-        ``(value, error, fidelity, seconds)``: the expectation, the error
+        ``(value, error, fidelity, seconds, frame)``: the expectation, the error
         estimate ``|<O>_chi - <O>_{chi/2}|`` (0 if the run at ``chi`` is
         untruncated, ``inf`` if ``chi = 1`` truncates), the truncation fidelity
-        at ``chi``, and the wall-clock seconds of the check.
+        at ``chi``, the wall-clock seconds of the check and the frame of the
+        run at ``chi``.
     """
     start = time.perf_counter()
     forward = HSMPO(
@@ -831,16 +964,109 @@ def _forward_check(model, pauli, max_bond_dimension):
         tn_engine=model.tn_engine,
         clifford_frame="auto",
     )
-    value, fidelity = forward.expectation(pauli, return_fidelity=True)
+    value, fidelity = forward.expectation(
+        pauli, return_fidelity=True, method="mps_evolution"
+    )
     value, fidelity = float(np.real(value)), float(np.real(fidelity))
+    frame = forward.last_frame
     if fidelity >= 1 - _LOST_WEIGHT_TOLERANCE:
         error = 0.0
     elif max_bond_dimension < 2:
         error = float("inf")
     else:
         forward.max_bond_dimension = max_bond_dimension // 2
-        error = abs(value - float(np.real(forward.expectation(pauli))))
-    return value, error, fidelity, time.perf_counter() - start
+        half = forward.expectation(pauli, method="mps_evolution")
+        error = abs(value - float(np.real(half)))
+    return value, error, fidelity, time.perf_counter() - start, frame
+
+
+def _exact_check(model, pauli):
+    """
+    Step 2c: ``<O>`` from the light cone contracted exactly
+    (:mod:`~mpstab.evolutors.contraction`), if it fits
+    :data:`~mpstab.evolutors.contraction.EXACT_CONTRACTION_FLOP_BUDGET`.
+
+    The full frame is tried first, the local one only if the full one does not
+    fit. A frame whose greedy order costs more than ``_SEARCH_GAIN`` times the
+    budget is dropped without an order search, which on such a network can
+    take minutes. Otherwise the cost is that of the order cotengra finds, and
+    its search is bounded in time: near the budget, whether a circuit fits can
+    depend on the machine. The value, when there is one, is exact either way.
+
+    Returns:
+        ``(value, frame, seconds)``, or ``None`` if no frame fits the budget.
+    """
+    start = time.perf_counter()
+    budget = contraction.EXACT_CONTRACTION_FLOP_BUDGET
+    vectors = model._initial_vectors()
+    for frame in FRAMES:
+        if frame != "full" and not _has_local_frame(model):
+            continue
+        rotations, clifford_circuit = _frame_chain(model, frame)
+        backpropagated, sign = model.stab_engine.backpropagate(
+            observable=pauli, clifford_circuit=clifford_circuit
+        )
+        kept = pauli_light_cone(
+            [generator for generator, _ in rotations], [backpropagated], model.nqubits
+        )
+        network = contraction.light_cone_network(
+            [rotations[index] for index in kept], backpropagated, vectors
+        )
+        greedy = network.contraction_tree(optimize="greedy", output_inds=())
+        if greedy.total_flops() > _SEARCH_GAIN * budget:
+            continue
+        tree = contraction.plan_contraction(network, budget)
+        if tree.total_flops() > budget:
+            continue
+        value = sign * float(np.real(contraction.contract(network, tree)))
+        return value, frame, time.perf_counter() - start
+    return None
+
+
+def _local_frame_affordable(model, pauli, full_light_cone) -> bool:
+    """
+    Whether the telescopic check scans the local frame too: the circuit has
+    two-qubit Clifford gates, and the local light cone has at most
+    ``_LOCAL_FRAME_MAX_RATIO`` times the ``full_light_cone`` rotations.
+    """
+    if not _has_local_frame(model):
+        return False
+    rotations, clifford_circuit = _frame_chain(model, "local")
+    backpropagated, _ = model.stab_engine.backpropagate(
+        observable=pauli, clifford_circuit=clifford_circuit
+    )
+    local = pauli_light_cone(
+        [generator for generator, _ in rotations], [backpropagated], model.nqubits
+    )
+    return len(local) <= _LOCAL_FRAME_MAX_RATIO * max(full_light_cone, 1)
+
+
+def _has_local_frame(model) -> bool:
+    """Whether the local frame differs from the full one: two-qubit Cliffords."""
+    local_magic_gates, _ = _localize_cliffords(
+        model.magic_gates, model.clifford_circuit
+    )
+    return len(local_magic_gates) != len(model.magic_gates)
+
+
+def _classical_split(scan, epsilon, safety, safety_both):
+    """
+    The best classical split of a telescopic ``scan``: ``(position, certified,
+    accepted, both)``, ``position`` ``None`` if no cut is within its
+    threshold, ``classical_safety * epsilon`` or ``classical_safety_both *
+    epsilon`` where head and tail both truncate. A split that truncates nothing
+    comes first.
+    """
+    errors = scan.conservative_errors
+    both = scan.head_truncated_upto & scan.tail_truncated_from
+    accepted = errors <= np.where(both, safety_both, safety) * epsilon
+    exact = scan.exact_positions
+    if exact.any():
+        return int(np.flatnonzero(exact)[0]), True, accepted, both
+    if accepted.any():
+        candidates = np.flatnonzero(accepted)
+        return int(candidates[np.argmin(errors[candidates])]), False, accepted, both
+    return None, False, accepted, both
 
 
 def _head_fidelity(model, rotations, light_cone, cut, max_bond_dimension) -> float:

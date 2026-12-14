@@ -60,14 +60,19 @@ import numpy as np
 
 from mpstab.engines.tensor_networks._core import kernels
 from mpstab.engines.tensor_networks._core.kernels import apply_pauli
+from mpstab.evolutors.hsmpo import _localize_cliffords
 from mpstab.hamiltonians import pauli_terms
+from mpstab.pauli import pauli_light_cone
 from mpstab.qpu.measurement.pauli_expansion import fold_fidelity
 
 if TYPE_CHECKING:
     from mpstab.evolutors.hqsmpo import HQSMPO
     from mpstab.hamiltonians import Observable
 
-__all__ = ["TelescopicScan", "telescopic_scan"]
+__all__ = ["TelescopicScan", "telescopic_scan", "FRAMES"]
+
+#: The Clifford frames a scan can run in, as for ``HSMPO(clifford_frame=...)``.
+FRAMES = ("full", "local")
 
 #: Weight one step may lose and still count as untruncated: rounding drift of
 #: an exact step is ~1e-14, a bond cap that bites loses more.
@@ -180,6 +185,9 @@ class TelescopicScan:
         tail_truncated: whether folding rotation ``m`` lost weight.
         head_fidelity: squared norm of ``phi_m``, the weight the head kept.
         seconds: wall-clock time of the scan.
+        frame: the Clifford frame of the chain, ``"full"`` or ``"local"``.
+            Cuts and light-cone indices count that frame's rotations: only
+            the full frame's are the cuts of the HQSMPO's heads.
     """
 
     n_rotations: int
@@ -192,6 +200,7 @@ class TelescopicScan:
     tail_truncated: np.ndarray
     head_fidelity: np.ndarray
     seconds: float
+    frame: str = "full"
 
     def position(self, cut: int) -> int:
         """The position of cut ``k``: the light-cone rotations ``< k``."""
@@ -287,6 +296,7 @@ def telescopic_scan(
     max_bond_dimension: int | None,
     checkpoint: int | None = None,
     on_tail: Callable | None = None,
+    frame: str = "full",
 ) -> TelescopicScan:
     """
     The telescopic scan of ``model`` for ``observable``; see
@@ -306,24 +316,30 @@ def telescopic_scan(
             fold, from ``m = M`` down, with the tail MPO of position ``m``
             (rotations ``m..M-1`` folded) and its bias so far,
             ``sum_{s >= m} |t_s|``. Only for a single Pauli string.
+        frame: the Clifford frame of the chain. ``"full"`` (default) is the
+            HQSMPO's own: every Clifford gate dressed into the rotations.
+            ``"local"`` keeps the two-qubit Clifford gates as rotations
+            (``HSMPO(clifford_frame="local")``), so every rotation keeps the
+            support of its gate: a longer chain of narrower rotations, which
+            truncates less when the full frame spreads them over many sites.
 
     Returns:
         A :class:`TelescopicScan`.
 
     Raises:
         ValueError: if ``on_tail`` is given for an observable that is not a
-            single Pauli string.
+            single Pauli string, or for an unknown ``frame``.
     """
     start_time = time.perf_counter()
     engine = model.tn_engine
     cap = max_bond_dimension
-    rotations = model._dressed_rotations()
+    rotations, clifford_circuit = _frame_chain(model, frame)
     constant, terms = pauli_terms(observable, model.nqubits)
     # Each string in the frame, with its coefficient times the frame's sign.
     factors, frame_paulis = [], []
     for pauli, coefficient in terms.items():
         backpropagated, sign = model.stab_engine.backpropagate(
-            observable=pauli, clifford_circuit=model.clifford_circuit
+            observable=pauli, clifford_circuit=clifford_circuit
         )
         factors.append(sign * float(np.real(coefficient)))
         frame_paulis.append(backpropagated)
@@ -332,7 +348,11 @@ def telescopic_scan(
             "on_tail follows the tail of a single Pauli string; the observable "
             f"has {len(frame_paulis)}."
         )
-    cones = [set(model._light_cone([pauli])) for pauli in frame_paulis]
+    generators = [generator for generator, _ in rotations]
+    cones = [
+        set(int(k) for k in pauli_light_cone(generators, [pauli], model.nqubits))
+        for pauli in frame_paulis
+    ]
     light_cone = tuple(sorted(set().union(*cones)))
     chain = [rotations[index] for index in light_cone]
     # sees[j][m]: whether string j folds the rotation at position m.
@@ -460,4 +480,17 @@ def telescopic_scan(
         tail_truncated=tail_truncated,
         head_fidelity=head_fidelity,
         seconds=time.perf_counter() - start_time,
+        frame=frame,
     )
+
+
+def _frame_chain(model: HQSMPO, frame: str):
+    """``(dressed rotations, Clifford circuit)`` of ``model`` in ``frame``."""
+    if frame == "full":
+        return model._dressed_rotations(), model.clifford_circuit
+    if frame == "local":
+        magic_gates, clifford_circuit = _localize_cliffords(
+            model.magic_gates, model.clifford_circuit
+        )
+        return tuple(model._dress(magic_gates, clifford_circuit)), clifford_circuit
+    raise ValueError(f"Unknown frame {frame!r}, expected one of {FRAMES}.")
