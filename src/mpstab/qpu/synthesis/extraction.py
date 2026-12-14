@@ -13,7 +13,9 @@ be told the device connectivity.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from numbers import Integral
 from typing import ClassVar
 
 import numpy as np
@@ -65,33 +67,96 @@ def _keep_first_table():
 _KEEP_FIRST = _keep_first_table()
 
 
-def connectivity_distances(connectivity, nqubits: int):
+def connectivity_edges(connectivity):
     """
-    All-pairs distances of a device connectivity, as a ``nqubits x nqubits``
-    array, or ``None`` for all-to-all.
+    The edges of a device connectivity, as a sorted tuple of ``(q0, q1)`` with
+    ``q0 < q1`` (hashable, and the same for every way of writing one graph).
+    ``None`` and ``"line"`` are returned as they are.
 
     Args:
-        connectivity: ``None`` (all-to-all), ``"line"`` (qubit ``q`` next to
-            ``q + 1``), or the edges ``[(q0, q1), ...]`` of the coupling graph.
-        nqubits: number of qubits.
+        connectivity: the coupling graph of the device, as any of
+
+            - ``None``: all-to-all;
+            - ``"line"``: qubit ``q`` next to ``q + 1``;
+            - a graph: a ``networkx.Graph`` (anything with ``.edges``) or a
+              ``rustworkx.PyGraph`` (anything with ``.edge_list()``);
+            - an adjacency mapping ``{q: [neighbours of q], ...}``;
+            - the edges ``[(q0, q1), ...]``.
+
+            The nodes are the qubit indices of the Pauli strings, so they must
+            be non-negative integers. Directions, repeated edges and self-loops
+            are ignored.
+
+    Raises:
+        ValueError: on an unknown name, or on an edge that is not a pair.
+        TypeError: on a node that is not a non-negative integer.
     """
     if connectivity is None:
         return None
     if isinstance(connectivity, str):
         if connectivity != "line":
             raise ValueError(
-                f"Unknown connectivity {connectivity!r}: use 'line' or a list of edges."
+                f"Unknown connectivity {connectivity!r}: use 'line', a graph, "
+                "an adjacency mapping or a list of edges."
             )
-        edges = [(q, q + 1) for q in range(nqubits - 1)]
+        return connectivity
+    if hasattr(connectivity, "edge_list"):  # rustworkx
+        pairs = connectivity.edge_list()
+    elif hasattr(connectivity, "edges"):  # networkx
+        edges = connectivity.edges
+        pairs = edges() if callable(edges) else edges
+    elif isinstance(connectivity, Mapping):
+        pairs = [(q, other) for q, others in connectivity.items() for other in others]
     else:
-        edges = [tuple(edge) for edge in connectivity]
-    neighbours = [[] for _ in range(nqubits)]
+        pairs = connectivity
+
+    edges = set()
+    for pair in pairs:
+        pair = tuple(pair)
+        if len(pair) != 2:
+            raise ValueError(f"A connectivity edge must be a pair of qubits: {pair!r}.")
+        for node in pair:
+            if not isinstance(node, Integral) or isinstance(node, bool) or node < 0:
+                raise TypeError(
+                    f"Connectivity node {node!r} is not a qubit index: relabel "
+                    "the graph with the integers 0, 1, ... numbering the qubits "
+                    "of the circuit (e.g. networkx.relabel_nodes)."
+                )
+        q0, q1 = sorted(int(node) for node in pair)
+        if q0 != q1:
+            edges.add((q0, q1))
+    return tuple(sorted(edges))
+
+
+def connectivity_distances(connectivity, nqubits: int):
+    """
+    All-pairs distances of a device connectivity between the first ``nqubits``
+    qubits, as a ``nqubits x nqubits`` array, or ``None`` for all-to-all.
+
+    The device may have more qubits than the circuit: the circuit sits on the
+    nodes ``0 .. nqubits - 1`` and the distances may run through the others.
+
+    Args:
+        connectivity: anything :func:`connectivity_edges` accepts: ``None``,
+            ``"line"``, a graph, an adjacency mapping or a list of edges.
+        nqubits: number of qubits of the circuit.
+
+    Raises:
+        ValueError: if two qubits of the circuit are not joined by any path.
+    """
+    edges = connectivity_edges(connectivity)
+    if edges is None:
+        return None
+    if edges == "line":
+        edges = [(q, q + 1) for q in range(nqubits - 1)]
+    n_nodes = max([nqubits] + [q1 + 1 for _, q1 in edges])
+    neighbours = [[] for _ in range(n_nodes)]
     for q0, q1 in edges:
         neighbours[q0].append(q1)
         neighbours[q1].append(q0)
     distances = []
     for source in range(nqubits):
-        row = [None] * nqubits
+        row = [None] * n_nodes
         row[source] = 0
         frontier = [source]
         while frontier:
@@ -102,8 +167,13 @@ def connectivity_distances(connectivity, nqubits: int):
                         row[other] = row[qubit] + 1
                         following.append(other)
             frontier = following
+        row = row[:nqubits]
         if any(d is None for d in row):
-            raise ValueError("The connectivity graph is not connected.")
+            unreachable = row.index(None)
+            raise ValueError(
+                "The connectivity graph is not connected: no path between "
+                f"qubits {source} and {unreachable} of the {nqubits}-qubit circuit."
+            )
         distances.append(row)
     return np.array(distances, dtype=float)
 
@@ -660,10 +730,12 @@ class ExtractionSynthesis(HeadSynthesis):
     stabilizer drops from the rotation.
 
     Args:
-        connectivity: ``None`` (all-to-all), ``"line"``, or the edges
-            ``[(q0, q1), ...]`` of the device coupling graph, in the qubit
-            numbering of the strings. A CNOT between distant qubits is charged
-            the SWAPs that route it.
+        connectivity: the coupling graph of the device, in the qubit numbering
+            of the strings: ``None`` (all-to-all), ``"line"``, a graph (e.g. a
+            ``networkx.Graph``), an adjacency mapping or the edges
+            ``[(q0, q1), ...]``, see :func:`connectivity_edges`. The device may
+            have more qubits than the circuit. A CNOT between distant qubits is
+            charged the SWAPs that route it.
         restarts: randomised runs on top of the deterministic ones; the
             cheapest head is kept.
         seed: seed of the randomised runs.
@@ -682,11 +754,9 @@ class ExtractionSynthesis(HeadSynthesis):
     name: ClassVar[str] = "extraction"
 
     def __post_init__(self):
-        connectivity = self.connectivity
-        if connectivity is not None and not isinstance(connectivity, str):
-            # hashable, so the instance can key the resynthesis cache
-            connectivity = tuple(tuple(edge) for edge in connectivity)
-            object.__setattr__(self, "connectivity", connectivity)
+        # a canonical tuple of edges whatever the input (graph, mapping, list):
+        # hashable, so the instance can key the resynthesis cache
+        object.__setattr__(self, "connectivity", connectivity_edges(self.connectivity))
 
     def _synthesize(self, paulis, angles, nqubits):
         return extract(

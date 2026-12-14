@@ -24,7 +24,11 @@ import numpy as np
 from mpstab.pauli import SYMPLECTIC_CODES, SYMPLECTIC_LABELS
 from mpstab.qpu.synthesis.abstract import HeadSynthesis
 from mpstab.qpu.synthesis.blocks import consolidate_blocks
-from mpstab.qpu.synthesis.extraction import connectivity_distances, extract
+from mpstab.qpu.synthesis.extraction import (
+    connectivity_distances,
+    connectivity_edges,
+    extract,
+)
 from mpstab.qpu.synthesis.optimize import optimize_head
 from mpstab.qpu.synthesis.stabilizers import StabilizerGroup, apply_named_gate
 from mpstab.qpu.synthesis.utils import (
@@ -202,10 +206,7 @@ class SearchSynthesis(HeadSynthesis):
     name: ClassVar[str] = "search"
 
     def __post_init__(self):
-        connectivity = self.connectivity
-        if connectivity is not None and not isinstance(connectivity, str):
-            connectivity = tuple(tuple(edge) for edge in connectivity)
-            object.__setattr__(self, "connectivity", connectivity)
+        object.__setattr__(self, "connectivity", connectivity_edges(self.connectivity))
 
     def initial(self, paulis, angles, nqubits):
         """The head :meth:`improve` starts from: extraction with a beam search."""
