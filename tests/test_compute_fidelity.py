@@ -21,7 +21,11 @@ def test_fidelity_decreases_with_layers(nlayers):
         stab_engine=StimEngine(),
         tn_engine=QuimbEngine(),
     )
-    _, fidelity = hs.expectation(observable, return_fidelity=True)
+    # The truncated MPS, whose fidelity drops: method="auto" may contract the
+    # light cone exactly instead, at fidelity 1, depending on the machine.
+    _, fidelity = hs.expectation(
+        observable, return_fidelity=True, method="mps_evolution"
+    )
 
     # Store fidelity for the first run
     if not hasattr(test_fidelity_decreases_with_layers, "last_fidelity"):
@@ -45,7 +49,11 @@ def test_fidelity_decreases_with_bond_dim(max_bond_dim):
         stab_engine=StimEngine(),
         tn_engine=QuimbEngine(),
     )
-    _, fidelity = hs.expectation(observable, return_fidelity=True)
+    # The truncated MPS, whose fidelity drops: method="auto" may contract the
+    # light cone exactly instead, at fidelity 1, depending on the machine.
+    _, fidelity = hs.expectation(
+        observable, return_fidelity=True, method="mps_evolution"
+    )
 
     # Store fidelity for the first run
     if not hasattr(test_fidelity_decreases_with_bond_dim, "last_fidelity"):
