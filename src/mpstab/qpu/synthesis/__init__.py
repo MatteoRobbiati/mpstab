@@ -13,7 +13,7 @@ circuit, never with dense matrices.
 
 A synthesiser is a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`
 holding its own options. The head runs on ``|0...0>`` and only the state it
-prepares matters, which the synthesisers use. Four are available:
+prepares matters, which the synthesisers use. Five are available:
 
 - :class:`~mpstab.qpu.synthesis.extraction.ExtractionSynthesis`: Clifford
   extraction aware of the input state, dependency-free and connectivity-aware.
@@ -23,6 +23,8 @@ prepares matters, which the synthesisers use. Four are available:
   synthesis (optional dependency, needed only when synthesising).
 - :class:`~mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis`: the textbook
   decomposition, with an identity residual.
+- :class:`~mpstab.qpu.synthesis.hybrid.OriginalSynthesis`: no synthesis, the
+  original circuit up to the cut.
 
 Every head but the CNOT ladder's is cleaned up by
 :func:`~mpstab.qpu.synthesis.optimize.optimize_head`.
@@ -36,6 +38,7 @@ gate-list format of :mod:`~mpstab.qpu.synthesis.utils`.
 from mpstab.qpu.synthesis.abstract import HeadSynthesis
 from mpstab.qpu.synthesis.cnot_ladder import CnotLadderSynthesis
 from mpstab.qpu.synthesis.extraction import ExtractionSynthesis
+from mpstab.qpu.synthesis.hybrid import OriginalSynthesis
 from mpstab.qpu.synthesis.rustiq import RustiqSynthesis
 from mpstab.qpu.synthesis.search import SearchSynthesis
 from mpstab.qpu.synthesis.utils import (
@@ -52,6 +55,7 @@ SYNTHESES = {
         ExtractionSynthesis,
         CnotLadderSynthesis,
         SearchSynthesis,
+        OriginalSynthesis,
     )
 }
 
@@ -78,6 +82,7 @@ __all__ = [
     "CnotLadderSynthesis",
     "ExtractionSynthesis",
     "HeadSynthesis",
+    "OriginalSynthesis",
     "RustiqSynthesis",
     "SearchSynthesis",
     "count_two_qubit_gates",

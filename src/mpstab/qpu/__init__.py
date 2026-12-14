@@ -40,6 +40,7 @@ from mpstab.qpu.synthesis import (
     CnotLadderSynthesis,
     ExtractionSynthesis,
     HeadSynthesis,
+    OriginalSynthesis,
     RustiqSynthesis,
     SearchSynthesis,
 )
@@ -52,6 +53,7 @@ __all__ = [
     "HeadSynthesis",
     "MeasurementMethod",
     "MeasurementPlan",
+    "OriginalSynthesis",
     "PauliSampling",
     "RustiqSynthesis",
     "SearchSynthesis",

@@ -19,6 +19,7 @@ from mpstab.models.ansatze import HardwareEfficient
 from mpstab.qpu.synthesis import (
     CnotLadderSynthesis,
     ExtractionSynthesis,
+    OriginalSynthesis,
     SearchSynthesis,
     count_two_qubit_gates,
     head_to_qibo_circuit,
@@ -216,3 +217,79 @@ def test_rzz_magic_gates_in_the_original_prefix():
     exact = _exact([p for p, _ in dressed], [a for _, a in dressed], 3)
     state = np.asarray((head.circuit + head.residual_circuit)().state())
     assert abs(np.vdot(exact, state)) == pytest.approx(1.0, abs=1e-9)
+
+
+@pytest.mark.parametrize("absorb", [True, False])
+def test_original_heads_are_exact_at_every_cut(absorb):
+    np.random.seed(5)
+    hs = HQSMPO(
+        HardwareEfficient(nqubits=4, nlayers=3),
+        head_synthesis=OriginalSynthesis(absorb=absorb),
+    )
+    dressed = hs._dressed_rotations()
+    for cut in (0, 3, len(hs.magic_gates) // 2, len(hs.magic_gates)):
+        head = hs.resynthesize_head(cut)
+        assert head.method == "original"
+        exact = _exact([p for p, _ in dressed[:cut]], [a for _, a in dressed[:cut]], 4)
+        state = np.asarray((head.circuit + head.residual_circuit)().state())
+        assert abs(np.vdot(exact, state)) == pytest.approx(1.0, abs=1e-9)
+
+
+def test_original_head_runs_the_circuit_gates_unless_absorbed():
+    np.random.seed(6)
+    ansatz = HardwareEfficient(nqubits=4, nlayers=2)
+    cut = None
+    heads = {}
+    for absorb in (False, True):
+        hs = HQSMPO(ansatz, head_synthesis=OriginalSynthesis(absorb=absorb))
+        cut = len(hs.magic_gates)
+        heads[absorb] = hs.resynthesize_head(cut)
+    # Without absorb: the circuit's own two-qubit gates up to the last magic gate.
+    position, two_qubit = 0, 0
+    for breakpoint, _ in hs.magic_gates[:cut]:
+        two_qubit += sum(
+            len(g.qubits) == 2 for g in hs.clifford_circuit.queue[position:breakpoint]
+        )
+        position = max(position, breakpoint)
+    assert heads[False].n_two_qubit_gates == two_qubit
+    assert heads[True].n_two_qubit_gates <= heads[False].n_two_qubit_gates
+    assert len(heads[True].circuit.queue) <= len(heads[False].circuit.queue)
+
+
+@pytest.mark.parametrize("observable", ["ZIII", "IXZI"])
+def test_light_cone_original_heads_are_exact(observable):
+    np.random.seed(2)
+    hs = HQSMPO(
+        HardwareEfficient(nqubits=4, nlayers=3),
+        head_synthesis="original",
+        light_cone=True,
+    )
+    cut = len(hs.magic_gates)
+    head = hs.resynthesize_head(cut, observable=observable)
+    assert head.method == "original"
+    folded, sign = hs.build_post_head_mpo(
+        observable, cut, None, residual=head.residual_circuit
+    )
+    state = np.asarray(head.circuit().state())
+    value = sign * float(np.real(state.conj() @ (folded.to_dense() @ state)))
+    assert value == pytest.approx(hs.expectation(observable), abs=1e-9)
+
+
+def test_original_head_is_forced_and_competes_in_a_list():
+    np.random.seed(3)
+    ansatz = HardwareEfficient(nqubits=4, nlayers=3)
+    cut = None
+    hs = HQSMPO(ansatz)
+    cut = len(hs.magic_gates)
+    original = hs.resynthesize_head(cut, synthesis="original")
+    extraction = hs.resynthesize_head(cut, synthesis="extraction")
+    both = hs.resynthesize_head(cut, synthesis=["original", "extraction"])
+    assert original.method == "original"
+    assert both.n_two_qubit_gates == min(
+        original.n_two_qubit_gates, extraction.n_two_qubit_gates
+    )
+
+
+def test_original_synthesis_needs_the_circuit():
+    with pytest.raises(TypeError, match="needs the circuit"):
+        OriginalSynthesis().synthesize(["XZ"], [0.3], 2)

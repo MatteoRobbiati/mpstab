@@ -10,10 +10,17 @@ Clifford part scrambles the dressed rotations are better served by such a
 prefix than by synthesising the whole head; shallow ones by a short prefix or
 none. :func:`original_then_extraction` tries several prefixes and keeps the
 shortest head.
+
+:class:`OriginalSynthesis` (``"original"``) runs the original circuit up to the
+cut as the head, without competing with any synthesis.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import ClassVar
+
+from mpstab.qpu.synthesis.abstract import HeadSynthesis
 from mpstab.qpu.synthesis.optimize import optimize_head
 from mpstab.qpu.synthesis.search import resynthesize_suffix
 from mpstab.qpu.synthesis.utils import CLIFFORD_INVERSE, head_cost, qibo_gate_to_gates
@@ -87,6 +94,57 @@ def original_head(circuit, cut_index: int, keep=None):
         (CLIFFORD_INVERSE[name], qubits) for name, qubits in reversed(clifford_gates)
     ]
     return head, residual, starts
+
+
+@dataclass(frozen=True)
+class OriginalSynthesis(HeadSynthesis):
+    """
+    The original circuit up to the cut as the head, not resynthesised: the
+    device runs the circuit's own gates, the magic gates outside the light cone
+    dropped, and the residual undoes their Clifford gates.
+
+    It is chosen as is, not compared with any synthesis, e.g. for a circuit
+    native to the device, whose structure the compiler handles better than a
+    resynthesis of the dressed strings. It needs the circuit, not only its
+    dressed rotations, so it is built by
+    :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.resynthesize_head` and has no
+    :meth:`synthesize`. In a list of syntheses it competes with the others like
+    any of them.
+
+    Args:
+        absorb: clean the head up with
+            :func:`~mpstab.qpu.synthesis.optimize.optimize_head`: the Clifford
+            gates with no magic gate in their future move into the residual,
+            equal gates that meet cancel and one-qubit Clifford gates are
+            rewritten. ``False`` runs the gates exactly as in the circuit.
+    """
+
+    absorb: bool = True
+
+    name: ClassVar[str] = "original"
+
+    def _synthesize(self, paulis, angles, nqubits):
+        raise TypeError(
+            "The original head needs the circuit, not only its dressed rotations: "
+            "build it with HQSMPO(..., head_synthesis='original')."
+        )
+
+    def head(self, circuit, cut_index: int, keep=None) -> tuple:
+        """
+        ``(head, residual)`` of the circuit cut after its ``cut_index``-th magic
+        gate, see :func:`original_head`.
+
+        Args:
+            circuit: the partitioned circuit, from :func:`circuit_gates`.
+            cut_index: magic gates in the head.
+            keep: indices of the magic gates to keep (``None``: all).
+        """
+        if cut_index == 0:
+            return [], []
+        head, residual, _ = original_head(circuit, cut_index, keep)
+        if self.absorb:
+            return optimize_head(head, residual)
+        return head, residual
 
 
 def original_then_extraction(
