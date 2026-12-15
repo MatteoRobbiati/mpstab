@@ -25,6 +25,7 @@ repository.
    :caption: Ground states and state properties
 
    ground_states
+   z2_gauge_theory
    state_metrics
 
 .. toctree::
