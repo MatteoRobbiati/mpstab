@@ -438,7 +438,8 @@ only shifts the energy by <span class="math">\(-\lambda N_v\)</span>, with <span
 <p>DMRG improves a starting MPS sweep after sweep. We can start it from either limit of the theory.</p>
 <p><strong>Plain MPS.</strong> At <span class="math">\(h = 0\)</span> the ground state is <span class="math">\(|+\rangle\)</span> on every link, which one Hadamard gate per link prepares. Single-qubit gates do not change the entanglement, so this is the usual MPS calculation.</p>
 <p><strong>Toric-code frame.</strong> At <span class="math">\(h \to \infty\)</span> the ground state is the toric code, with <span class="math">\(B_p = +1\)</span> and <span class="math">\(G_v = +1\)</span> everywhere. It is highly entangled: a plain MPS of it needs a bond dimension that grows exponentially with the width of the lattice. But it is a stabilizer state, prepared by a Clifford circuit, the circuit of <code class="docutils literal notranslate"><span class="pre">ToricCode</span></code>.</p>
-<p>Each face gets a qubit, its left link; every other link belongs to a vertex, the one at its left or bottom end (the top-right vertex has none). The circuit puts a Hadamard on every vertex link, then three CNOTs into the left link of each face, from its other three links. Here it is on a grid of <span class="math">\(3 \times 2\)</span> vertices, where links 2 and 3 are the left links of the two faces and the other five, with a Hadamard, belong to the vertices.</p>
+<p>Each face gets a qubit, its left link; every other link belongs to a vertex, the one at its left or bottom end (the top-right vertex has none). Together, the vertex links form a maximal tree of the lattice: they reach every vertex without closing a loop. The circuit puts a Hadamard on every vertex link, then three CNOTs into the left link of each face, from its other three links. Here it is on a grid of <span class="math">\(3 \times 2\)</span> vertices, where links 2 and 3 are the left links of the two faces and the
+other five, with a Hadamard, belong to the vertices.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[4]:
 </pre></div>
@@ -481,8 +482,8 @@ Clifford gates: 29, magic gates: 0
 </pre></div></div>
 </div>
 <p><strong>What DMRG sees.</strong> Before DMRG runs, <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> moves every term of <span class="math">\(H\)</span> through the Clifford circuit. In the toric-code frame every plaquette becomes a single <span class="math">\(Z\)</span> on the left link of its face, and every star becomes <span class="math">\(Z\)</span> on its vertex links. The penalty then simply keeps the vertex qubits in <span class="math">\(|0\rangle\)</span>, and the electric field of a link becomes <span class="math">\(XX\)</span> on the two face qubits next to it, or <span class="math">\(X\)</span> on the one face of a link on the edge (times at most one <span class="math">\(Z\)</span> on a
-vertex qubit, which does nothing on <span class="math">\(|0\rangle\)</span>). What is left for the MPS is a transverse-field Ising model on the faces of the lattice, the Wegner dual of the gauge theory, instead of a gauge theory on all the links.</p>
-<p>This is why we start from the toric code. A plain MPS has to build Gauss’s law into its bond dimension, together with the closed loops of field lines it allows. The Clifford circuit solves Gauss’s law exactly and for free, and DMRG only has to find the ground state of an Ising model.</p>
+vertex qubit, which does nothing on <span class="math">\(|0\rangle\)</span>). What is left for the MPS is a transverse-field Ising model on the faces of the lattice, the <a class="reference external" href="https://doi.org/10.1063/1.1665530">Wegner dual</a> of the gauge theory, instead of a gauge theory on all the links.</p>
+<p>This is why we start from the toric code. A plain MPS has to build Gauss’s law into its bond dimension, together with the closed loops of field lines it allows. The Clifford circuit solves Gauss’s law exactly and for free, and DMRG only has to find the ground state of an Ising model. Freezing the links of a maximal tree is the gauge fixing of <a class="reference external" href="https://doi.org/10.1103/PhysRevD.15.1128">Creutz</a>; here a Clifford circuit does it.</p>
 </section>
 <section id="Plain-MPS-and-toric-code-frame">
 <h2>Plain MPS and toric-code frame<a class="headerlink" href="#Plain-MPS-and-toric-code-frame" title="Link to this heading">¶</a></h2>
@@ -528,16 +529,16 @@ vertex qubit, which does nothing on <span class="math">\(|0\rangle\)</span>). Wh
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-chi =   4   MPS          E = -49.6114033916     4.0 s
-chi =   4   toric frame  E = -57.7006386680     4.7 s
-chi =   8   MPS          E = -54.1887986203     6.4 s
-chi =   8   toric frame  E = -57.7484799940     7.5 s
-chi =  16   MPS          E = -57.7028299561     7.3 s
-chi =  16   toric frame  E = -57.7493039992     5.5 s
-chi =  32   MPS          E = -57.7488573267     7.2 s
-chi =  32   toric frame  E = -57.7493047010     3.3 s
-chi =  64   MPS          E = -57.7492652875    11.3 s
-chi =  64   toric frame  E = -57.7493047019     2.0 s
+chi =   4   MPS          E = -49.6114033916     2.7 s
+chi =   4   toric frame  E = -57.7006386680     3.4 s
+chi =   8   MPS          E = -54.1887986203     6.3 s
+chi =   8   toric frame  E = -57.7484799940    10.2 s
+chi =  16   MPS          E = -57.7028299561     8.2 s
+chi =  16   toric frame  E = -57.7493039992     6.7 s
+chi =  32   MPS          E = -57.7488573267     8.0 s
+chi =  32   toric frame  E = -57.7493047010     2.8 s
+chi =  64   MPS          E = -57.7492652875    10.2 s
+chi =  64   toric frame  E = -57.7493047019     1.6 s
 </pre></div></div>
 </div>
 <div class="nbinput docutils container">
@@ -615,10 +616,10 @@ chi =  64   toric frame  E = -57.7493047019     2.0 s
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-chi =   8   E = -88.5074457588   error = 7.1e-06   23.6 s
-chi =  16   E = -88.5074519462   error = 9.1e-07    9.9 s
-chi =  32   E = -88.5074528591   error = 1.2e-09    5.3 s
-chi =  64   E = -88.5074528603   error = 1.3e-11    6.1 s
+chi =   8   E = -88.5074457588   error = 7.1e-06   14.7 s
+chi =  16   E = -88.5074519462   error = 9.1e-07    5.2 s
+chi =  32   E = -88.5074528591   error = 1.2e-09    2.4 s
+chi =  64   E = -88.5074528603   error = 1.3e-11    3.2 s
 </pre></div></div>
 </div>
 <div class="nboutput nblast docutils container">
@@ -648,7 +649,7 @@ chi =  64   E = -88.5074528603   error = 1.3e-11    6.1 s
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-97 links, 6.3 s
+97 links, 3.8 s
 MPS, toric frame (upper bound): -102.2600482635
 SDP              (lower bound): -104.4061870502
 </pre></div></div>
@@ -678,21 +679,136 @@ SDP              (lower bound): -104.4061870502
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-8 x  8  112 links   chi =  64   E = -118.1383057038     9.1 s
-8 x  8  112 links   chi = 128   E = -118.1383057039    20.9 s
+8 x  8  112 links   chi =  64   E = -118.1383057038     5.2 s
+8 x  8  112 links   chi = 128   E = -118.1383057039    23.4 s
 change from chi = 64 to 128: 1e-10
 
-8 x  9  127 links   chi =  64   E = -134.0165631442    10.6 s
-8 x  9  127 links   chi = 128   E = -134.0165631444    23.2 s
+8 x  9  127 links   chi =  64   E = -134.0165631442    12.1 s
+8 x  9  127 links   chi = 128   E = -134.0165631444    24.0 s
 change from chi = 64 to 128: 2e-10
 
-10 x 10  180 links   chi =  64   E = -190.1539836064    17.7 s
-10 x 10  180 links   chi = 128   E = -190.1539836145    72.0 s
+10 x 10  180 links   chi =  64   E = -190.1539836064    14.8 s
+10 x 10  180 links   chi = 128   E = -190.1539836145    37.9 s
 change from chi = 64 to 128: 8e-09
 
 </pre></div></div>
 </div>
 <p>Doubling the bond dimension changes the energy by less than <span class="math">\(10^{-8}\)</span>, so <span class="math">\(\chi = 64\)</span> is enough on these lattices, and each run at <span class="math">\(\chi = 64\)</span> takes less than a minute. On wider lattices the bond dimension must grow with the width, as for every MPS in two dimensions: on <span class="math">\(12 \times 12\)</span> vertices, <span class="math">\(\chi = 64\)</span> and <span class="math">\(\chi = 128\)</span> still differ by <span class="math">\(2 \times 10^{-6}\)</span>.</p>
+</section>
+<section id="Wilson-loops-across-the-transition">
+<h2>Wilson loops across the transition<a class="headerlink" href="#Wilson-loops-across-the-transition" title="Link to this heading">¶</a></h2>
+<p>A Wilson loop <span class="math">\(W_C = \prod_{e \in C} Z_e\)</span> runs along a closed path <span class="math">\(C\)</span> of links. Around a region of the lattice it is the product of the plaquettes inside, so it respects Gauss’s law. Deep in the confined phase closed field lines are rare and <span class="math">\(\langle W_C \rangle\)</span> is close to zero; deep in the deconfined phase every plaquette is close to <span class="math">\(+1\)</span> for <span class="math">\(h &gt; 0\)</span> and to <span class="math">\(-1\)</span> for <span class="math">\(h &lt; 0\)</span>, so a loop around <span class="math">\(A\)</span> plaquettes goes to <span class="math">\(1\)</span> or <span class="math">\((-1)^A\)</span>.</p>
+<p>Vallée et al. bound two Wilson loops with their SDP over a range of <span class="math">\(h\)</span> that crosses the transition on both sides: the plaquette at the centre of a <span class="math">\(4 \times 4\)</span> grid, and the loop around the four central plaquettes of a <span class="math">\(5 \times 5\)</span> grid. <code class="docutils literal notranslate"><span class="pre">wilson_loop</span></code> writes a loop as a Pauli string, and after <code class="docutils literal notranslate"><span class="pre">minimize_expectation</span></code> the <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> holds the ground state, so <code class="docutils literal notranslate"><span class="pre">expectation</span></code> gives <span class="math">\(\langle W_C \rangle\)</span>. We run each point at <span class="math">\(\chi = 32\)</span>; on these small grids
+<span class="math">\(\chi = 64\)</span> gives the same values.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[12]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">wilson_loop</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">faces</span><span class="p">):</span>
+    <span class="c1"># the product of the plaquettes of `faces`: Z on the links around them</span>
+    <span class="n">links</span> <span class="o">=</span> <span class="p">[</span><span class="n">link</span> <span class="k">for</span> <span class="n">face</span> <span class="ow">in</span> <span class="n">faces</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="n">lattice</span><span class="o">.</span><span class="n">plaquettes</span><span class="p">[</span><span class="n">face</span><span class="p">]]</span>
+    <span class="k">return</span> <span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="s2">&quot;Z&quot;</span> <span class="k">if</span> <span class="n">links</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="n">link</span><span class="p">)</span> <span class="o">%</span> <span class="mi">2</span> <span class="k">else</span> <span class="s2">&quot;I&quot;</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">wilson_scan</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">faces</span><span class="p">,</span> <span class="n">couplings</span><span class="p">,</span> <span class="n">chi</span><span class="o">=</span><span class="mi">32</span><span class="p">):</span>
+    <span class="n">loop</span> <span class="o">=</span> <span class="n">wilson_loop</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">faces</span><span class="p">)</span>
+    <span class="n">values</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">h</span> <span class="ow">in</span> <span class="n">couplings</span><span class="p">:</span>
+        <span class="n">hsmpo</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">tn_engine</span><span class="o">=</span><span class="n">TenpyEngine</span><span class="p">(),</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="n">hsmpo</span><span class="o">.</span><span class="n">minimize_expectation</span><span class="p">(</span>
+            <span class="n">z2_hamiltonian</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="p">),</span> <span class="n">bond_dims</span><span class="o">=</span><span class="n">chi</span><span class="p">,</span> <span class="n">max_sweeps</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">1e-10</span><span class="p">,</span> <span class="n">verbosity</span><span class="o">=</span><span class="mi">0</span>
+        <span class="p">)</span>
+        <span class="n">values</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">loop</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+
+
+<span class="n">couplings</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="o">-</span><span class="mi">6</span><span class="p">,</span> <span class="mf">6.25</span><span class="p">,</span> <span class="mf">0.25</span><span class="p">)</span>
+<span class="n">begin</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="n">single</span> <span class="o">=</span> <span class="n">wilson_scan</span><span class="p">(</span><span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">4</span><span class="p">),</span> <span class="n">faces</span><span class="o">=</span><span class="p">[</span><span class="mi">4</span><span class="p">],</span> <span class="n">couplings</span><span class="o">=</span><span class="n">couplings</span><span class="p">)</span>
+<span class="n">large</span> <span class="o">=</span> <span class="n">wilson_scan</span><span class="p">(</span><span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">5</span><span class="p">),</span> <span class="n">faces</span><span class="o">=</span><span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">9</span><span class="p">,</span> <span class="mi">10</span><span class="p">],</span> <span class="n">couplings</span><span class="o">=</span><span class="n">couplings</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="mi">2</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="nb">len</span><span class="p">(</span><span class="n">couplings</span><span class="p">)</span><span class="si">}</span><span class="s2"> ground states in </span><span class="si">{</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">begin</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2"> s&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+98 ground states in 146 s
+</pre></div></div>
+</div>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[13]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="c1"># SDP lower and upper bounds of Vallée et al., from their data release, to 4 digits</span>
+<span class="n">sdp_single</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span>
+    <span class="p">[</span>
+        <span class="o">-</span><span class="mf">0.9883</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9863</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9838</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9806</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9763</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9706</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9629</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9523</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9381</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9187</span><span class="p">,</span>
+        <span class="o">-</span><span class="mf">0.8925</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.8582</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.8150</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.7617</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.6991</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.6296</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.5553</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.4795</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.4041</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.3308</span><span class="p">,</span>
+        <span class="o">-</span><span class="mf">0.2597</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.1918</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.1266</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0634</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0006</span><span class="p">,</span> <span class="mf">0.0624</span><span class="p">,</span> <span class="mf">0.1237</span><span class="p">,</span> <span class="mf">0.1849</span><span class="p">,</span> <span class="mf">0.2449</span><span class="p">,</span> <span class="mf">0.3035</span><span class="p">,</span>
+        <span class="mf">0.3607</span><span class="p">,</span> <span class="mf">0.4165</span><span class="p">,</span> <span class="mf">0.4708</span><span class="p">,</span> <span class="mf">0.5239</span><span class="p">,</span> <span class="mf">0.5751</span><span class="p">,</span> <span class="mf">0.6243</span><span class="p">,</span> <span class="mf">0.6710</span><span class="p">,</span> <span class="mf">0.7142</span><span class="p">,</span> <span class="mf">0.7533</span><span class="p">,</span> <span class="mf">0.7881</span><span class="p">,</span>
+        <span class="mf">0.8183</span><span class="p">,</span> <span class="mf">0.8442</span><span class="p">,</span> <span class="mf">0.8664</span><span class="p">,</span> <span class="mf">0.8850</span><span class="p">,</span> <span class="mf">0.9006</span><span class="p">,</span> <span class="mf">0.9139</span><span class="p">,</span> <span class="mf">0.9250</span><span class="p">,</span> <span class="mf">0.9343</span><span class="p">,</span> <span class="mf">0.9421</span><span class="p">,</span>
+    <span class="p">],</span>
+    <span class="p">[</span>
+        <span class="o">-</span><span class="mf">0.9421</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9343</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9250</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9138</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.9007</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.8850</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.8664</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.8444</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.8183</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.7881</span><span class="p">,</span>
+        <span class="o">-</span><span class="mf">0.7533</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.7142</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.6710</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.6243</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.5751</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.5240</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.4709</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.4165</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.3607</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.3037</span><span class="p">,</span>
+        <span class="o">-</span><span class="mf">0.2451</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.1849</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.1243</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0616</span><span class="p">,</span> <span class="mf">0.0006</span><span class="p">,</span> <span class="mf">0.0633</span><span class="p">,</span> <span class="mf">0.1266</span><span class="p">,</span> <span class="mf">0.1923</span><span class="p">,</span> <span class="mf">0.2601</span><span class="p">,</span> <span class="mf">0.3308</span><span class="p">,</span>
+        <span class="mf">0.4041</span><span class="p">,</span> <span class="mf">0.4794</span><span class="p">,</span> <span class="mf">0.5555</span><span class="p">,</span> <span class="mf">0.6296</span><span class="p">,</span> <span class="mf">0.6993</span><span class="p">,</span> <span class="mf">0.7615</span><span class="p">,</span> <span class="mf">0.8148</span><span class="p">,</span> <span class="mf">0.8584</span><span class="p">,</span> <span class="mf">0.8925</span><span class="p">,</span> <span class="mf">0.9185</span><span class="p">,</span>
+        <span class="mf">0.9380</span><span class="p">,</span> <span class="mf">0.9523</span><span class="p">,</span> <span class="mf">0.9629</span><span class="p">,</span> <span class="mf">0.9706</span><span class="p">,</span> <span class="mf">0.9763</span><span class="p">,</span> <span class="mf">0.9806</span><span class="p">,</span> <span class="mf">0.9838</span><span class="p">,</span> <span class="mf">0.9863</span><span class="p">,</span> <span class="mf">0.9883</span><span class="p">,</span>
+    <span class="p">],</span>
+<span class="p">])</span>
+<span class="n">sdp_large</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span>
+    <span class="p">[</span>
+        <span class="mf">0.8236</span><span class="p">,</span> <span class="mf">0.7988</span><span class="p">,</span> <span class="mf">0.7695</span><span class="p">,</span> <span class="mf">0.7351</span><span class="p">,</span> <span class="mf">0.6946</span><span class="p">,</span> <span class="mf">0.6466</span><span class="p">,</span> <span class="mf">0.5912</span><span class="p">,</span> <span class="mf">0.5272</span><span class="p">,</span> <span class="mf">0.4536</span><span class="p">,</span> <span class="mf">0.3738</span><span class="p">,</span>
+        <span class="mf">0.2880</span><span class="p">,</span> <span class="mf">0.2032</span><span class="p">,</span> <span class="mf">0.1247</span><span class="p">,</span> <span class="mf">0.0593</span><span class="p">,</span> <span class="mf">0.0111</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0186</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0343</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0381</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0339</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0259</span><span class="p">,</span>
+        <span class="o">-</span><span class="mf">0.0166</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0089</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0032</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0015</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0037</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0014</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0034</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0086</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0166</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0260</span><span class="p">,</span>
+        <span class="o">-</span><span class="mf">0.0342</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0381</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0341</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.0189</span><span class="p">,</span> <span class="mf">0.0110</span><span class="p">,</span> <span class="mf">0.0591</span><span class="p">,</span> <span class="mf">0.1248</span><span class="p">,</span> <span class="mf">0.2028</span><span class="p">,</span> <span class="mf">0.2883</span><span class="p">,</span> <span class="mf">0.3735</span><span class="p">,</span>
+        <span class="mf">0.4538</span><span class="p">,</span> <span class="mf">0.5271</span><span class="p">,</span> <span class="mf">0.5911</span><span class="p">,</span> <span class="mf">0.6466</span><span class="p">,</span> <span class="mf">0.6937</span><span class="p">,</span> <span class="mf">0.7351</span><span class="p">,</span> <span class="mf">0.7695</span><span class="p">,</span> <span class="mf">0.7988</span><span class="p">,</span> <span class="mf">0.8236</span><span class="p">,</span>
+    <span class="p">],</span>
+    <span class="p">[</span>
+        <span class="mf">0.9856</span><span class="p">,</span> <span class="mf">0.9835</span><span class="p">,</span> <span class="mf">0.9807</span><span class="p">,</span> <span class="mf">0.9771</span><span class="p">,</span> <span class="mf">0.9723</span><span class="p">,</span> <span class="mf">0.9657</span><span class="p">,</span> <span class="mf">0.9565</span><span class="p">,</span> <span class="mf">0.9432</span><span class="p">,</span> <span class="mf">0.9241</span><span class="p">,</span> <span class="mf">0.8965</span><span class="p">,</span>
+        <span class="mf">0.8566</span><span class="p">,</span> <span class="mf">0.8004</span><span class="p">,</span> <span class="mf">0.7245</span><span class="p">,</span> <span class="mf">0.6287</span><span class="p">,</span> <span class="mf">0.5147</span><span class="p">,</span> <span class="mf">0.3952</span><span class="p">,</span> <span class="mf">0.2821</span><span class="p">,</span> <span class="mf">0.1870</span><span class="p">,</span> <span class="mf">0.1147</span><span class="p">,</span> <span class="mf">0.0641</span><span class="p">,</span>
+        <span class="mf">0.0324</span><span class="p">,</span> <span class="mf">0.0135</span><span class="p">,</span> <span class="mf">0.0043</span><span class="p">,</span> <span class="mf">0.0013</span><span class="p">,</span> <span class="mf">0.0030</span><span class="p">,</span> <span class="mf">0.0015</span><span class="p">,</span> <span class="mf">0.0041</span><span class="p">,</span> <span class="mf">0.0137</span><span class="p">,</span> <span class="mf">0.0321</span><span class="p">,</span> <span class="mf">0.0639</span><span class="p">,</span>
+        <span class="mf">0.1144</span><span class="p">,</span> <span class="mf">0.1871</span><span class="p">,</span> <span class="mf">0.2818</span><span class="p">,</span> <span class="mf">0.3946</span><span class="p">,</span> <span class="mf">0.5148</span><span class="p">,</span> <span class="mf">0.6281</span><span class="p">,</span> <span class="mf">0.7245</span><span class="p">,</span> <span class="mf">0.8004</span><span class="p">,</span> <span class="mf">0.8567</span><span class="p">,</span> <span class="mf">0.8965</span><span class="p">,</span>
+        <span class="mf">0.9241</span><span class="p">,</span> <span class="mf">0.9432</span><span class="p">,</span> <span class="mf">0.9565</span><span class="p">,</span> <span class="mf">0.9657</span><span class="p">,</span> <span class="mf">0.9724</span><span class="p">,</span> <span class="mf">0.9771</span><span class="p">,</span> <span class="mf">0.9807</span><span class="p">,</span> <span class="mf">0.9835</span><span class="p">,</span> <span class="mf">0.9856</span><span class="p">,</span>
+    <span class="p">],</span>
+<span class="p">])</span>
+
+<span class="n">fig</span><span class="p">,</span> <span class="n">axes</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mf">4.5</span><span class="p">))</span>
+<span class="n">panels</span> <span class="o">=</span> <span class="p">[(</span><span class="n">single</span><span class="p">,</span> <span class="n">sdp_single</span><span class="p">,</span> <span class="s2">&quot;central plaquette, 4 x 4 vertices&quot;</span><span class="p">,</span> <span class="sa">r</span><span class="s2">&quot;$\langle W_1 \rangle$&quot;</span><span class="p">),</span>
+          <span class="p">(</span><span class="n">large</span><span class="p">,</span> <span class="n">sdp_large</span><span class="p">,</span> <span class="s2">&quot;four central plaquettes, 5 x 5 vertices&quot;</span><span class="p">,</span> <span class="sa">r</span><span class="s2">&quot;$\langle W_4 \rangle$&quot;</span><span class="p">)]</span>
+<span class="k">for</span> <span class="n">ax</span><span class="p">,</span> <span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">sdp</span><span class="p">,</span> <span class="n">title</span><span class="p">,</span> <span class="n">label</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">panels</span><span class="p">):</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">fill_between</span><span class="p">(</span><span class="n">couplings</span><span class="p">,</span> <span class="n">sdp</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">sdp</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;grid&quot;</span><span class="p">],</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;SDP bounds&quot;</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">couplings</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="s2">&quot;o&quot;</span><span class="p">,</span> <span class="n">ms</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;blue&quot;</span><span class="p">],</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;MPS, toric frame&quot;</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">side</span> <span class="ow">in</span> <span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="n">ax</span><span class="o">.</span><span class="n">axvline</span><span class="p">(</span><span class="n">side</span> <span class="o">*</span> <span class="mf">3.04</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;gray&quot;</span><span class="p">],</span> <span class="n">ls</span><span class="o">=</span><span class="s2">&quot;:&quot;</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">xlabel</span><span class="o">=</span><span class="s2">&quot;$h$&quot;</span><span class="p">,</span> <span class="n">ylabel</span><span class="o">=</span><span class="n">label</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="n">title</span><span class="p">)</span>
+    <span class="n">inside</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">((</span><span class="n">sdp</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="mf">1e-4</span> <span class="o">&lt;=</span> <span class="n">values</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">values</span> <span class="o">&lt;=</span> <span class="n">sdp</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="mf">1e-4</span><span class="p">))</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">title</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">inside</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">values</span><span class="p">)</span><span class="si">}</span><span class="s2"> MPS values inside the SDP interval&quot;</span><span class="p">)</span>
+<span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+central plaquette, 4 x 4 vertices: 49 of 49 MPS values inside the SDP interval
+four central plaquettes, 5 x 5 vertices: 49 of 49 MPS values inside the SDP interval
+</pre></div></div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<img alt="../_images/tutorials_z2_gauge_theory_26_1.png" src="../_images/tutorials_z2_gauge_theory_26_1.png" />
+</div>
+</div>
+<p>Every MPS value lies inside its SDP interval. The intervals are narrow near <span class="math">\(h = 0\)</span> and widest around <span class="math">\(|h| \approx 3\)</span>, close to the transition of the infinite lattice (dotted lines), where the Wilson loops change fastest.</p>
 </section>
 <section id="Summary">
 <h2>Summary<a class="headerlink" href="#Summary" title="Link to this heading">¶</a></h2>
@@ -702,7 +818,9 @@ change from chi = 64 to 128: 8e-09
 <li><p>A penalty on <span class="math">\(G_v\)</span> keeps DMRG away from states with charges; the TeNPy engine runs the DMRG.</p></li>
 <li><p>In the toric-code frame DMRG needs a much smaller bond dimension for the same accuracy.</p></li>
 <li><p>On the lattices of Vallée et al., up to <span class="math">\(8 \times 9\)</span> vertices, and on <span class="math">\(10 \times 10\)</span> vertices, the energy converges at <span class="math">\(\chi = 64\)</span> in less than a minute on a laptop.</p></li>
+<li><p>The Wilson loops of the toric frame lie inside the SDP intervals of Vallée et al. across the transition.</p></li>
 </ul>
+<p><strong>Further reading.</strong> The Clifford circuit can also be optimized together with the MPS during DMRG, in the Clifford-augmented MPS of <a class="reference external" href="https://arxiv.org/abs/2405.09217">Qian, Huang and Qin</a>. <a class="reference external" href="https://arxiv.org/abs/2608.27561">Bacciconi et al.</a> use them for the <span class="math">\(\mathbb{Z}_2\)</span> gauge theory with matter, on cylinders as large as <span class="math">\(30 \times 12\)</span>.</p>
 </section>
 </section>
 
@@ -776,6 +894,7 @@ change from chi = 64 to 128: 8e-09
 <li><a class="reference internal" href="#Plain-MPS-and-toric-code-frame">Plain MPS and toric-code frame</a></li>
 <li><a class="reference internal" href="#The-lattices-of-Vallée-et-al.">The lattices of Vallée et al.</a></li>
 <li><a class="reference internal" href="#Larger-lattices">Larger lattices</a></li>
+<li><a class="reference internal" href="#Wilson-loops-across-the-transition">Wilson loops across the transition</a></li>
 <li><a class="reference internal" href="#Summary">Summary</a></li>
 </ul>
 </li>
