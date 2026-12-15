@@ -8,7 +8,7 @@ from qibo.hamiltonians import SymbolicHamiltonian
 from qibo.symbols import X, Z
 
 from mpstab import HSMPO
-from mpstab.engines import TenpyEngine
+from mpstab.engines import StimEngine, TenpyEngine
 from mpstab.models.ansatze import ToricCode
 
 
@@ -46,6 +46,33 @@ def test_circuit_prepares_the_toric_code():
         assert hsmpo.expectation(pauli("Z", face, toric.nqubits)) == pytest.approx(1)
     for star in toric.stars:
         assert hsmpo.expectation(pauli("X", star, toric.nqubits)) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("nx, ny", [(2, 2), (4, 3), (3, 5)])
+def test_frame_is_an_ising_model_on_the_faces(nx, ny):
+    """
+    Back through the circuit, a plaquette is Z on the left link of its face, a
+    star is Z on its vertex links (all but the left links of faces), and the
+    electric field of a link is X on the faces next to it times at most one Z
+    on a vertex link.
+    """
+    toric = ToricCode(nx=nx, ny=ny)
+    n, engine = toric.nqubits, StimEngine()
+    face_links = {face[1] for face in toric.plaquettes}
+    vertex_links = set(range(n)) - face_links
+    for face in toric.plaquettes:
+        image = engine.backpropagate(pauli("Z", face, n), toric.circuit)
+        assert image == (pauli("Z", [face[1]], n), 1)
+    for star in toric.stars:
+        image = engine.backpropagate(pauli("X", star, n), toric.circuit)
+        assert image == (pauli("Z", vertex_links.intersection(star), n), 1)
+    for qubit in range(n):
+        image, _ = engine.backpropagate(pauli("X", [qubit], n), toric.circuit)
+        faces = {face[1] for face in toric.plaquettes if qubit in face}
+        assert {k for k, letter in enumerate(image) if letter == "X"} == faces
+        z_links = {k for k, letter in enumerate(image) if letter == "Z"}
+        assert z_links <= vertex_links and len(z_links) <= 1
+        assert "Y" not in image
 
 
 def test_needs_a_two_by_two_grid():

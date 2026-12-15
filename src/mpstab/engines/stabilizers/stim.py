@@ -12,7 +12,7 @@ from typing import Sequence
 
 import numpy as np
 import stim
-from qibo import Circuit, gates
+from qibo import Circuit
 
 from mpstab.engines.stabilizers.abstract import StabilizersEngine
 from mpstab.gates import IGNORED_GATES, PAULI_ROTATIONS
@@ -50,51 +50,6 @@ def conjugate(pauli: str, tableau: stim.Tableau) -> tuple[str, int]:
     """
     padded = pauli.ljust(len(tableau), "I")
     return from_stim(tableau(stim.PauliString(padded)))
-
-
-#: The qibo gate of each instruction in a Clifford circuit stim synthesizes.
-_QIBO_GATES = {
-    "H": gates.H,
-    "S": gates.S,
-    "S_DAG": gates.SDG,
-    "X": gates.X,
-    "Y": gates.Y,
-    "Z": gates.Z,
-    "CX": gates.CNOT,
-    "CZ": gates.CZ,
-    "SWAP": gates.SWAP,
-}
-
-
-def clifford_circuit(xs: Sequence[str], zs: Sequence[str]) -> Circuit:
-    """
-    The Clifford circuit ``C`` with ``C X_k C^dag = xs[k]`` and
-    ``C Z_k C^dag = zs[k]`` for every qubit ``k``.
-
-    stim builds the tableau and synthesizes the circuit by Gaussian
-    elimination, with ``H``, ``S`` and ``CX`` gates and Pauli gates for the
-    signs. ``C`` prepares from ``|0...0>`` the stabilizer state of ``zs``.
-
-    Args:
-        xs: the image of every ``X_k``, as an unsigned Pauli string.
-        zs: the image of every ``Z_k``, as an unsigned Pauli string.
-
-    Raises:
-        ValueError: if the strings do not commute as the ``X_k`` and ``Z_k``
-            do: all pairs commute except ``xs[k]`` and ``zs[k]``.
-    """
-    tableau = stim.Tableau.from_conjugated_generators(
-        xs=[stim.PauliString(pauli) for pauli in xs],
-        zs=[stim.PauliString(pauli) for pauli in zs],
-    )
-    circuit = Circuit(len(tableau))
-    for instruction in tableau.to_circuit("elimination").flattened():
-        gate = _QIBO_GATES[instruction.name]
-        width = 2 if stim.gate_data(instruction.name).is_two_qubit_gate else 1
-        targets = [target.value for target in instruction.targets_copy()]
-        for start in range(0, len(targets), width):
-            circuit.add(gate(*targets[start : start + width]))
-    return circuit
 
 
 #: Clifford qibo gates that map one-to-one onto a stim instruction.

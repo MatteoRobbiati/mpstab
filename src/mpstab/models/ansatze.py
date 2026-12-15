@@ -11,7 +11,6 @@ import numpy as np
 from qibo import Circuit, gates
 from qibo.models import QFT as qibo_qft
 
-from mpstab.engines.stabilizers.stim import clifford_circuit
 from mpstab.models.utils import (
     DEFAULT_NATIVE_GATES,
     copy_circuit,
@@ -739,14 +738,18 @@ class ToricCode(Ansatz):
     :math:`B_p = A_v = +1`. It is a stabilizer state, so the circuit is
     Clifford and an HSMPO stores it as an MPS of bond dimension 1.
 
-    The circuit maps each :math:`Z_k` to one plaquette or one star (the star
-    of the top-right vertex is the product of the others and is left out), so
-    every qubit stands for a face or a vertex, a row of vertices and then a
-    row of faces at a time. In this frame the :math:`\mathbb{Z}_2` lattice
-    gauge theory becomes an Ising model on the face qubits: a plaquette is a
-    single :math:`Z`, and the electric field :math:`X` of a link is
-    :math:`X X` on the two faces next to it (:math:`X` on the one face of an
-    edge link), times :math:`Z` on vertex qubits.
+    Each face gets a qubit, its left link. Every other link belongs to a
+    vertex, the one at its left or bottom end: each vertex but the top-right
+    one owns the link on its right, or the link above it on the last column.
+    The circuit puts a Hadamard on every vertex link, then three CNOTs into
+    the left link of each face from its other three links. Through it, a
+    plaquette becomes :math:`Z` on the left link of its face, and a star
+    becomes :math:`Z` on its vertex links. In this frame the :math:`\mathbb{Z}_2` lattice
+    gauge theory becomes an Ising model on the face qubits, while Gauss's law
+    holds the vertex qubits in :math:`|0\rangle`: the electric field
+    :math:`X` of a link is :math:`X X` on the two faces next to it (:math:`X`
+    on the one face of an edge link), times at most one :math:`Z` on a vertex
+    qubit.
 
     Links are numbered row by row: the horizontal links of a row of vertices,
     then the vertical links above it.
@@ -793,41 +796,23 @@ class ToricCode(Ansatz):
             for y in range(self.ny)
             for x in range(self.nx)
         ]
-        self._circuit = self._build_circuit(link)
+        self._circuit = self._build_circuit()
 
-    def _build_circuit(self, link: dict) -> Circuit:
+    def _build_circuit(self) -> Circuit:
         """
-        The Clifford circuit with :math:`Z_k` mapped to a star or a plaquette.
-
-        :math:`X_k` goes to a string that anticommutes with that star or
-        plaquette alone: :math:`X` on the vertical links from the face to the
-        left edge, or :math:`Z` on a path from the vertex right to the last
-        column, then up to the top-right corner. The paths never cross the
-        :math:`X` strings, which stop before the last column.
+        Hadamards on the vertex links, then three CNOTs into the left link of
+        each face. A control must not change afterwards, and the right link of
+        a face is the left link of the next one, so the faces go from right to
+        left.
         """
-
-        def pauli(letter: str, qubits) -> str:
-            return "".join(letter if q in qubits else "I" for q in range(self.nqubits))
-
-        top, right = self.ny - 1, self.nx - 1
-        stabilizers, destabilizers = [], []
-        for y in range(self.ny):
-            for x in range(self.nx):
-                if (x, y) == (right, top):
-                    continue
-                path = [link[(j, y), (j + 1, y)] for j in range(x, right)]
-                path += [link[(right, k), (right, k + 1)] for k in range(y, top)]
-                stabilizers.append(pauli("X", self.stars[y * self.nx + x]))
-                destabilizers.append(pauli("Z", path))
-            if y == top:
-                continue
-            for x in range(right):
-                stabilizers.append(pauli("Z", self.plaquettes[y * right + x]))
-                destabilizers.append(
-                    pauli("X", [link[(j, y), (j, y + 1)] for j in range(x + 1)])
-                )
-
-        return clifford_circuit(xs=destabilizers, zs=stabilizers)
+        face_links = {face[1] for face in self.plaquettes}
+        circuit = Circuit(self.nqubits)
+        circuit.add(
+            gates.H(qubit) for qubit in range(self.nqubits) if qubit not in face_links
+        )
+        for bottom, left, right, top in reversed(self.plaquettes):
+            circuit.add(gates.CNOT(edge, left) for edge in (bottom, right, top))
+        return circuit
 
 
 # ---------------------------------------------------------------------------
