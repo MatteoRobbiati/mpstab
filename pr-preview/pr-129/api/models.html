@@ -1001,14 +1001,18 @@ a star <span class="math">\(A_v = \prod X\)</span> on the two to four links that
 all commute, and the toric code is the only state with every
 <span class="math">\(B_p = A_v = +1\)</span>. It is a stabilizer state, so the circuit is
 Clifford and an HSMPO stores it as an MPS of bond dimension 1.</p>
-<p>The circuit maps each <span class="math">\(Z_k\)</span> to one plaquette or one star (the star
-of the top-right vertex is the product of the others and is left out), so
-every qubit stands for a face or a vertex, a row of vertices and then a
-row of faces at a time. In this frame the <span class="math">\(\mathbb{Z}_2\)</span> lattice
-gauge theory becomes an Ising model on the face qubits: a plaquette is a
-single <span class="math">\(Z\)</span>, and the electric field <span class="math">\(X\)</span> of a link is
-<span class="math">\(X X\)</span> on the two faces next to it (<span class="math">\(X\)</span> on the one face of an
-edge link), times <span class="math">\(Z\)</span> on vertex qubits.</p>
+<p>Each face gets a qubit, its left link. Every other link belongs to a
+vertex, the one at its left or bottom end: each vertex but the top-right
+one owns the link on its right, or the link above it on the last column.
+The circuit puts a Hadamard on every vertex link, then three CNOTs into
+the left link of each face from its other three links. Through it, a
+plaquette becomes <span class="math">\(Z\)</span> on the left link of its face, and a star
+becomes <span class="math">\(Z\)</span> on its vertex links. In this frame the <span class="math">\(\mathbb{Z}_2\)</span> lattice
+gauge theory becomes an Ising model on the face qubits, while Gauss’s law
+holds the vertex qubits in <span class="math">\(|0\rangle\)</span>: the electric field
+<span class="math">\(X\)</span> of a link is <span class="math">\(X X\)</span> on the two faces next to it (<span class="math">\(X\)</span>
+on the one face of an edge link), times at most one <span class="math">\(Z\)</span> on a vertex
+qubit.</p>
 <p>Links are numbered row by row: the horizontal links of a row of vertices,
 then the vertical links above it.</p>
 <dl class="field-list simple">

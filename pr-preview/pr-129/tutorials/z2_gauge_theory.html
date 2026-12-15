@@ -324,6 +324,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">log</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">SymbolicHamiltonian</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo.symbols</span><span class="w"> </span><span class="kn">import</span> <span class="n">X</span><span class="p">,</span> <span class="n">Z</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">qibo.ui</span><span class="w"> </span><span class="kn">import</span> <span class="n">plot_circuit</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines</span><span class="w"> </span><span class="kn">import</span> <span class="n">TenpyEngine</span>
@@ -436,10 +437,27 @@ only shifts the energy by <span class="math">\(-\lambda N_v\)</span>, with <span
 <h2>Two starting points for DMRG<a class="headerlink" href="#Two-starting-points-for-DMRG" title="Link to this heading">¶</a></h2>
 <p>DMRG improves a starting MPS sweep after sweep. We can start it from either limit of the theory.</p>
 <p><strong>Plain MPS.</strong> At <span class="math">\(h = 0\)</span> the ground state is <span class="math">\(|+\rangle\)</span> on every link, which one Hadamard gate per link prepares. Single-qubit gates do not change the entanglement, so this is the usual MPS calculation.</p>
-<p><strong>Toric-code frame.</strong> At <span class="math">\(h \to \infty\)</span> the ground state is the toric code, with <span class="math">\(B_p = +1\)</span> and <span class="math">\(G_v = +1\)</span> everywhere. It is highly entangled: a plain MPS of it needs a bond dimension that grows exponentially with the width of the lattice. But it is a stabilizer state, prepared by a Clifford circuit, the circuit of <code class="docutils literal notranslate"><span class="pre">ToricCode</span></code>. An <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> keeps Clifford gates out of the MPS, so here the MPS is just <span class="math">\(|0 \cdots 0\rangle\)</span>. Let us check that every plaquette and every star
-is <span class="math">\(+1\)</span>.</p>
+<p><strong>Toric-code frame.</strong> At <span class="math">\(h \to \infty\)</span> the ground state is the toric code, with <span class="math">\(B_p = +1\)</span> and <span class="math">\(G_v = +1\)</span> everywhere. It is highly entangled: a plain MPS of it needs a bond dimension that grows exponentially with the width of the lattice. But it is a stabilizer state, prepared by a Clifford circuit, the circuit of <code class="docutils literal notranslate"><span class="pre">ToricCode</span></code>.</p>
+<p>Each face gets a qubit, its left link; every other link belongs to a vertex, the one at its left or bottom end (the top-right vertex has none). The circuit puts a Hadamard on every vertex link, then three CNOTs into the left link of each face, from its other three links. Here it is on a grid of <span class="math">\(3 \times 2\)</span> vertices, where links 2 and 3 are the left links of the two faces and the other five, with a Hadamard, belong to the vertices.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[4]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">ax</span><span class="p">,</span> <span class="n">fig</span> <span class="o">=</span> <span class="n">plot_circuit</span><span class="p">(</span><span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">circuit</span><span class="p">,</span> <span class="n">scale</span><span class="o">=</span><span class="mf">0.7</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<img alt="../_images/tutorials_z2_gauge_theory_8_0.png" src="../_images/tutorials_z2_gauge_theory_8_0.png" />
+</div>
+</div>
+<p>An <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> keeps Clifford gates out of the MPS, so in the toric-code frame the MPS is just <span class="math">\(|0 \cdots 0\rangle\)</span>. DMRG then changes the MPS and never the circuit <span class="math">\(C\)</span>: the state is <span class="math">\(C\,|\mathrm{MPS}\rangle\)</span> at every step, and the toric code is only where it starts. Back on the <span class="math">\(4 \times 3\)</span> lattice, let us check that every plaquette and every star is <span class="math">\(+1\)</span>.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[5]:
 </pre></div>
 </div>
 <div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">frame</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
@@ -457,19 +475,20 @@ is <span class="math">\(+1\)</span>.</p>
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-Clifford gates: 60, magic gates: 0
+Clifford gates: 29, magic gates: 0
 &lt;B_p&gt; = [1. 1. 1. 1. 1. 1.]
 &lt;G_v&gt; = [1. 1. 1. 1. 1. 1. 1. 1. 1. 1. 1. 1.]
 </pre></div></div>
 </div>
-<p><strong>What DMRG sees.</strong> Before DMRG runs, <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> moves every term of <span class="math">\(H\)</span> through the Clifford circuit. In the toric-code frame every plaquette and every star becomes a single <span class="math">\(Z\)</span> on one qubit: one qubit per face, one per vertex. The penalty then simply keeps the vertex qubits in <span class="math">\(|0\rangle\)</span>, and the electric field of a link becomes <span class="math">\(XX\)</span> on the two face qubits next to it, or <span class="math">\(X\)</span> on the one face of a link on the edge (times <span class="math">\(Z\)</span> on vertex qubits, which does
-nothing on <span class="math">\(|0\rangle\)</span>). What is left for the MPS is a transverse-field Ising model on the faces of the lattice, the Wegner dual of the gauge theory, instead of a gauge theory on all the links.</p>
+<p><strong>What DMRG sees.</strong> Before DMRG runs, <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> moves every term of <span class="math">\(H\)</span> through the Clifford circuit. In the toric-code frame every plaquette becomes a single <span class="math">\(Z\)</span> on the left link of its face, and every star becomes <span class="math">\(Z\)</span> on its vertex links. The penalty then simply keeps the vertex qubits in <span class="math">\(|0\rangle\)</span>, and the electric field of a link becomes <span class="math">\(XX\)</span> on the two face qubits next to it, or <span class="math">\(X\)</span> on the one face of a link on the edge (times at most one <span class="math">\(Z\)</span> on a
+vertex qubit, which does nothing on <span class="math">\(|0\rangle\)</span>). What is left for the MPS is a transverse-field Ising model on the faces of the lattice, the Wegner dual of the gauge theory, instead of a gauge theory on all the links.</p>
+<p>This is why we start from the toric code. A plain MPS has to build Gauss’s law into its bond dimension, together with the closed loops of field lines it allows. The Clifford circuit solves Gauss’s law exactly and for free, and DMRG only has to find the ground state of an Ising model.</p>
 </section>
 <section id="Plain-MPS-and-toric-code-frame">
 <h2>Plain MPS and toric-code frame<a class="headerlink" href="#Plain-MPS-and-toric-code-frame" title="Link to this heading">¶</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">ground_state</span></code> runs DMRG at a fixed bond dimension <span class="math">\(\chi\)</span> from either start, and returns the gauge-theory energy and the wall time. Both runs use the same Hamiltonian and the same engine.</p>
 <div class="nbinput nblast docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[5]:
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[6]:
 </pre></div>
 </div>
 <div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">ground_state</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">chi</span><span class="p">,</span> <span class="n">toric_frame</span><span class="p">):</span>
@@ -489,7 +508,7 @@ nothing on <span class="math">\(|0\rangle\)</span>). What is left for the MPS is
 </div>
 <p>We take a grid of <span class="math">\(5 \times 5\)</span> vertices, 40 links, at <span class="math">\(h = 3\)</span>, close to the transition, where the ground state is hardest to describe. For each bond dimension we run both starts. The error is measured from the lowest energy found, which DMRG approaches from above; the run that found it is the reference and is not plotted.</p>
 <div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[6]:
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[7]:
 </pre></div>
 </div>
 <div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">lattice</span> <span class="o">=</span> <span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
@@ -509,20 +528,20 @@ nothing on <span class="math">\(|0\rangle\)</span>). What is left for the MPS is
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-chi =   4   MPS          E = -49.6114033916     3.4 s
-chi =   4   toric frame  E = -57.7006396369     3.8 s
-chi =   8   MPS          E = -54.1887986203     4.9 s
-chi =   8   toric frame  E = -57.7484799938     7.0 s
-chi =  16   MPS          E = -57.7028299561     4.9 s
-chi =  16   toric frame  E = -57.7493039974     9.0 s
-chi =  32   MPS          E = -57.7488573267    12.1 s
-chi =  32   toric frame  E = -57.7493047010     7.4 s
-chi =  64   MPS          E = -57.7492652875    16.7 s
-chi =  64   toric frame  E = -57.7493047019     1.7 s
+chi =   4   MPS          E = -49.6114033916     4.0 s
+chi =   4   toric frame  E = -57.7006386680     4.7 s
+chi =   8   MPS          E = -54.1887986203     6.4 s
+chi =   8   toric frame  E = -57.7484799940     7.5 s
+chi =  16   MPS          E = -57.7028299561     7.3 s
+chi =  16   toric frame  E = -57.7493039992     5.5 s
+chi =  32   MPS          E = -57.7488573267     7.2 s
+chi =  32   toric frame  E = -57.7493047010     3.3 s
+chi =  64   MPS          E = -57.7492652875    11.3 s
+chi =  64   toric frame  E = -57.7493047019     2.0 s
 </pre></div></div>
 </div>
 <div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[7]:
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[8]:
 </pre></div>
 </div>
 <div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">best</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">energy</span> <span class="k">for</span> <span class="n">results</span> <span class="ow">in</span> <span class="n">runs</span><span class="o">.</span><span class="n">values</span><span class="p">()</span> <span class="k">for</span> <span class="n">energy</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">results</span><span class="p">)</span>
@@ -552,7 +571,7 @@ chi =  64   toric frame  E = -57.7493047019     1.7 s
 <div class="prompt empty docutils container">
 </div>
 <div class="output_area docutils container">
-<img alt="../_images/tutorials_z2_gauge_theory_13_0.png" src="../_images/tutorials_z2_gauge_theory_13_0.png" />
+<img alt="../_images/tutorials_z2_gauge_theory_15_0.png" src="../_images/tutorials_z2_gauge_theory_15_0.png" />
 </div>
 </div>
 <p>With the toric-code frame the error is smaller at every bond dimension. The frame needs a bond dimension about four times smaller for the same accuracy: <span class="math">\(\chi = 8\)</span> in the frame is about as accurate as <span class="math">\(\chi = 32\)</span> for the plain MPS, and at <span class="math">\(\chi = 16\)</span> the frame is already more accurate than the plain MPS at <span class="math">\(\chi = 64\)</span>. At <span class="math">\(\chi = 32\)</span> the frame is accurate to <span class="math">\(10^{-9}\)</span> and takes less time than the plain MPS at <span class="math">\(\chi = 64\)</span>, which is still
@@ -564,7 +583,7 @@ chi =  64   toric frame  E = -57.7493047019     1.7 s
 <p><a class="reference external" href="https://arxiv.org/abs/2610.06272">Vallée et al.</a> bound the ground-state energy of this model from both sides: an MPS gives an upper bound, since every MPS energy is above the true one, and a semidefinite program (SDP) gives a lower bound. They work at <span class="math">\(h = f = 1\)</span> and publish their data on <a class="reference external" href="https://zenodo.org/records/22872270">Zenodo</a>. Our energies agree with theirs on small lattices to <span class="math">\(10^{-10}\)</span>, so we compute the same quantity.</p>
 <p>We start from a grid of <span class="math">\(7 \times 7\)</span> vertices, 84 links, whose reference energy in the data release is <span class="math">\(E_{\rm ref} = -88.5074528603\)</span>, and follow the energy in the toric-code frame as the bond dimension grows.</p>
 <div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[8]:
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[9]:
 </pre></div>
 </div>
 <div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">reference</span> <span class="o">=</span> <span class="o">-</span><span class="mf">88.5074528603</span>  <span class="c1"># 7 x 7 vertices, data release of Vallée et al.</span>
@@ -596,23 +615,23 @@ chi =  64   toric frame  E = -57.7493047019     1.7 s
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-chi =   8   E = -88.5074457587   error = 7.1e-06   18.9 s
-chi =  16   E = -88.5074517248   error = 1.1e-06   11.2 s
-chi =  32   E = -88.5074528587   error = 1.6e-09    2.9 s
-chi =  64   E = -88.5074528603   error = 7.2e-12    4.2 s
+chi =   8   E = -88.5074457588   error = 7.1e-06   23.6 s
+chi =  16   E = -88.5074519462   error = 9.1e-07    9.9 s
+chi =  32   E = -88.5074528591   error = 1.2e-09    5.3 s
+chi =  64   E = -88.5074528603   error = 1.3e-11    6.1 s
 </pre></div></div>
 </div>
 <div class="nboutput nblast docutils container">
 <div class="prompt empty docutils container">
 </div>
 <div class="output_area docutils container">
-<img alt="../_images/tutorials_z2_gauge_theory_16_1.png" src="../_images/tutorials_z2_gauge_theory_16_1.png" />
+<img alt="../_images/tutorials_z2_gauge_theory_18_1.png" src="../_images/tutorials_z2_gauge_theory_18_1.png" />
 </div>
 </div>
 <p>At <span class="math">\(\chi = 32\)</span> the energy is accurate to <span class="math">\(10^{-9}\)</span>, and at <span class="math">\(\chi = 64\)</span> it agrees with <span class="math">\(E_{\rm ref}\)</span> to all ten published digits. Each run takes less than half a minute on a laptop.</p>
 <p>The largest lattice with an SDP bound in the data release has <span class="math">\(7 \times 8\)</span> vertices and 97 links. The MPS energy is an upper bound, and the SDP of Vallée et al. gives the lower one.</p>
 <div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[9]:
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[10]:
 </pre></div>
 </div>
 <div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">lattice</span> <span class="o">=</span> <span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">7</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
@@ -629,7 +648,7 @@ chi =  64   E = -88.5074528603   error = 7.2e-12    4.2 s
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-97 links, 4.8 s
+97 links, 6.3 s
 MPS, toric frame (upper bound): -102.2600482635
 SDP              (lower bound): -104.4061870502
 </pre></div></div>
@@ -640,7 +659,7 @@ SDP              (lower bound): -104.4061870502
 <h2>Larger lattices<a class="headerlink" href="#Larger-lattices" title="Link to this heading">¶</a></h2>
 <p>The same function runs larger lattices. We take the widest ones of the data release, <span class="math">\(8 \times 8\)</span> and <span class="math">\(8 \times 9\)</span> vertices, and a grid of <span class="math">\(10 \times 10\)</span> vertices with 180 links. Each runs at <span class="math">\(\chi = 64\)</span> and at <span class="math">\(\chi = 128\)</span>: if the energy does not change, the bond dimension is large enough.</p>
 <div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[10]:
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[11]:
 </pre></div>
 </div>
 <div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">for</span> <span class="n">nx</span><span class="p">,</span> <span class="n">ny</span> <span class="ow">in</span> <span class="p">[(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">8</span><span class="p">),</span> <span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">9</span><span class="p">),</span> <span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">10</span><span class="p">)]:</span>
@@ -659,16 +678,16 @@ SDP              (lower bound): -104.4061870502
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-8 x  8  112 links   chi =  64   E = -118.1383057034     7.5 s
-8 x  8  112 links   chi = 128   E = -118.1383057039    27.2 s
-change from chi = 64 to 128: 5e-10
+8 x  8  112 links   chi =  64   E = -118.1383057038     9.1 s
+8 x  8  112 links   chi = 128   E = -118.1383057039    20.9 s
+change from chi = 64 to 128: 1e-10
 
-8 x  9  127 links   chi =  64   E = -134.0165631440    43.8 s
-8 x  9  127 links   chi = 128   E = -134.0165631444    25.9 s
-change from chi = 64 to 128: 4e-10
+8 x  9  127 links   chi =  64   E = -134.0165631442    10.6 s
+8 x  9  127 links   chi = 128   E = -134.0165631444    23.2 s
+change from chi = 64 to 128: 2e-10
 
-10 x 10  180 links   chi =  64   E = -190.1539836060    15.7 s
-10 x 10  180 links   chi = 128   E = -190.1539836144    94.3 s
+10 x 10  180 links   chi =  64   E = -190.1539836064    17.7 s
+10 x 10  180 links   chi = 128   E = -190.1539836145    72.0 s
 change from chi = 64 to 128: 8e-09
 
 </pre></div></div>

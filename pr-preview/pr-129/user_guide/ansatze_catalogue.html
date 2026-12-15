@@ -756,13 +756,30 @@ boundaries, the ground state of the <span class="math">\(\mathbb{Z}_2\)</span> l
 in its deconfined limit. Every link is a qubit. The plaquettes
 <span class="math">\(B_p = ZZZZ\)</span> on the four links around each face and the stars
 <span class="math">\(A_v = \prod X\)</span> on the links that meet at each vertex commute, and the
-circuit prepares the only state with all of them equal to +1. It is a Clifford
-circuit of <code class="docutils literal notranslate"><span class="pre">H</span></code> and <code class="docutils literal notranslate"><span class="pre">CNOT</span></code> gates, synthesized by stim: there is no magic,
-and HSMPO stores the state with bond dimension 1, while a plain MPS needs a
-bond dimension that grows exponentially with <code class="docutils literal notranslate"><span class="pre">nx</span></code>. The attributes <code class="docutils literal notranslate"><span class="pre">links</span></code>,
-<code class="docutils literal notranslate"><span class="pre">plaquettes</span></code> and <code class="docutils literal notranslate"><span class="pre">stars</span></code> give the geometry, enough to write the gauge
-theory’s Hamiltonian; the <a class="reference internal" href="../tutorials/z2_gauge_theory.html"><span class="doc">Lattice gauge theory: the \mathbb{Z}_2 model</span></a> tutorial runs
-DMRG on top of the circuit.</p>
+circuit prepares the only state with all of them equal to +1. It has only
+<code class="docutils literal notranslate"><span class="pre">H</span></code> and <code class="docutils literal notranslate"><span class="pre">CNOT</span></code> gates: there is no magic, and HSMPO stores the state with
+bond dimension 1, while a plain MPS needs a bond dimension that grows
+exponentially with <code class="docutils literal notranslate"><span class="pre">nx</span></code>.</p>
+<p>Each face gets a qubit, its left link; every other link belongs to a vertex,
+the one at its left or bottom end. The circuit is a Hadamard on every vertex
+link, then three CNOTs into the left link of each face, from its other three
+links. Read backwards, it turns every plaquette into a single <span class="math">\(Z\)</span> on the
+left link of its face, and every star into <span class="math">\(Z\)</span> on its vertex links. A
+Hamiltonian of plaquettes, stars and single-link <span class="math">\(X\)</span>, like the
+<span class="math">\(\mathbb{Z}_2\)</span> gauge theory’s, becomes an Ising model on the face
+qubits, with the vertex qubits frozen in <span class="math">\(|0\rangle\)</span> by Gauss’s law.
+This is why the circuit is a good starting point for DMRG.</p>
+<p>The attributes <code class="docutils literal notranslate"><span class="pre">links</span></code>, <code class="docutils literal notranslate"><span class="pre">plaquettes</span></code> and <code class="docutils literal notranslate"><span class="pre">stars</span></code> give the geometry,
+enough to write the gauge theory’s Hamiltonian; the
+<a class="reference internal" href="../tutorials/z2_gauge_theory.html"><span class="doc">Lattice gauge theory: the \mathbb{Z}_2 model</span></a> tutorial runs DMRG on top of the circuit.</p>
+<figure class="align-center" id="id15">
+<img alt="../_images/toric_code.svg" class="only-light" src="../_images/toric_code.svg" />
+<img alt="../_images/toric_code_dark.svg" class="only-dark" src="../_images/toric_code_dark.svg" />
+<figcaption>
+<p><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">ToricCode(nx=3,</span> <span class="pre">ny=2)</span></code>: <span class="math">\(v_{xy}\)</span> is the link of vertex
+<span class="math">\((x, y)\)</span> and <span class="math">\(f_{xy}\)</span> the left link of face <span class="math">\((x, y)\)</span>.</span><a class="headerlink" href="#id15" title="Link to this image">¶</a></p>
+</figcaption>
+</figure>
 </section>
 </section>
 <section id="wrappers">

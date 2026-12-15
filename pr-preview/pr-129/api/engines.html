@@ -430,28 +430,6 @@ instructions one call at a time, so circuits are assembled as text.</p>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="mpstab.engines.stabilizers.stim.clifford_circuit">
-<span class="sig-prename descclassname"><span class="pre">mpstab.engines.stabilizers.stim.</span></span><span class="sig-name descname"><span class="pre">clifford_circuit</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">xs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">zs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Circuit</span></span></span><a class="reference internal" href="../_modules/mpstab/engines/stabilizers/stim.html#clifford_circuit"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.engines.stabilizers.stim.clifford_circuit" title="Link to this definition">¶</a></dt>
-<dd><p>The Clifford circuit <code class="docutils literal notranslate"><span class="pre">C</span></code> with <code class="docutils literal notranslate"><span class="pre">C</span> <span class="pre">X_k</span> <span class="pre">C^dag</span> <span class="pre">=</span> <span class="pre">xs[k]</span></code> and
-<code class="docutils literal notranslate"><span class="pre">C</span> <span class="pre">Z_k</span> <span class="pre">C^dag</span> <span class="pre">=</span> <span class="pre">zs[k]</span></code> for every qubit <code class="docutils literal notranslate"><span class="pre">k</span></code>.</p>
-<p>stim builds the tableau and synthesizes the circuit by Gaussian
-elimination, with <code class="docutils literal notranslate"><span class="pre">H</span></code>, <code class="docutils literal notranslate"><span class="pre">S</span></code> and <code class="docutils literal notranslate"><span class="pre">CX</span></code> gates and Pauli gates for the
-signs. <code class="docutils literal notranslate"><span class="pre">C</span></code> prepares from <code class="docutils literal notranslate"><span class="pre">|0...0&gt;</span></code> the stabilizer state of <code class="docutils literal notranslate"><span class="pre">zs</span></code>.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>xs</strong> – the image of every <code class="docutils literal notranslate"><span class="pre">X_k</span></code>, as an unsigned Pauli string.</p></li>
-<li><p><strong>zs</strong> – the image of every <code class="docutils literal notranslate"><span class="pre">Z_k</span></code>, as an unsigned Pauli string.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Raises<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>ValueError</strong> – if the strings do not commute as the <code class="docutils literal notranslate"><span class="pre">X_k</span></code> and <code class="docutils literal notranslate"><span class="pre">Z_k</span></code>
-    do: all pairs commute except <code class="docutils literal notranslate"><span class="pre">xs[k]</span></code> and <code class="docutils literal notranslate"><span class="pre">zs[k]</span></code>.</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py function">
 <dt class="sig sig-object py" id="mpstab.engines.stabilizers.stim.conjugate">
 <span class="sig-prename descclassname"><span class="pre">mpstab.engines.stabilizers.stim.</span></span><span class="sig-name descname"><span class="pre">conjugate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pauli</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tableau</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Tableau</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/mpstab/engines/stabilizers/stim.html#conjugate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.engines.stabilizers.stim.conjugate" title="Link to this definition">¶</a></dt>
 <dd><p>Conjugate a Pauli string by a Clifford tableau, <code class="docutils literal notranslate"><span class="pre">U</span> <span class="pre">P</span> <span class="pre">U^dag</span></code>, padding it
@@ -2086,7 +2064,6 @@ trivial.</p></td>
 </ul>
 </li>
 <li><a class="reference internal" href="#mpstab.engines.stabilizers.stim.circuit_instructions"><code class="docutils literal notranslate"><span class="pre">circuit_instructions()</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.engines.stabilizers.stim.clifford_circuit"><code class="docutils literal notranslate"><span class="pre">clifford_circuit()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.engines.stabilizers.stim.conjugate"><code class="docutils literal notranslate"><span class="pre">conjugate()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.engines.stabilizers.stim.from_stim"><code class="docutils literal notranslate"><span class="pre">from_stim()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.engines.stabilizers.stim.gate_instruction"><code class="docutils literal notranslate"><span class="pre">gate_instruction()</span></code></a></li>

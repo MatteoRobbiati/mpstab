@@ -308,7 +308,7 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">stim</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span><span class="p">,</span> <span class="n">gates</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.stabilizers.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">StabilizersEngine</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">IGNORED_GATES</span><span class="p">,</span> <span class="n">PAULI_ROTATIONS</span>
@@ -351,54 +351,6 @@
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">padded</span> <span class="o">=</span> <span class="n">pauli</span><span class="o">.</span><span class="n">ljust</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">tableau</span><span class="p">),</span> <span class="s2">&quot;I&quot;</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">from_stim</span><span class="p">(</span><span class="n">tableau</span><span class="p">(</span><span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">padded</span><span class="p">)))</span></div>
-
-
-
-<span class="c1">#: The qibo gate of each instruction in a Clifford circuit stim synthesizes.</span>
-<span class="n">_QIBO_GATES</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="s2">&quot;H&quot;</span><span class="p">:</span> <span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">,</span>
-    <span class="s2">&quot;S&quot;</span><span class="p">:</span> <span class="n">gates</span><span class="o">.</span><span class="n">S</span><span class="p">,</span>
-    <span class="s2">&quot;S_DAG&quot;</span><span class="p">:</span> <span class="n">gates</span><span class="o">.</span><span class="n">SDG</span><span class="p">,</span>
-    <span class="s2">&quot;X&quot;</span><span class="p">:</span> <span class="n">gates</span><span class="o">.</span><span class="n">X</span><span class="p">,</span>
-    <span class="s2">&quot;Y&quot;</span><span class="p">:</span> <span class="n">gates</span><span class="o">.</span><span class="n">Y</span><span class="p">,</span>
-    <span class="s2">&quot;Z&quot;</span><span class="p">:</span> <span class="n">gates</span><span class="o">.</span><span class="n">Z</span><span class="p">,</span>
-    <span class="s2">&quot;CX&quot;</span><span class="p">:</span> <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">,</span>
-    <span class="s2">&quot;CZ&quot;</span><span class="p">:</span> <span class="n">gates</span><span class="o">.</span><span class="n">CZ</span><span class="p">,</span>
-    <span class="s2">&quot;SWAP&quot;</span><span class="p">:</span> <span class="n">gates</span><span class="o">.</span><span class="n">SWAP</span><span class="p">,</span>
-<span class="p">}</span>
-
-
-<div class="viewcode-block" id="clifford_circuit">
-<a class="viewcode-back" href="../../../../api/engines.html#mpstab.engines.stabilizers.stim.clifford_circuit">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">clifford_circuit</span><span class="p">(</span><span class="n">xs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">zs</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Circuit</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The Clifford circuit ``C`` with ``C X_k C^dag = xs[k]`` and</span>
-<span class="sd">    ``C Z_k C^dag = zs[k]`` for every qubit ``k``.</span>
-
-<span class="sd">    stim builds the tableau and synthesizes the circuit by Gaussian</span>
-<span class="sd">    elimination, with ``H``, ``S`` and ``CX`` gates and Pauli gates for the</span>
-<span class="sd">    signs. ``C`` prepares from ``|0...0&gt;`` the stabilizer state of ``zs``.</span>
-
-<span class="sd">    Args:</span>
-<span class="sd">        xs: the image of every ``X_k``, as an unsigned Pauli string.</span>
-<span class="sd">        zs: the image of every ``Z_k``, as an unsigned Pauli string.</span>
-
-<span class="sd">    Raises:</span>
-<span class="sd">        ValueError: if the strings do not commute as the ``X_k`` and ``Z_k``</span>
-<span class="sd">            do: all pairs commute except ``xs[k]`` and ``zs[k]``.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">tableau</span> <span class="o">=</span> <span class="n">stim</span><span class="o">.</span><span class="n">Tableau</span><span class="o">.</span><span class="n">from_conjugated_generators</span><span class="p">(</span>
-        <span class="n">xs</span><span class="o">=</span><span class="p">[</span><span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">xs</span><span class="p">],</span>
-        <span class="n">zs</span><span class="o">=</span><span class="p">[</span><span class="n">stim</span><span class="o">.</span><span class="n">PauliString</span><span class="p">(</span><span class="n">pauli</span><span class="p">)</span> <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">zs</span><span class="p">],</span>
-    <span class="p">)</span>
-    <span class="n">circuit</span> <span class="o">=</span> <span class="n">Circuit</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">tableau</span><span class="p">))</span>
-    <span class="k">for</span> <span class="n">instruction</span> <span class="ow">in</span> <span class="n">tableau</span><span class="o">.</span><span class="n">to_circuit</span><span class="p">(</span><span class="s2">&quot;elimination&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">flattened</span><span class="p">():</span>
-        <span class="n">gate</span> <span class="o">=</span> <span class="n">_QIBO_GATES</span><span class="p">[</span><span class="n">instruction</span><span class="o">.</span><span class="n">name</span><span class="p">]</span>
-        <span class="n">width</span> <span class="o">=</span> <span class="mi">2</span> <span class="k">if</span> <span class="n">stim</span><span class="o">.</span><span class="n">gate_data</span><span class="p">(</span><span class="n">instruction</span><span class="o">.</span><span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">is_two_qubit_gate</span> <span class="k">else</span> <span class="mi">1</span>
-        <span class="n">targets</span> <span class="o">=</span> <span class="p">[</span><span class="n">target</span><span class="o">.</span><span class="n">value</span> <span class="k">for</span> <span class="n">target</span> <span class="ow">in</span> <span class="n">instruction</span><span class="o">.</span><span class="n">targets_copy</span><span class="p">()]</span>
-        <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">targets</span><span class="p">),</span> <span class="n">width</span><span class="p">):</span>
-            <span class="n">circuit</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">gate</span><span class="p">(</span><span class="o">*</span><span class="n">targets</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">start</span> <span class="o">+</span> <span class="n">width</span><span class="p">]))</span>
-    <span class="k">return</span> <span class="n">circuit</span></div>
 
 
 
