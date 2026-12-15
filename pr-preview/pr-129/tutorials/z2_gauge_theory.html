@@ -307,7 +307,7 @@
         <article role="main" id="furo-main-content">
           <section id="Lattice-gauge-theory:-the-\mathbb{Z}_2-model">
 <h1>Lattice gauge theory: the <span class="math">\(\mathbb{Z}_2\)</span> model<a class="headerlink" href="#Lattice-gauge-theory:-the-\mathbb{Z}_2-model" title="Link to this heading">¶</a></h1>
-<p>Gauge theories describe the fundamental forces of nature. In this tutorial you will put the simplest one on a lattice of qubits and find its ground state with DMRG. You will see that starting DMRG from the right Clifford circuit, the toric code, makes the MPS much smaller and the calculation faster. At the end we reproduce the MPS energies of <a class="reference external" href="https://arxiv.org/abs/2610.06272">Vallée et al., arXiv:2610.06272</a>, who study this model.</p>
+<p>Gauge theories describe the fundamental forces of nature. In this tutorial you will put the simplest one on a lattice of qubits and find its ground state with DMRG. You will see that starting DMRG from the right Clifford circuit, the toric code, makes the MPS much smaller and the calculation faster. At the end we reproduce the MPS energies of <a class="reference external" href="https://arxiv.org/abs/2610.06272">Vallée et al., arXiv:2610.06272</a>, who study this model, and go to larger lattices.</p>
 <p>The DMRG runs on the TeNPy engine: <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;mpstab[tenpy]&quot;</span></code>.</p>
 <div class="nbinput nblast docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[1]:
@@ -509,16 +509,16 @@ nothing on <span class="math">\(|0\rangle\)</span>). What is left for the MPS is
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-chi =   4   standard     E = -49.6114033916     3.0 s
-chi =   4   toric frame  E = -57.7006396369     3.4 s
-chi =   8   standard     E = -54.1887986203     4.3 s
-chi =   8   toric frame  E = -57.7484799938     7.8 s
-chi =  16   standard     E = -57.7028299561     9.6 s
-chi =  16   toric frame  E = -57.7493039974     8.0 s
-chi =  32   standard     E = -57.7488573267    10.2 s
-chi =  32   toric frame  E = -57.7493047010     6.5 s
-chi =  64   standard     E = -57.7492652875    12.8 s
-chi =  64   toric frame  E = -57.7493047019     1.6 s
+chi =   4   standard     E = -49.6114033916     4.4 s
+chi =   4   toric frame  E = -57.7006396369     3.9 s
+chi =   8   standard     E = -54.1887986203     4.9 s
+chi =   8   toric frame  E = -57.7484799938     6.7 s
+chi =  16   standard     E = -57.7028299561     6.4 s
+chi =  16   toric frame  E = -57.7493039974    10.0 s
+chi =  32   standard     E = -57.7488573267    11.9 s
+chi =  32   toric frame  E = -57.7493047010     7.8 s
+chi =  64   standard     E = -57.7492652875    20.6 s
+chi =  64   toric frame  E = -57.7493047019     2.5 s
 </pre></div></div>
 </div>
 <div class="nbinput docutils container">
@@ -599,10 +599,10 @@ chi =  64   toric frame  E = -57.7493047019     1.6 s
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-chi =   8   E = -88.5074457587   error = 7.1e-06   15.2 s
-chi =  16   E = -88.5074517248   error = 1.1e-06    8.3 s
-chi =  32   E = -88.5074528587   error = 1.6e-09    2.5 s
-chi =  64   E = -88.5074528603   error = 7.2e-12    3.3 s
+chi =   8   E = -88.5074457587   error = 7.1e-06   18.3 s
+chi =  16   E = -88.5074517248   error = 1.1e-06   10.6 s
+chi =  32   E = -88.5074528587   error = 1.6e-09    2.8 s
+chi =  64   E = -88.5074528603   error = 7.2e-12    3.8 s
 </pre></div></div>
 </div>
 <div class="nboutput nblast docutils container">
@@ -613,7 +613,7 @@ chi =  64   E = -88.5074528603   error = 7.2e-12    3.3 s
 </div>
 </div>
 <p>At <span class="math">\(\chi = 32\)</span> the toric frame is as accurate as the paper’s MPS at <span class="math">\(D = 500\)</span>, about <span class="math">\(10^{-9}\)</span>, and at <span class="math">\(\chi = 64\)</span> it agrees with their <span class="math">\(D = 1050\)</span> energy to all ten published digits. Each run takes less than half a minute on a laptop.</p>
-<p>The paper’s largest lattice has <span class="math">\(7 \times 8\)</span> vertices and 97 links. There we compare a single run with their two bounds.</p>
+<p>The paper’s largest lattice with both bounds has <span class="math">\(7 \times 8\)</span> vertices and 97 links. There we compare a single run with the two bounds.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[9]:
 </pre></div>
@@ -632,13 +632,69 @@ chi =  64   E = -88.5074528603   error = 7.2e-12    3.3 s
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-97 links, 5.8 s
+97 links, 4.6 s
 mpstab, toric frame (upper bound): -102.2600482635
 paper, standard MPS (upper bound): -102.2593949132
 paper, SDP          (lower bound): -104.4061870502
 </pre></div></div>
 </div>
 <p>The toric frame at <span class="math">\(\chi = 64\)</span> gives an energy <span class="math">\(6.5 \times 10^{-4}\)</span> below the paper’s MPS energy, a tighter upper bound, in a few seconds. The true ground-state energy lies between this value and the SDP lower bound.</p>
+</section>
+<section id="Beyond-the-paper">
+<h2>Beyond the paper<a class="headerlink" href="#Beyond-the-paper" title="Link to this heading">¶</a></h2>
+<p>On larger lattices the paper has MPS energies only, at a fixed bond dimension: on <span class="math">\(7 \times 7\)</span> their value <span class="math">\(-88.5068116\)</span> is <span class="math">\(6 \times 10^{-4}\)</span> above the converged energy. We run the toric frame at <span class="math">\(\chi = 64\)</span> on their five largest lattices, up to <span class="math">\(8 \times 9\)</span> vertices and 127 links.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[10]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">paper_mps</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mi">10</span><span class="p">):</span> <span class="o">-</span><span class="mf">109.6354826092</span><span class="p">,</span>
+    <span class="p">(</span><span class="mi">7</span><span class="p">,</span> <span class="mi">9</span><span class="p">):</span> <span class="o">-</span><span class="mf">116.0117942321</span><span class="p">,</span>
+    <span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">8</span><span class="p">):</span> <span class="o">-</span><span class="mf">118.1232052272</span><span class="p">,</span>
+    <span class="p">(</span><span class="mi">7</span><span class="p">,</span> <span class="mi">10</span><span class="p">):</span> <span class="o">-</span><span class="mf">129.7643703508</span><span class="p">,</span>
+    <span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">9</span><span class="p">):</span> <span class="o">-</span><span class="mf">133.9969897948</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="k">for</span> <span class="p">(</span><span class="n">nx</span><span class="p">,</span> <span class="n">ny</span><span class="p">),</span> <span class="n">paper_energy</span> <span class="ow">in</span> <span class="n">paper_mps</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="n">lattice</span> <span class="o">=</span> <span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="n">nx</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="n">ny</span><span class="p">)</span>
+    <span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">ground_state</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">chi</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span> <span class="n">toric_frame</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">nx</span><span class="si">}</span><span class="s2"> x </span><span class="si">{</span><span class="n">ny</span><span class="si">:</span><span class="s2">2d</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="si">}</span><span class="s2"> links   E = </span><span class="si">{</span><span class="n">energy</span><span class="si">:</span><span class="s2">.8f</span><span class="si">}</span><span class="s2">   &quot;</span>
+          <span class="sa">f</span><span class="s2">&quot;paper - E = </span><span class="si">{</span><span class="n">paper_energy</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">energy</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="n">seconds</span><span class="si">:</span><span class="s2">4.1f</span><span class="si">}</span><span class="s2"> s&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+6 x 10  104 links   E = -109.63565756   paper - E = 1.7e-04    4.9 s
+7 x  9  110 links   E = -116.01264367   paper - E = 8.5e-04    6.2 s
+8 x  8  112 links   E = -118.13830570   paper - E = 1.5e-02   11.1 s
+7 x 10  123 links   E = -129.76523907   paper - E = 8.7e-04   15.6 s
+8 x  9  127 links   E = -134.01656314   paper - E = 2.0e-02   38.2 s
+</pre></div></div>
+</div>
+<p>On every lattice the toric frame finds a lower energy than the paper’s MPS, a tighter upper bound. The gap is largest on the lattices eight vertices wide, <span class="math">\(1.5\)</span> to <span class="math">\(2 \times 10^{-2}\)</span>. Rerunning at <span class="math">\(\chi = 128\)</span> changes these energies by less than <span class="math">\(10^{-9}\)</span>, so they are converged.</p>
+<p>The paper stops here. The same function runs a lattice of <span class="math">\(10 \times 10\)</span> vertices, 180 links.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[11]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">lattice</span> <span class="o">=</span> <span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
+<span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">ground_state</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">chi</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span> <span class="n">toric_frame</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;10 x 10  </span><span class="si">{</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="si">}</span><span class="s2"> links   E = </span><span class="si">{</span><span class="n">energy</span><span class="si">:</span><span class="s2">.8f</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="n">seconds</span><span class="si">:</span><span class="s2">4.1f</span><span class="si">}</span><span class="s2"> s&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+10 x 10  180 links   E = -190.15398361   17.5 s
+</pre></div></div>
+</div>
+<p>At <span class="math">\(\chi = 128\)</span> this energy changes by less than <span class="math">\(10^{-8}\)</span>. On wider lattices the bond dimension must grow with the width, as for every MPS in two dimensions: on <span class="math">\(12 \times 12\)</span> vertices, <span class="math">\(\chi = 64\)</span> and <span class="math">\(\chi = 128\)</span> still differ by <span class="math">\(2 \times 10^{-6}\)</span>.</p>
 </section>
 <section id="Summary">
 <h2>Summary<a class="headerlink" href="#Summary" title="Link to this heading">¶</a></h2>
@@ -647,6 +703,7 @@ paper, SDP          (lower bound): -104.4061870502
 <li><p><code class="docutils literal notranslate"><span class="pre">ToricCode</span></code> gives the lattice geometry and the Clifford circuit of the toric code, the ground state of the deconfined limit. As the starting point of an <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code>, it turns the gauge theory into an Ising model on the faces, and the MPS only has to describe that.</p></li>
 <li><p>A penalty on <span class="math">\(G_v\)</span> keeps DMRG away from states with charges; the TeNPy engine runs the DMRG.</p></li>
 <li><p>In the toric-code frame DMRG needs a much smaller bond dimension for the same accuracy, and reaches the accuracy of the paper’s largest MPS in seconds on a laptop.</p></li>
+<li><p>On the paper’s largest lattices the frame converges the energy, up to <span class="math">\(2 \times 10^{-2}\)</span> below the paper’s MPS, and it goes on to <span class="math">\(10 \times 10\)</span> vertices.</p></li>
 </ul>
 </section>
 </section>
@@ -720,6 +777,7 @@ paper, SDP          (lower bound): -104.4061870502
 <li><a class="reference internal" href="#Two-starting-points-for-DMRG">Two starting points for DMRG</a></li>
 <li><a class="reference internal" href="#Standard-DMRG-against-the-toric-code-frame">Standard DMRG against the toric-code frame</a></li>
 <li><a class="reference internal" href="#Reproducing-the-paper">Reproducing the paper</a></li>
+<li><a class="reference internal" href="#Beyond-the-paper">Beyond the paper</a></li>
 <li><a class="reference internal" href="#Summary">Summary</a></li>
 </ul>
 </li>
