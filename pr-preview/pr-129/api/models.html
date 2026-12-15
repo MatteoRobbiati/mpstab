@@ -238,7 +238,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/advanced_noise.html">Non-unital noise simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/error_mitigation.html">Data-driven error mitigation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/ground_states.html">Ground states with DMRG</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tutorials/z2_gauge_theory.html">Lattice gauge theory: DMRG in a Clifford frame</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tutorials/z2_gauge_theory.html">Lattice gauge theory: the <span class="math">\(\mathbb{Z}_2\)</span> model</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/state_metrics.html">State metrics on an HSMPO</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/vqe_gradients.html">Training a VQE with analytic gradients</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/echo.html">Echo benchmark: mpstab vs Pauli propagation</a></li>
@@ -991,6 +991,64 @@ hub-leaf couplings.</p>
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="mpstab.models.ansatze.ToricCode">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.models.ansatze.</span></span><span class="sig-name descname"><span class="pre">ToricCode</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">nx</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ny</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/ansatze.html#ToricCode"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.ansatze.ToricCode" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="#mpstab.models.ansatze.Ansatz" title="mpstab.models.ansatze.Ansatz"><code class="xref py py-class docutils literal notranslate"><span class="pre">Ansatz</span></code></a></p>
+<p>Prepare the toric code on the links of an <code class="docutils literal notranslate"><span class="pre">nx</span></code> x <code class="docutils literal notranslate"><span class="pre">ny</span></code> grid of vertices.</p>
+<p>Every link of the grid, with open boundaries, is a qubit. Around every face
+sits a plaquette <span class="math">\(B_p = ZZZZ\)</span> on its four links, and on every vertex
+a star <span class="math">\(A_v = \prod X\)</span> on the two to four links that meet there. They
+all commute, and the toric code is the only state with every
+<span class="math">\(B_p = A_v = +1\)</span>. It is a stabilizer state, so the circuit is
+Clifford and an HSMPO stores it as an MPS of bond dimension 1.</p>
+<p>The circuit maps each <span class="math">\(Z_k\)</span> to one plaquette or one star (the star
+of the top-right vertex is the product of the others and is left out), so
+every qubit stands for a face or a vertex, a row of vertices and then a
+row of faces at a time. In this frame the <span class="math">\(\mathbb{Z}_2\)</span> lattice
+gauge theory becomes an Ising model on the face qubits: a plaquette is a
+single <span class="math">\(Z\)</span>, and the electric field <span class="math">\(X\)</span> of a link is
+<span class="math">\(X X\)</span> on the two faces next to it (<span class="math">\(X\)</span> on the one face of an
+edge link), times <span class="math">\(Z\)</span> on vertex qubits.</p>
+<p>Links are numbered row by row: the horizontal links of a row of vertices,
+then the vertical links above it.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>nx</strong> – number of vertices along x, at least 2.</p></li>
+<li><p><strong>ny</strong> – number of vertices along y, at least 2.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Variables<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>links</strong> – the two vertices <code class="docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">y)</span></code> at the ends of each link.</p></li>
+<li><p><strong>plaquettes</strong> – the four links around each face, row by row.</p></li>
+<li><p><strong>stars</strong> – the links that meet at each vertex, row by row.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="mpstab.models.ansatze.ToricCode.entanglement_parameters">
+<span class="sig-name descname"><span class="pre">entanglement_parameters</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ClassVar</span><span class="p"><span class="pre">[</span></span><span class="pre">Tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="p"><span class="pre">...</span></span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('nx',</span> <span class="pre">'ny')</span></span><a class="headerlink" href="#mpstab.models.ansatze.ToricCode.entanglement_parameters" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="mpstab.models.ansatze.ToricCode.nqubits">
+<span class="sig-name descname"><span class="pre">nqubits</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#mpstab.models.ansatze.ToricCode.nqubits" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="mpstab.models.ansatze.ToricCode.nx">
+<span class="sig-name descname"><span class="pre">nx</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#mpstab.models.ansatze.ToricCode.nx" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="mpstab.models.ansatze.ToricCode.ny">
+<span class="sig-name descname"><span class="pre">ny</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#mpstab.models.ansatze.ToricCode.ny" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="mpstab.models.ansatze.TranspiledAnsatz">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.models.ansatze.</span></span><span class="sig-name descname"><span class="pre">TranspiledAnsatz</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">native_gates</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">connectivity</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Graph</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">original_circuit</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Circuit</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/models/ansatze.html#TranspiledAnsatz"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.models.ansatze.TranspiledAnsatz" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">_CompiledAnsatz</span></code></p>
@@ -1489,6 +1547,13 @@ state</p></td>
 </ul>
 </li>
 <li><a class="reference internal" href="#mpstab.models.ansatze.StarKickedIsing"><code class="docutils literal notranslate"><span class="pre">StarKickedIsing</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.ansatze.ToricCode"><code class="docutils literal notranslate"><span class="pre">ToricCode</span></code></a><ul>
+<li><a class="reference internal" href="#mpstab.models.ansatze.ToricCode.entanglement_parameters"><code class="docutils literal notranslate"><span class="pre">ToricCode.entanglement_parameters</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.ansatze.ToricCode.nqubits"><code class="docutils literal notranslate"><span class="pre">ToricCode.nqubits</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.ansatze.ToricCode.nx"><code class="docutils literal notranslate"><span class="pre">ToricCode.nx</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.models.ansatze.ToricCode.ny"><code class="docutils literal notranslate"><span class="pre">ToricCode.ny</span></code></a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#mpstab.models.ansatze.TranspiledAnsatz"><code class="docutils literal notranslate"><span class="pre">TranspiledAnsatz</span></code></a><ul>
 <li><a class="reference internal" href="#mpstab.models.ansatze.TranspiledAnsatz.nqubits"><code class="docutils literal notranslate"><span class="pre">TranspiledAnsatz.nqubits</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.models.ansatze.TranspiledAnsatz.original_circuit"><code class="docutils literal notranslate"><span class="pre">TranspiledAnsatz.original_circuit</span></code></a></li>

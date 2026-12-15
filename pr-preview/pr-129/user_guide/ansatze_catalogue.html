@@ -238,7 +238,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/advanced_noise.html">Non-unital noise simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/error_mitigation.html">Data-driven error mitigation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/ground_states.html">Ground states with DMRG</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../tutorials/z2_gauge_theory.html">Lattice gauge theory: DMRG in a Clifford frame</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../tutorials/z2_gauge_theory.html">Lattice gauge theory: the <span class="math">\(\mathbb{Z}_2\)</span> model</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/state_metrics.html">State metrics on an HSMPO</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/vqe_gradients.html">Training a VQE with analytic gradients</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../tutorials/echo.html">Echo benchmark: mpstab vs Pauli propagation</a></li>
@@ -425,7 +425,12 @@ drawn by <code class="docutils literal notranslate"><span class="pre">docs/scrip
 <td><p><code class="docutils literal notranslate"><span class="pre">theta_A</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">n_counting</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">CircuitAnsatz</span></code>, <code class="docutils literal notranslate"><span class="pre">TranspiledAnsatz</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ToricCode</span></code></p></td>
+<td><p>Toric code, the deconfined limit of the <span class="math">\(\mathbb{Z}_2\)</span> gauge theory</p></td>
+<td><p>none (Clifford)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nx</span></code>, <code class="docutils literal notranslate"><span class="pre">ny</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">CircuitAnsatz</span></code>, <code class="docutils literal notranslate"><span class="pre">TranspiledAnsatz</span></code></p></td>
 <td><p>Any user circuit</p></td>
 <td><p>set by the circuit</p></td>
 <td><p>set by the circuit</p></td>
@@ -442,6 +447,7 @@ drawn by <code class="docutils literal notranslate"><span class="pre">docs/scrip
 ├── HardwareEfficientBrickwork
 ├── HammingWeightPreserving
 ├── FloquetAnsatz
+├── ToricCode
 ├── CircuitAnsatz
 ├── _KickedIsingBase              step loop: kicks, then couplings layer by layer
 │   ├── KickedIsing               whole angles as gates
@@ -741,6 +747,24 @@ three counting qubits; HSMPO runs on their transpiled form.</p>
 </figcaption>
 </figure>
 </section>
+<section id="stabilizer-states">
+<h2>Stabilizer states<a class="headerlink" href="#stabilizer-states" title="Link to this heading">¶</a></h2>
+<section id="toriccode">
+<h3>ToricCode<a class="headerlink" href="#toriccode" title="Link to this heading">¶</a></h3>
+<p>The toric code on the links of an <code class="docutils literal notranslate"><span class="pre">nx</span></code> x <code class="docutils literal notranslate"><span class="pre">ny</span></code> grid of vertices with open
+boundaries, the ground state of the <span class="math">\(\mathbb{Z}_2\)</span> lattice gauge theory
+in its deconfined limit. Every link is a qubit. The plaquettes
+<span class="math">\(B_p = ZZZZ\)</span> on the four links around each face and the stars
+<span class="math">\(A_v = \prod X\)</span> on the links that meet at each vertex commute, and the
+circuit prepares the only state with all of them equal to +1. It is a Clifford
+circuit of <code class="docutils literal notranslate"><span class="pre">H</span></code> and <code class="docutils literal notranslate"><span class="pre">CNOT</span></code> gates, synthesized by stim: there is no magic,
+and HSMPO stores the state with bond dimension 1, while a plain MPS needs a
+bond dimension that grows exponentially with <code class="docutils literal notranslate"><span class="pre">nx</span></code>. The attributes <code class="docutils literal notranslate"><span class="pre">links</span></code>,
+<code class="docutils literal notranslate"><span class="pre">plaquettes</span></code> and <code class="docutils literal notranslate"><span class="pre">stars</span></code> give the geometry, enough to write the gauge
+theory’s Hamiltonian; the <a class="reference internal" href="../tutorials/z2_gauge_theory.html"><span class="doc">Lattice gauge theory: the \mathbb{Z}_2 model</span></a> tutorial runs
+DMRG on top of the circuit.</p>
+</section>
+</section>
 <section id="wrappers">
 <h2>Wrappers<a class="headerlink" href="#wrappers" title="Link to this heading">¶</a></h2>
 <ul class="simple">
@@ -840,6 +864,10 @@ three counting qubits; HSMPO runs on their transpiled form.</p>
 </ul>
 </li>
 <li><a class="reference internal" href="#circuit-library">Circuit library</a></li>
+<li><a class="reference internal" href="#stabilizer-states">Stabilizer states</a><ul>
+<li><a class="reference internal" href="#toriccode">ToricCode</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#wrappers">Wrappers</a></li>
 <li><a class="reference internal" href="#see-also">See also</a></li>
 </ul>

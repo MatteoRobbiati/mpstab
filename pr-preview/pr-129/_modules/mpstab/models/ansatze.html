@@ -237,7 +237,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../tutorials/advanced_noise.html">Non-unital noise simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../tutorials/error_mitigation.html">Data-driven error mitigation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../tutorials/ground_states.html">Ground states with DMRG</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/z2_gauge_theory.html">Lattice gauge theory: DMRG in a Clifford frame</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../tutorials/z2_gauge_theory.html">Lattice gauge theory: the <span class="math">\(\mathbb{Z}_2\)</span> model</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../tutorials/state_metrics.html">State metrics on an HSMPO</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../tutorials/vqe_gradients.html">Training a VQE with analytic gradients</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../tutorials/echo.html">Echo benchmark: mpstab vs Pauli propagation</a></li>
@@ -307,6 +307,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span><span class="p">,</span> <span class="n">gates</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">QFT</span> <span class="k">as</span> <span class="n">qibo_qft</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.stabilizers.stim</span><span class="w"> </span><span class="kn">import</span> <span class="n">clifford_circuit</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">DEFAULT_NATIVE_GATES</span><span class="p">,</span>
     <span class="n">copy_circuit</span><span class="p">,</span>
@@ -1055,6 +1056,112 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">qibo_circuit</span><span class="o">.</span><span class="n">nqubits</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">__post_init__</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_circuit</span> <span class="o">=</span> <span class="n">copy_circuit</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">qibo_circuit</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="ToricCode">
+<a class="viewcode-back" href="../../../api/models.html#mpstab.models.ansatze.ToricCode">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">kw_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ToricCode</span><span class="p">(</span><span class="n">Ansatz</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Prepare the toric code on the links of an ``nx`` x ``ny`` grid of vertices.</span>
+
+<span class="sd">    Every link of the grid, with open boundaries, is a qubit. Around every face</span>
+<span class="sd">    sits a plaquette :math:`B_p = ZZZZ` on its four links, and on every vertex</span>
+<span class="sd">    a star :math:`A_v = \prod X` on the two to four links that meet there. They</span>
+<span class="sd">    all commute, and the toric code is the only state with every</span>
+<span class="sd">    :math:`B_p = A_v = +1`. It is a stabilizer state, so the circuit is</span>
+<span class="sd">    Clifford and an HSMPO stores it as an MPS of bond dimension 1.</span>
+
+<span class="sd">    The circuit maps each :math:`Z_k` to one plaquette or one star (the star</span>
+<span class="sd">    of the top-right vertex is the product of the others and is left out), so</span>
+<span class="sd">    every qubit stands for a face or a vertex, a row of vertices and then a</span>
+<span class="sd">    row of faces at a time. In this frame the :math:`\mathbb{Z}_2` lattice</span>
+<span class="sd">    gauge theory becomes an Ising model on the face qubits: a plaquette is a</span>
+<span class="sd">    single :math:`Z`, and the electric field :math:`X` of a link is</span>
+<span class="sd">    :math:`X X` on the two faces next to it (:math:`X` on the one face of an</span>
+<span class="sd">    edge link), times :math:`Z` on vertex qubits.</span>
+
+<span class="sd">    Links are numbered row by row: the horizontal links of a row of vertices,</span>
+<span class="sd">    then the vertical links above it.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        nx: number of vertices along x, at least 2.</span>
+<span class="sd">        ny: number of vertices along y, at least 2.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        links: the two vertices ``(x, y)`` at the ends of each link.</span>
+<span class="sd">        plaquettes: the four links around each face, row by row.</span>
+<span class="sd">        stars: the links that meet at each vertex, row by row.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">nx</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">ny</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+
+    <span class="n">entanglement_parameters</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;nx&quot;</span><span class="p">,</span> <span class="s2">&quot;ny&quot;</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">nx</span> <span class="o">&lt;</span> <span class="mi">2</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">ny</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;The toric code needs at least 2 x 2 vertices.&quot;</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">links</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ny</span><span class="p">):</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">links</span> <span class="o">+=</span> <span class="p">[((</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">),</span> <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">y</span><span class="p">))</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nx</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)]</span>
+            <span class="k">if</span> <span class="n">y</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">ny</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">links</span> <span class="o">+=</span> <span class="p">[((</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">),</span> <span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nx</span><span class="p">)]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">links</span><span class="p">)</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">__post_init__</span><span class="p">()</span>
+        <span class="n">link</span> <span class="o">=</span> <span class="p">{</span><span class="n">ends</span><span class="p">:</span> <span class="n">qubit</span> <span class="k">for</span> <span class="n">qubit</span><span class="p">,</span> <span class="n">ends</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">links</span><span class="p">)}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">plaquettes</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="p">(</span>
+                <span class="n">link</span><span class="p">[(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">),</span> <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">y</span><span class="p">)],</span>
+                <span class="n">link</span><span class="p">[(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">),</span> <span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)],</span>
+                <span class="n">link</span><span class="p">[(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">y</span><span class="p">),</span> <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">y</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)],</span>
+                <span class="n">link</span><span class="p">[(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span> <span class="o">+</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">y</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)],</span>
+            <span class="p">)</span>
+            <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ny</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nx</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">stars</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="nb">tuple</span><span class="p">(</span><span class="n">qubit</span> <span class="k">for</span> <span class="n">qubit</span><span class="p">,</span> <span class="n">ends</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">links</span><span class="p">)</span> <span class="k">if</span> <span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span> <span class="ow">in</span> <span class="n">ends</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ny</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nx</span><span class="p">)</span>
+        <span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_circuit</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_build_circuit</span><span class="p">(</span><span class="n">link</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_build_circuit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">link</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Circuit</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The Clifford circuit with :math:`Z_k` mapped to a star or a plaquette.</span>
+
+<span class="sd">        :math:`X_k` goes to a string that anticommutes with that star or</span>
+<span class="sd">        plaquette alone: :math:`X` on the vertical links from the face to the</span>
+<span class="sd">        left edge, or :math:`Z` on a path from the vertex right to the last</span>
+<span class="sd">        column, then up to the top-right corner. The paths never cross the</span>
+<span class="sd">        :math:`X` strings, which stop before the last column.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">pauli</span><span class="p">(</span><span class="n">letter</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">qubits</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+            <span class="k">return</span> <span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">letter</span> <span class="k">if</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">qubits</span> <span class="k">else</span> <span class="s2">&quot;I&quot;</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">))</span>
+
+        <span class="n">top</span><span class="p">,</span> <span class="n">right</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ny</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nx</span> <span class="o">-</span> <span class="mi">1</span>
+        <span class="n">stabilizers</span><span class="p">,</span> <span class="n">destabilizers</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ny</span><span class="p">):</span>
+            <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nx</span><span class="p">):</span>
+                <span class="k">if</span> <span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span> <span class="o">==</span> <span class="p">(</span><span class="n">right</span><span class="p">,</span> <span class="n">top</span><span class="p">):</span>
+                    <span class="k">continue</span>
+                <span class="n">path</span> <span class="o">=</span> <span class="p">[</span><span class="n">link</span><span class="p">[(</span><span class="n">j</span><span class="p">,</span> <span class="n">y</span><span class="p">),</span> <span class="p">(</span><span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">y</span><span class="p">)]</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">right</span><span class="p">)]</span>
+                <span class="n">path</span> <span class="o">+=</span> <span class="p">[</span><span class="n">link</span><span class="p">[(</span><span class="n">right</span><span class="p">,</span> <span class="n">k</span><span class="p">),</span> <span class="p">(</span><span class="n">right</span><span class="p">,</span> <span class="n">k</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">top</span><span class="p">)]</span>
+                <span class="n">stabilizers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">pauli</span><span class="p">(</span><span class="s2">&quot;X&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">stars</span><span class="p">[</span><span class="n">y</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">nx</span> <span class="o">+</span> <span class="n">x</span><span class="p">]))</span>
+                <span class="n">destabilizers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">pauli</span><span class="p">(</span><span class="s2">&quot;Z&quot;</span><span class="p">,</span> <span class="n">path</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">y</span> <span class="o">==</span> <span class="n">top</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">right</span><span class="p">):</span>
+                <span class="n">stabilizers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">pauli</span><span class="p">(</span><span class="s2">&quot;Z&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">plaquettes</span><span class="p">[</span><span class="n">y</span> <span class="o">*</span> <span class="n">right</span> <span class="o">+</span> <span class="n">x</span><span class="p">]))</span>
+                <span class="n">destabilizers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="n">pauli</span><span class="p">(</span><span class="s2">&quot;X&quot;</span><span class="p">,</span> <span class="p">[</span><span class="n">link</span><span class="p">[(</span><span class="n">j</span><span class="p">,</span> <span class="n">y</span><span class="p">),</span> <span class="p">(</span><span class="n">j</span><span class="p">,</span> <span class="n">y</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)]</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">x</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)])</span>
+                <span class="p">)</span>
+
+        <span class="k">return</span> <span class="n">clifford_circuit</span><span class="p">(</span><span class="n">xs</span><span class="o">=</span><span class="n">destabilizers</span><span class="p">,</span> <span class="n">zs</span><span class="o">=</span><span class="n">stabilizers</span><span class="p">)</span></div>
 
 
 

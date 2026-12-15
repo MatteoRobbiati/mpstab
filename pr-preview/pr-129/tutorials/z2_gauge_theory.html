@@ -8,7 +8,7 @@
         <link rel="prefetch" href="../_static/logo/mpstab_logo_dark.svg" as="image">
 
     <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
-        <title>Lattice gauge theory: DMRG in a Clifford frame - Documentation</title>
+        <title>Lattice gauge theory: the \(\mathbb{Z}_2\) model - Documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
@@ -239,7 +239,7 @@
 <li class="toctree-l2"><a class="reference internal" href="advanced_noise.html">Non-unital noise simulation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="error_mitigation.html">Data-driven error mitigation</a></li>
 <li class="toctree-l2"><a class="reference internal" href="ground_states.html">Ground states with DMRG</a></li>
-<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">Lattice gauge theory: DMRG in a Clifford frame</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">Lattice gauge theory: the <span class="math">\(\mathbb{Z}_2\)</span> model</a></li>
 <li class="toctree-l2"><a class="reference internal" href="state_metrics.html">State metrics on an HSMPO</a></li>
 <li class="toctree-l2"><a class="reference internal" href="vqe_gradients.html">Training a VQE with analytic gradients</a></li>
 <li class="toctree-l2"><a class="reference internal" href="echo.html">Echo benchmark: mpstab vs Pauli propagation</a></li>
@@ -305,343 +305,88 @@
           </label>
         </div>
         <article role="main" id="furo-main-content">
-          <section id="Lattice-gauge-theory:-DMRG-in-a-Clifford-frame">
-<h1>Lattice gauge theory: DMRG in a Clifford frame<a class="headerlink" href="#Lattice-gauge-theory:-DMRG-in-a-Clifford-frame" title="Link to this heading">¶</a></h1>
-<p>This tutorial finds the ground state of a <span class="math">\(\mathbb{Z}_2\)</span> lattice gauge theory in two dimensions, the pure-gauge model of <a class="reference external" href="https://arxiv.org/abs/2610.06272">Vallée et al., arXiv:2610.06272</a>, Eq. (35). Its deconfined phase is close to the toric code, a stabilizer state whose entanglement grows with the width of the lattice. A plain MPS has to store that entanglement; an <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> gets it from a Clifford circuit, and its MPS only describes the rest.</p>
-<p>You will learn how to build that circuit from the model’s stabilizers, run DMRG on top of it with the TeNPy engine, and compare accuracy and run time with a plain MPS. The engine needs TeNPy: <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;mpstab[tenpy]&quot;</span></code>.</p>
+          <section id="Lattice-gauge-theory:-the-\mathbb{Z}_2-model">
+<h1>Lattice gauge theory: the <span class="math">\(\mathbb{Z}_2\)</span> model<a class="headerlink" href="#Lattice-gauge-theory:-the-\mathbb{Z}_2-model" title="Link to this heading">¶</a></h1>
+<p>Gauge theories describe the fundamental forces of nature. In this tutorial you will put the simplest one on a lattice of qubits and find its ground state with DMRG. You will see that starting DMRG from the right Clifford circuit, the toric code, makes the MPS much smaller and the calculation faster. At the end we reproduce the MPS energies of <a class="reference external" href="https://arxiv.org/abs/2610.06272">Vallée et al., arXiv:2610.06272</a>, who study this model.</p>
+<p>The DMRG runs on the TeNPy engine: <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;mpstab[tenpy]&quot;</span></code>.</p>
 <div class="nbinput nblast docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[1]:
 </pre></div>
 </div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">Counter</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span><span class="p">,</span> <span class="n">gates</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">log</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">qibo.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">SymbolicHamiltonian</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">qibo.symbols</span><span class="w"> </span><span class="kn">import</span> <span class="n">X</span><span class="p">,</span> <span class="n">Z</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines</span><span class="w"> </span><span class="kn">import</span> <span class="n">QuimbEngine</span><span class="p">,</span> <span class="n">TenpyEngine</span>
-
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines</span><span class="w"> </span><span class="kn">import</span> <span class="n">TenpyEngine</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">ToricCode</span>
 <span class="n">sys</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">&quot;../..&quot;</span><span class="p">)</span>  <span class="c1"># examples/, home of the plot style</span>
-<span class="n">sys</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">&quot;../../scripts/z2_gauge&quot;</span><span class="p">)</span>  <span class="c1"># the lattice model</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">plotting</span><span class="w"> </span><span class="kn">import</span> <span class="n">COLORS</span><span class="p">,</span> <span class="n">set_style</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">z2_model</span><span class="w"> </span><span class="kn">import</span> <span class="n">Lattice</span><span class="p">,</span> <span class="n">dressed_terms</span><span class="p">,</span> <span class="n">exact_energy</span><span class="p">,</span> <span class="n">plaquette_hamiltonian</span>
 
 <span class="n">set_style</span><span class="p">()</span>
 <span class="n">log</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="s2">&quot;WARNING&quot;</span><span class="p">)</span>  <span class="c1"># silence qibo&#39;s backend message</span>
+<span class="n">warnings</span><span class="o">.</span><span class="n">filterwarnings</span><span class="p">(</span><span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="s2">&quot;SVD with lapack_driver&quot;</span><span class="p">)</span>  <span class="c1"># TeNPy retries with a slower SVD</span>
 </pre></div>
 </div>
 </div>
-<section id="The-model">
-<h2>The model<a class="headerlink" href="#The-model" title="Link to this heading">¶</a></h2>
-<p>The qubits sit on the links of an <span class="math">\(n_x \times n_y\)</span> square lattice of vertices with open boundaries, and the Hamiltonian is</p>
+<section id="Gauge-theories-in-one-page">
+<h2>Gauge theories in one page<a class="headerlink" href="#Gauge-theories-in-one-page" title="Link to this heading">¶</a></h2>
+<p>A gauge theory has a <em>local</em> symmetry: a transformation that can be applied independently at every point of space without changing the physics. Electromagnetism is the classic example. The local symmetry requires a field that carries the force, and a constraint that ties this field to the charges: Gauss’s law, <span class="math">\(\nabla \cdot \mathbf{E} = \rho\)</span>.</p>
+<p>On a lattice, in the Hamiltonian formulation of Kogut and Susskind, the charges live on the vertices and the gauge field lives on the links between them. In the <span class="math">\(\mathbb{Z}_2\)</span> theory, the simplest of all, the field on each link takes only two values, so every link is a qubit:</p>
+<ul class="simple">
+<li><p><span class="math">\(X_e = \pm 1\)</span> is the electric field on link <span class="math">\(e\)</span>; <span class="math">\(X_e = -1\)</span> means that an electric field line runs along the link;</p></li>
+<li><p><span class="math">\(Z_e\)</span> flips <span class="math">\(X_e\)</span>: it adds or removes a piece of field line.</p></li>
+</ul>
+<p>The Hamiltonian has two competing terms,</p>
 <div class="math-wrapper docutils container">
 <div class="math">
-\[H = -f \sum_e X_e - h \sum_p \prod_{e \in p} Z_e ,
+\[H = -f \sum_e X_e \;-\; h \sum_p B_p, \qquad B_p = \prod_{e \in p} Z_e .
 
 \]</div>
 </div>
-<p>an electric term on every link and a magnetic term on the four links of every plaquette <span class="math">\(p\)</span>. Physical states obey Gauss’s law, <span class="math">\(G_v = \prod_{e \ni v} X_e = +1\)</span> on every vertex. We set <span class="math">\(f = 1\)</span>. For small <span class="math">\(h\)</span> the theory confines and the ground state is close to <span class="math">\(|+\cdots+\rangle\)</span>; for large <span class="math">\(h\)</span> it deconfines and the ground state approaches the toric code. The transition sits near <span class="math">\(h \approx 3\)</span> (<span class="math">\(h_c \approx 3.04\)</span> on the infinite lattice).</p>
-<p>The lattice bookkeeping lives in <code class="docutils literal notranslate"><span class="pre">`z2_model.py</span></code> &lt;<a class="reference external" href="https://github.com/MatteoRobbiati/mpstab/blob/main/examples/scripts/z2_gauge/z2_model.py">https://github.com/MatteoRobbiati/mpstab/blob/main/examples/scripts/z2_gauge/z2_model.py</a>&gt;`__. Links are numbered as a snake through the lattice, row by row, as in the MPS calculations of the paper.</p>
+<p>The electric term costs an energy <span class="math">\(2f\)</span> for every link occupied by a field line. The magnetic term <span class="math">\(B_p\)</span> flips the four links around a plaquette <span class="math">\(p\)</span> (a face of the lattice): it creates, moves and reshapes small loops of field line, and lowers the energy by letting them fluctuate.</p>
+<p><strong>Gauss’s law.</strong> On every vertex <span class="math">\(v\)</span>, the star operator <span class="math">\(G_v = \prod_{e \ni v} X_e\)</span> commutes with <span class="math">\(H\)</span>. <span class="math">\(G_v = -1\)</span> means that an odd number of field lines end at <span class="math">\(v\)</span>: a static charge sits there. Without charges, <span class="math">\(G_v = +1\)</span> everywhere, field lines cannot end, and they form closed loops.</p>
+<p><strong>Two phases.</strong> For <span class="math">\(h \ll f\)</span>, field lines are expensive and the ground state is close to <span class="math">\(|+\cdots+\rangle\)</span>, with no lines at all. Two charges in this vacuum are joined by a field line whose energy grows with its length, so they cannot be pulled apart: the theory <em>confines</em>, like quarks in QCD. For <span class="math">\(h \gg f\)</span>, loops of every size and shape cost nothing, and the ground state is the equal superposition of all closed-loop configurations, the <em>toric code</em>. Charges move freely: the
+theory is <em>deconfined</em>. The transition between the two phases sits at <span class="math">\(h / f \approx 3.04\)</span>. Below we set <span class="math">\(f = 1\)</span>.</p>
+</section>
+<section id="The-lattice-in-code">
+<h2>The lattice in code<a class="headerlink" href="#The-lattice-in-code" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">ToricCode</span></code> from <code class="docutils literal notranslate"><span class="pre">mpstab.models.ansatze</span></code> knows the geometry of an <span class="math">\(n_x \times n_y\)</span> grid of vertices with open boundaries. Every link is a qubit, numbered row by row: the horizontal links of a row of vertices, then the vertical links above it. The class lists</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">links</span></code>: the two vertices at the ends of each link;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">plaquettes</span></code>: the four links around each face, row by row;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">stars</span></code>: the links that meet at each vertex, row by row, so vertex <span class="math">\((x, y)\)</span> is <code class="docutils literal notranslate"><span class="pre">stars[y</span> <span class="pre">*</span> <span class="pre">nx</span> <span class="pre">+</span> <span class="pre">x]</span></code>.</p></li>
+</ul>
+<p>Here is a grid of <span class="math">\(4 \times 3\)</span> vertices, with one plaquette in blue and one star in red.</p>
 <div class="nbinput docutils container">
 <div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[2]:
 </pre></div>
 </div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">lattice</span> <span class="o">=</span> <span class="n">Lattice</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="si">}</span><span class="s2"> links, </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">plaquettes</span><span class="p">)</span><span class="si">}</span><span class="s2"> plaquettes, </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">vertices</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2"> vertices&quot;</span><span class="p">)</span>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">lattice</span> <span class="o">=</span> <span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<span class="n">plaquette</span><span class="p">,</span> <span class="n">star</span> <span class="o">=</span> <span class="n">lattice</span><span class="o">.</span><span class="n">plaquettes</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">lattice</span><span class="o">.</span><span class="n">stars</span><span class="p">[</span><span class="mi">1</span> <span class="o">*</span> <span class="mi">4</span> <span class="o">+</span> <span class="mi">2</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="si">}</span><span class="s2"> links, </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">plaquettes</span><span class="p">)</span><span class="si">}</span><span class="s2"> plaquettes, </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">stars</span><span class="p">)</span><span class="si">}</span><span class="s2"> vertices&quot;</span><span class="p">)</span>
 
-<span class="n">plaquette</span> <span class="o">=</span> <span class="n">lattice</span><span class="o">.</span><span class="n">pauli</span><span class="p">(</span><span class="s2">&quot;Z&quot;</span><span class="p">,</span> <span class="n">lattice</span><span class="o">.</span><span class="n">plaquette_links</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;plaquette (1, 1): </span><span class="si">{</span><span class="n">plaquette</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-<div class="nboutput nblast docutils container">
-<div class="prompt empty docutils container">
-</div>
-<div class="output_area docutils container">
-<div class="highlight"><pre>
-24 links, 9 plaquettes, 16 vertices
-plaquette (1, 1): IIIIIIIIZIIZZIIZIIIIIIII
-</pre></div></div>
-</div>
-<p>DMRG minimizes the energy over every state, including those with static charges (<span class="math">\(G_v = -1\)</span>), and starting states or truncations can drift there. A penalty <span class="math">\(-\lambda \sum_v G_v\)</span> keeps it in the physical sector: it lowers the physical ground state by a constant and lifts every charge by <span class="math">\(2\lambda\)</span>. Both simulations below use the same penalized Hamiltonian.</p>
-<div class="nbinput nblast docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[3]:
-</pre></div>
-</div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">PENALTY</span> <span class="o">=</span> <span class="mf">2.0</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">gauge_hamiltonian</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="p">):</span>
-    <span class="k">return</span> <span class="p">{</span><span class="o">**</span><span class="n">lattice</span><span class="o">.</span><span class="n">hamiltonian</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">h</span><span class="p">),</span> <span class="o">**</span><span class="n">lattice</span><span class="o">.</span><span class="n">gauss_penalty</span><span class="p">(</span><span class="n">PENALTY</span><span class="p">)}</span>
-</pre></div>
-</div>
-</div>
-</section>
-<section id="The-toric-code-frame">
-<h2>The toric-code frame<a class="headerlink" href="#The-toric-code-frame" title="Link to this heading">¶</a></h2>
-<p>The 9 plaquettes and 15 of the 16 stars of the <span class="math">\(4 \times 4\)</span> lattice (the last star is the product of the others) are 24 independent, commuting Pauli strings on 24 qubits. They fix a single state, the toric code. A Clifford circuit <span class="math">\(C\)</span> prepares it from <span class="math">\(|0\cdots0\rangle\)</span> by mapping each <span class="math">\(Z_k\)</span> to one of them: qubit <span class="math">\(k\)</span> of the frame then stands for one plaquette or one vertex.</p>
-<p><code class="docutils literal notranslate"><span class="pre">Lattice.toric_code_frame</span></code> builds <span class="math">\(C\)</span> with stim’s <code class="docutils literal notranslate"><span class="pre">Tableau.from_conjugated_generators</span></code>, from the stabilizers and a matching set of destabilizers, and returns it as a qibo circuit together with the role of each qubit.</p>
-<div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[4]:
-</pre></div>
-</div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">frame</span><span class="p">,</span> <span class="n">roles</span> <span class="o">=</span> <span class="n">lattice</span><span class="o">.</span><span class="n">toric_code_frame</span><span class="p">()</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">frame</span><span class="o">.</span><span class="n">queue</span><span class="p">)</span><span class="si">}</span><span class="s2"> gates:&quot;</span><span class="p">,</span> <span class="nb">dict</span><span class="p">(</span><span class="n">Counter</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">frame</span><span class="o">.</span><span class="n">queue</span><span class="p">)))</span>
-<span class="nb">print</span><span class="p">(</span><span class="s2">&quot;roles of the first qubits:&quot;</span><span class="p">,</span> <span class="n">roles</span><span class="p">[:</span><span class="mi">7</span><span class="p">])</span>
-</pre></div>
-</div>
-</div>
-<div class="nboutput nblast docutils container">
-<div class="prompt empty docutils container">
-</div>
-<div class="output_area docutils container">
-<div class="highlight"><pre>
-88 gates: {&#39;h&#39;: 15, &#39;cx&#39;: 73}
-roles of the first qubits: [(&#39;v&#39;, 0, 0), (&#39;v&#39;, 1, 0), (&#39;v&#39;, 2, 0), (&#39;v&#39;, 3, 0), (&#39;p&#39;, 0, 0), (&#39;p&#39;, 1, 0), (&#39;p&#39;, 2, 0)]
-</pre></div></div>
-</div>
-<p>An <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> whose circuit is <span class="math">\(C\)</span> holds the state <span class="math">\(C|\psi\rangle\)</span>, with <span class="math">\(|\psi\rangle\)</span> an MPS, and DMRG minimizes <span class="math">\(\langle\psi|C^\dagger H C|\psi\rangle\)</span>. <code class="docutils literal notranslate"><span class="pre">dressed_terms</span></code> gives the terms of <span class="math">\(C^\dagger H C\)</span>: each plaquette becomes a single <span class="math">\(Z\)</span> on its qubit, each star a single <span class="math">\(Z\)</span> on its vertex qubit, and the electric term of a link becomes <span class="math">\(XX\)</span> on the two plaquettes next to it, times <span class="math">\(Z\)</span> on some vertex qubits.</p>
-<div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[5]:
-</pre></div>
-</div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">show</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">pauli</span><span class="p">):</span>
-    <span class="p">(</span><span class="n">dressed</span><span class="p">,</span> <span class="n">sign</span><span class="p">),</span> <span class="o">=</span> <span class="n">dressed_terms</span><span class="p">({</span><span class="n">pauli</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">},</span> <span class="n">frame</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
-    <span class="n">support</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">dressed</span><span class="p">[</span><span class="n">k</span><span class="p">]</span><span class="si">}{</span><span class="n">roles</span><span class="p">[</span><span class="n">k</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span><span class="si">}{</span><span class="n">roles</span><span class="p">[</span><span class="n">k</span><span class="p">][</span><span class="mi">1</span><span class="p">:]</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">dressed</span><span class="p">))</span> <span class="k">if</span> <span class="n">dressed</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">!=</span> <span class="s2">&quot;I&quot;</span><span class="p">]</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">&gt;16</span><span class="si">}</span><span class="s2">: weight </span><span class="si">{</span><span class="nb">sum</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="s1">&#39;I&#39;</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">c</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">pauli</span><span class="p">)</span><span class="si">}</span><span class="s2"> -&gt; </span><span class="si">{</span><span class="s1">&#39; &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">support</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-
-
-<span class="n">show</span><span class="p">(</span><span class="s2">&quot;plaquette (1, 1)&quot;</span><span class="p">,</span> <span class="n">plaquette</span><span class="p">)</span>
-<span class="n">show</span><span class="p">(</span><span class="s2">&quot;star (1, 1)&quot;</span><span class="p">,</span> <span class="n">lattice</span><span class="o">.</span><span class="n">pauli</span><span class="p">(</span><span class="s2">&quot;X&quot;</span><span class="p">,</span> <span class="n">lattice</span><span class="o">.</span><span class="n">vertex_links</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)))</span>
-<span class="n">show</span><span class="p">(</span><span class="s2">&quot;X on h(1, 2)&quot;</span><span class="p">,</span> <span class="n">lattice</span><span class="o">.</span><span class="n">pauli</span><span class="p">(</span><span class="s2">&quot;X&quot;</span><span class="p">,</span> <span class="p">[(</span><span class="s2">&quot;h&quot;</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)]))</span>
-<span class="n">show</span><span class="p">(</span><span class="s2">&quot;X on v(1, 1)&quot;</span><span class="p">,</span> <span class="n">lattice</span><span class="o">.</span><span class="n">pauli</span><span class="p">(</span><span class="s2">&quot;X&quot;</span><span class="p">,</span> <span class="p">[(</span><span class="s2">&quot;v&quot;</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)]))</span>
-</pre></div>
-</div>
-</div>
-<div class="nboutput nblast docutils container">
-<div class="prompt empty docutils container">
-</div>
-<div class="output_area docutils container">
-<div class="highlight"><pre>
-plaquette (1, 1): weight 4 -&gt; Zp(1, 1)
-     star (1, 1): weight 4 -&gt; Zv(1, 1)
-    X on h(1, 2): weight 1 -&gt; Xp(1, 1) Zv(0, 2) Zv(1, 2) Xp(1, 2)
-    X on v(1, 1): weight 1 -&gt; Xp(0, 1) Xp(1, 1)
-</pre></div></div>
-</div>
-<p>In the physical sector every vertex qubit is in <span class="math">\(|0\rangle\)</span>, so the MPS only has to describe the plaquette qubits. They form a transverse-field Ising model, the dual of the gauge theory, on 9 qubits instead of 24: small enough for exact diagonalization, which gives the reference energy. <code class="docutils literal notranslate"><span class="pre">plaquette_hamiltonian</span></code> drops the frozen vertex qubits from the dressed Hamiltonian.</p>
-<div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[6]:
-</pre></div>
-</div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">h</span> <span class="o">=</span> <span class="mf">3.0</span>
-<span class="n">hamiltonian</span> <span class="o">=</span> <span class="n">gauge_hamiltonian</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="p">)</span>
-<span class="n">exact</span> <span class="o">=</span> <span class="n">exact_energy</span><span class="p">(</span><span class="n">plaquette_hamiltonian</span><span class="p">(</span><span class="n">hamiltonian</span><span class="p">,</span> <span class="n">frame</span><span class="p">,</span> <span class="n">roles</span><span class="p">))</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;exact ground energy, 4x4, h = </span><span class="si">{</span><span class="n">h</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">exact</span><span class="si">:</span><span class="s2">.10f</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-<div class="nboutput nblast docutils container">
-<div class="prompt empty docutils container">
-</div>
-<div class="output_area docutils container">
-<div class="highlight"><pre>
-exact ground energy, 4x4, h = 3.0: -63.8096593974
-</pre></div></div>
-</div>
-</section>
-<section id="DMRG-with-and-without-the-frame">
-<h2>DMRG with and without the frame<a class="headerlink" href="#DMRG-with-and-without-the-frame" title="Link to this heading">¶</a></h2>
-<p>We compare two <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code>s on the same Hamiltonian:</p>
-<ul class="simple">
-<li><p><strong>plain</strong>: no Clifford gates, so the MPS lives on the links, as in a standard DMRG calculation. It starts from <span class="math">\(|+\cdots+\rangle\)</span>, the ground state at <span class="math">\(h = 0\)</span>.</p></li>
-<li><p><strong>frame</strong>: the circuit is the toric-code frame. The MPS starts from <span class="math">\(|0\cdots0\rangle\)</span>, so the simulated state starts as the toric code, the ground state at <span class="math">\(h \to \infty\)</span>.</p></li>
-</ul>
-<p>Both run on <code class="docutils literal notranslate"><span class="pre">TenpyEngine</span></code>, TeNPy’s two-site DMRG with a mixer. The plaquette terms act on four qubits at once, and two-site DMRG without a mixer, as <code class="docutils literal notranslate"><span class="pre">QuimbEngine</span></code> runs it, stays close to a product starting state on such terms:</p>
-<div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[7]:
-</pre></div>
-</div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">plus_state</span><span class="p">(</span><span class="n">nqubits</span><span class="p">):</span>
-    <span class="n">circuit</span> <span class="o">=</span> <span class="n">Circuit</span><span class="p">(</span><span class="n">nqubits</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">qubit</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">nqubits</span><span class="p">):</span>
-        <span class="n">circuit</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">qubit</span><span class="p">))</span>
-    <span class="k">return</span> <span class="n">circuit</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">run_dmrg</span><span class="p">(</span><span class="n">simulator</span><span class="p">,</span> <span class="n">hamiltonian</span><span class="p">,</span> <span class="n">chi</span><span class="p">,</span> <span class="n">max_sweeps</span><span class="o">=</span><span class="mi">40</span><span class="p">):</span>
-    <span class="c1"># Grow the bond dimension sweep by sweep up to chi.</span>
-    <span class="n">bond_dims</span> <span class="o">=</span> <span class="p">[</span><span class="n">b</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="mi">256</span><span class="p">)</span> <span class="k">if</span> <span class="n">b</span> <span class="o">&lt;</span> <span class="n">chi</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="n">chi</span><span class="p">]</span>
-    <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
-    <span class="n">result</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">minimize_expectation</span><span class="p">(</span>
-        <span class="n">hamiltonian</span><span class="p">,</span> <span class="n">bond_dims</span><span class="o">=</span><span class="n">bond_dims</span><span class="p">,</span> <span class="n">cutoff</span><span class="o">=</span><span class="mf">1e-12</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">1e-10</span><span class="p">,</span>
-        <span class="n">max_sweeps</span><span class="o">=</span><span class="n">max_sweeps</span><span class="p">,</span> <span class="n">verbosity</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">result</span><span class="p">[</span><span class="s2">&quot;energy&quot;</span><span class="p">],</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span>
-
-
-<span class="k">for</span> <span class="n">engine</span> <span class="ow">in</span> <span class="p">(</span><span class="n">QuimbEngine</span><span class="p">(),</span> <span class="n">TenpyEngine</span><span class="p">()):</span>
-    <span class="n">plain</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">Circuit</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span> <span class="n">initial_state</span><span class="o">=</span><span class="n">plus_state</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
-                  <span class="n">tn_engine</span><span class="o">=</span><span class="n">engine</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-    <span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">run_dmrg</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">hamiltonian</span><span class="p">,</span> <span class="n">chi</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;plain DMRG, </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">engine</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">:</span><span class="s2">12</span><span class="si">}</span><span class="s2">: relative error </span><span class="si">{</span><span class="p">(</span><span class="n">energy</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">exact</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="nb">abs</span><span class="p">(</span><span class="n">exact</span><span class="p">)</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-<div class="nboutput nblast docutils container">
-<div class="prompt empty docutils container">
-</div>
-<div class="output_area docutils container">
-<div class="highlight"><pre>
-plain DMRG, QuimbEngine : relative error 1.5e-01
-plain DMRG, TenpyEngine : relative error 3.4e-11
-</pre></div></div>
-</div>
-<p>With the TeNPy engine, both simulations reach the exact energy. At a small bond dimension the frame is already far more accurate:</p>
-<div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[8]:
-</pre></div>
-</div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">simulators</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">frame</span><span class="p">):</span>
-    <span class="k">return</span> <span class="p">{</span>
-        <span class="s2">&quot;plain&quot;</span><span class="p">:</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">Circuit</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span> <span class="n">initial_state</span><span class="o">=</span><span class="n">plus_state</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
-                       <span class="n">tn_engine</span><span class="o">=</span><span class="n">TenpyEngine</span><span class="p">(),</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
-        <span class="s2">&quot;frame&quot;</span><span class="p">:</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">tn_engine</span><span class="o">=</span><span class="n">TenpyEngine</span><span class="p">(),</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span>
-    <span class="p">}</span>
-
-
-<span class="k">for</span> <span class="n">chi</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">):</span>
-    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">simulator</span> <span class="ow">in</span> <span class="n">simulators</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">frame</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">run_dmrg</span><span class="p">(</span><span class="n">simulator</span><span class="p">,</span> <span class="n">hamiltonian</span><span class="p">,</span> <span class="n">chi</span><span class="p">)</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;chi = </span><span class="si">{</span><span class="n">chi</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">5</span><span class="si">}</span><span class="s2">: relative error </span><span class="si">{</span><span class="p">(</span><span class="n">energy</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">exact</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="nb">abs</span><span class="p">(</span><span class="n">exact</span><span class="p">)</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">  (</span><span class="si">{</span><span class="n">seconds</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> s)&quot;</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-<div class="nboutput nblast docutils container">
-<div class="prompt empty docutils container">
-</div>
-<div class="output_area docutils container">
-<div class="highlight"><pre>
-chi = 4  plain: relative error 4.0e-02  (2.1 s)
-chi = 4  frame: relative error 1.1e-05  (1.5 s)
-chi = 8  plain: relative error 1.3e-05  (3.8 s)
-chi = 8  frame: relative error 7.6e-09  (2.7 s)
-</pre></div></div>
-</div>
-</section>
-<section id="Convergence-with-the-bond-dimension">
-<h2>Convergence with the bond dimension<a class="headerlink" href="#Convergence-with-the-bond-dimension" title="Link to this heading">¶</a></h2>
-<p>On a <span class="math">\(5 \times 5\)</span> lattice (40 links, 16 plaquette qubits, still within reach of exact diagonalization) we scan the bond dimension at three couplings: confined (<span class="math">\(h = 1\)</span>), near the transition (<span class="math">\(h = 3\)</span>) and deconfined (<span class="math">\(h = 6\)</span>). Every run starts from scratch, with the same tolerance and sweep budget for both simulations. This takes a few minutes.</p>
-<div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[9]:
-</pre></div>
-</div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">lattice5</span> <span class="o">=</span> <span class="n">Lattice</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
-<span class="n">frame5</span><span class="p">,</span> <span class="n">roles5</span> <span class="o">=</span> <span class="n">lattice5</span><span class="o">.</span><span class="n">toric_code_frame</span><span class="p">()</span>
-<span class="n">couplings</span> <span class="o">=</span> <span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">6.0</span><span class="p">)</span>
-<span class="n">bond_dimensions</span> <span class="o">=</span> <span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">)</span>
-
-<span class="n">runs</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">h</span> <span class="ow">in</span> <span class="n">couplings</span><span class="p">:</span>
-    <span class="n">hamiltonian5</span> <span class="o">=</span> <span class="n">gauge_hamiltonian</span><span class="p">(</span><span class="n">lattice5</span><span class="p">,</span> <span class="n">h</span><span class="p">)</span>
-    <span class="n">exact5</span> <span class="o">=</span> <span class="n">exact_energy</span><span class="p">(</span><span class="n">plaquette_hamiltonian</span><span class="p">(</span><span class="n">hamiltonian5</span><span class="p">,</span> <span class="n">frame5</span><span class="p">,</span> <span class="n">roles5</span><span class="p">))</span>
-    <span class="k">for</span> <span class="n">chi</span> <span class="ow">in</span> <span class="n">bond_dimensions</span><span class="p">:</span>
-        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">simulator</span> <span class="ow">in</span> <span class="n">simulators</span><span class="p">(</span><span class="n">lattice5</span><span class="p">,</span> <span class="n">frame5</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">run_dmrg</span><span class="p">(</span><span class="n">simulator</span><span class="p">,</span> <span class="n">hamiltonian5</span><span class="p">,</span> <span class="n">chi</span><span class="p">)</span>
-            <span class="n">runs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">h</span><span class="o">=</span><span class="n">h</span><span class="p">,</span> <span class="n">chi</span><span class="o">=</span><span class="n">chi</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="n">name</span><span class="p">,</span> <span class="n">time</span><span class="o">=</span><span class="n">seconds</span><span class="p">,</span>
-                             <span class="n">error</span><span class="o">=</span><span class="nb">max</span><span class="p">((</span><span class="n">energy</span> <span class="o">-</span> <span class="n">exact5</span><span class="p">)</span> <span class="o">/</span> <span class="nb">abs</span><span class="p">(</span><span class="n">exact5</span><span class="p">),</span> <span class="mf">1e-16</span><span class="p">)))</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;h = </span><span class="si">{</span><span class="n">h</span><span class="si">}</span><span class="s2"> done&quot;</span><span class="p">)</span>
-</pre></div>
-</div>
-</div>
-<div class="nboutput nblast docutils container">
-<div class="prompt empty docutils container">
-</div>
-<div class="output_area docutils container">
-<div class="highlight"><pre>
-h = 1.0 done
-h = 3.0 done
-h = 6.0 done
-</pre></div></div>
-</div>
-<div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[10]:
-</pre></div>
-</div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">series</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">mode</span><span class="p">,</span> <span class="n">key</span><span class="p">):</span>
-    <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">runs</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">&quot;h&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">h</span> <span class="ow">and</span> <span class="n">r</span><span class="p">[</span><span class="s2">&quot;mode&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">mode</span><span class="p">]</span>
-    <span class="k">return</span> <span class="p">[</span><span class="n">r</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">],</span> <span class="p">[</span><span class="n">r</span><span class="p">[</span><span class="s2">&quot;error&quot;</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">]</span>
-
-
-<span class="n">STYLES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;plain&quot;</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;red&quot;</span><span class="p">],</span> <span class="n">marker</span><span class="o">=</span><span class="s2">&quot;o&quot;</span><span class="p">),</span> <span class="s2">&quot;frame&quot;</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;blue&quot;</span><span class="p">],</span> <span class="n">marker</span><span class="o">=</span><span class="s2">&quot;s&quot;</span><span class="p">)}</span>
-
-<span class="n">fig</span><span class="p">,</span> <span class="n">axes</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">15</span><span class="p">,</span> <span class="mf">4.5</span><span class="p">),</span> <span class="n">sharey</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="k">for</span> <span class="n">ax</span><span class="p">,</span> <span class="n">h</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">couplings</span><span class="p">):</span>
-    <span class="k">for</span> <span class="n">mode</span><span class="p">,</span> <span class="n">style</span> <span class="ow">in</span> <span class="n">STYLES</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">chis</span><span class="p">,</span> <span class="n">errors</span> <span class="o">=</span> <span class="n">series</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">mode</span><span class="p">,</span> <span class="s2">&quot;chi&quot;</span><span class="p">)</span>
-        <span class="n">ax</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">chis</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="s2">&quot;-&quot;</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">mode</span><span class="p">,</span> <span class="o">**</span><span class="n">style</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xscale</span><span class="p">(</span><span class="s2">&quot;log&quot;</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xticks</span><span class="p">(</span><span class="n">bond_dimensions</span><span class="p">,</span> <span class="n">bond_dimensions</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;Bond dimension $\chi$&quot;</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;$h = </span><span class="si">{</span><span class="n">h</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2">$&quot;</span><span class="p">)</span>
-<span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">&quot;Relative energy error&quot;</span><span class="p">)</span>
-<span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
-<span class="n">fig</span><span class="o">.</span><span class="n">suptitle</span><span class="p">(</span><span class="s2">&quot;5x5 lattice, 40 links&quot;</span><span class="p">)</span>
-
+<span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mf">4.5</span><span class="p">))</span>
+<span class="k">for</span> <span class="n">qubit</span><span class="p">,</span> <span class="p">((</span><span class="n">x0</span><span class="p">,</span> <span class="n">y0</span><span class="p">),</span> <span class="p">(</span><span class="n">x1</span><span class="p">,</span> <span class="n">y1</span><span class="p">))</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">links</span><span class="p">):</span>
+    <span class="n">color</span> <span class="o">=</span> <span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;blue&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">qubit</span> <span class="ow">in</span> <span class="n">plaquette</span> <span class="k">else</span> <span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;red&quot;</span><span class="p">]</span> <span class="k">if</span> <span class="n">qubit</span> <span class="ow">in</span> <span class="n">star</span> <span class="k">else</span> <span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;gray&quot;</span><span class="p">]</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">([</span><span class="n">x0</span><span class="p">,</span> <span class="n">x1</span><span class="p">],</span> <span class="p">[</span><span class="n">y0</span><span class="p">,</span> <span class="n">y1</span><span class="p">],</span> <span class="n">color</span><span class="o">=</span><span class="n">color</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mi">4</span> <span class="k">if</span> <span class="n">color</span> <span class="o">!=</span> <span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;gray&quot;</span><span class="p">]</span> <span class="k">else</span> <span class="mf">1.5</span><span class="p">,</span> <span class="n">zorder</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">text</span><span class="p">((</span><span class="n">x0</span> <span class="o">+</span> <span class="n">x1</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="p">(</span><span class="n">y0</span> <span class="o">+</span> <span class="n">y1</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="n">qubit</span><span class="p">,</span> <span class="n">ha</span><span class="o">=</span><span class="s2">&quot;center&quot;</span><span class="p">,</span> <span class="n">va</span><span class="o">=</span><span class="s2">&quot;center&quot;</span><span class="p">,</span> <span class="n">fontsize</span><span class="o">=</span><span class="mi">11</span><span class="p">,</span>
+            <span class="n">bbox</span><span class="o">=</span><span class="nb">dict</span><span class="p">(</span><span class="n">boxstyle</span><span class="o">=</span><span class="s2">&quot;circle&quot;</span><span class="p">,</span> <span class="n">facecolor</span><span class="o">=</span><span class="s2">&quot;white&quot;</span><span class="p">,</span> <span class="n">edgecolor</span><span class="o">=</span><span class="n">color</span><span class="p">))</span>
+<span class="n">vertices</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">({</span><span class="n">vertex</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="n">lattice</span><span class="o">.</span><span class="n">links</span> <span class="k">for</span> <span class="n">vertex</span> <span class="ow">in</span> <span class="n">link</span><span class="p">})</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">scatter</span><span class="p">(</span><span class="o">*</span><span class="nb">zip</span><span class="p">(</span><span class="o">*</span><span class="n">vertices</span><span class="p">),</span> <span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;black&quot;</span><span class="p">],</span> <span class="n">s</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span> <span class="n">zorder</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span><span class="p">,</span> <span class="s2">&quot;$B_p$&quot;</span><span class="p">,</span> <span class="n">ha</span><span class="o">=</span><span class="s2">&quot;center&quot;</span><span class="p">,</span> <span class="n">va</span><span class="o">=</span><span class="s2">&quot;center&quot;</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;blue&quot;</span><span class="p">])</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">text</span><span class="p">(</span><span class="mf">2.15</span><span class="p">,</span> <span class="mf">1.2</span><span class="p">,</span> <span class="s2">&quot;$G_v$&quot;</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;red&quot;</span><span class="p">])</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">set_axis_off</span><span class="p">()</span>
+<span class="n">ax</span><span class="o">.</span><span class="n">set_aspect</span><span class="p">(</span><span class="s2">&quot;equal&quot;</span><span class="p">)</span>
 <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
-</pre></div>
-</div>
-</div>
-<div class="nboutput nblast docutils container">
-<div class="prompt empty docutils container">
-</div>
-<div class="output_area docutils container">
-<img alt="../_images/tutorials_z2_gauge_theory_18_0.png" src="../_images/tutorials_z2_gauge_theory_18_0.png" />
-</div>
-</div>
-<p>At every coupling and bond dimension, the frame’s energy is several orders of magnitude closer to the exact one. Read sideways, the plot gives the bond dimension each simulation needs for a target accuracy: the frame reaches it with a bond dimension several times smaller. The gain is largest in the deconfined phase, where the toric code carries most of the entanglement, and it is still large in the confined phase: there the frame’s starting state is far from the ground state, but the dual Ising
-model it exposes has no gauge redundancy and only local terms.</p>
-</section>
-<section id="Run-time">
-<h2>Run time<a class="headerlink" href="#Run-time" title="Link to this heading">¶</a></h2>
-<p>The wall time of a run does not grow steadily with the bond dimension: when <span class="math">\(\chi\)</span> is too small for the ground state, DMRG keeps sweeping until its sweep budget runs out, while a large enough <span class="math">\(\chi\)</span> converges in a few sweeps. What matters is how long each simulation takes to reach a given accuracy. For every target error, the plot shows the shortest of the runs above that reach it; a curve that stops means that no run with <span class="math">\(\chi \le 64\)</span> got there.</p>
-<div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[11]:
-</pre></div>
-</div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">targets</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">logspace</span><span class="p">(</span><span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="o">-</span><span class="mi">14</span><span class="p">,</span> <span class="mi">121</span><span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">time_to_reach</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">mode</span><span class="p">):</span>
-    <span class="c1"># The shortest wall time among the runs whose error is at most each target.</span>
-    <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">runs</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">&quot;h&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">h</span> <span class="ow">and</span> <span class="n">r</span><span class="p">[</span><span class="s2">&quot;mode&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">mode</span><span class="p">]</span>
-    <span class="k">return</span> <span class="p">[</span><span class="nb">min</span><span class="p">((</span><span class="n">r</span><span class="p">[</span><span class="s2">&quot;time&quot;</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">&quot;error&quot;</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">target</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span> <span class="k">for</span> <span class="n">target</span> <span class="ow">in</span> <span class="n">targets</span><span class="p">]</span>
-
-
-<span class="n">fig</span><span class="p">,</span> <span class="n">axes</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">15</span><span class="p">,</span> <span class="mf">4.5</span><span class="p">),</span> <span class="n">sharey</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="k">for</span> <span class="n">ax</span><span class="p">,</span> <span class="n">h</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">couplings</span><span class="p">):</span>
-    <span class="k">for</span> <span class="n">mode</span><span class="p">,</span> <span class="n">style</span> <span class="ow">in</span> <span class="n">STYLES</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">targets</span><span class="p">,</span> <span class="n">time_to_reach</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">mode</span><span class="p">),</span> <span class="n">drawstyle</span><span class="o">=</span><span class="s2">&quot;steps-post&quot;</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">mode</span><span class="p">,</span>
-                <span class="n">color</span><span class="o">=</span><span class="n">style</span><span class="p">[</span><span class="s2">&quot;color&quot;</span><span class="p">])</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xscale</span><span class="p">(</span><span class="s2">&quot;log&quot;</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">invert_xaxis</span><span class="p">()</span>  <span class="c1"># more accurate to the right</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">&quot;Target relative error&quot;</span><span class="p">)</span>
-    <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;$h = </span><span class="si">{</span><span class="n">h</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2">$&quot;</span><span class="p">)</span>
-<span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">set_ylim</span><span class="p">(</span><span class="n">bottom</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>  <span class="c1"># after plotting: the y axis is shared</span>
-<span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">&quot;Wall time to reach it [s]&quot;</span><span class="p">)</span>
-<span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
-<span class="n">fig</span><span class="o">.</span><span class="n">suptitle</span><span class="p">(</span><span class="s2">&quot;5x5 lattice, 40 links&quot;</span><span class="p">)</span>
-<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
-
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="s1">&#39;h&#39;</span><span class="si">:</span><span class="s2">&gt;4</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">&#39;chi&#39;</span><span class="si">:</span><span class="s2">&gt;4</span><span class="si">}</span><span class="s2"> | </span><span class="si">{</span><span class="s1">&#39;plain error&#39;</span><span class="si">:</span><span class="s2">&gt;11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">&#39;time&#39;</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> | </span><span class="si">{</span><span class="s1">&#39;frame error&#39;</span><span class="si">:</span><span class="s2">&gt;11</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">&#39;time&#39;</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-<span class="k">for</span> <span class="n">h</span> <span class="ow">in</span> <span class="n">couplings</span><span class="p">:</span>
-    <span class="k">for</span> <span class="n">chi</span> <span class="ow">in</span> <span class="n">bond_dimensions</span><span class="p">:</span>
-        <span class="n">p</span><span class="p">,</span> <span class="n">f</span> <span class="o">=</span> <span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">runs</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">&quot;h&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">h</span> <span class="ow">and</span> <span class="n">r</span><span class="p">[</span><span class="s2">&quot;chi&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">chi</span> <span class="ow">and</span> <span class="n">r</span><span class="p">[</span><span class="s2">&quot;mode&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="n">m</span><span class="p">)</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;plain&quot;</span><span class="p">,</span> <span class="s2">&quot;frame&quot;</span><span class="p">))</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">h</span><span class="si">:</span><span class="s2">4g</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">chi</span><span class="si">:</span><span class="s2">4d</span><span class="si">}</span><span class="s2"> | </span><span class="si">{</span><span class="n">p</span><span class="p">[</span><span class="s1">&#39;error&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">11.1e</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">p</span><span class="p">[</span><span class="s1">&#39;time&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">6.1f</span><span class="si">}</span><span class="s2">s | </span><span class="si">{</span><span class="n">f</span><span class="p">[</span><span class="s1">&#39;error&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">11.1e</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">f</span><span class="p">[</span><span class="s1">&#39;time&#39;</span><span class="p">]</span><span class="si">:</span><span class="s2">6.1f</span><span class="si">}</span><span class="s2">s&quot;</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -649,55 +394,61 @@ model it exposes has no gauge redundancy and only local terms.</p>
 <div class="prompt empty docutils container">
 </div>
 <div class="output_area docutils container">
-<img alt="../_images/tutorials_z2_gauge_theory_20_0.png" src="../_images/tutorials_z2_gauge_theory_20_0.png" />
-</div>
+<div class="highlight"><pre>
+17 links, 6 plaquettes, 12 vertices
+</pre></div></div>
 </div>
 <div class="nboutput nblast docutils container">
 <div class="prompt empty docutils container">
 </div>
 <div class="output_area docutils container">
-<div class="highlight"><pre>
-   h  chi | plain error    time | frame error    time
-   1    4 |     6.5e-03    2.3s |     1.0e-05    3.0s
-   1    8 |     8.0e-04    3.7s |     3.7e-09    5.7s
-   1   16 |     6.1e-06   11.0s |     1.6e-12    4.6s
-   1   32 |     1.0e-09    8.6s |     3.0e-15    2.4s
-   1   64 |     4.4e-12    5.6s |     7.9e-16    3.3s
-   3    4 |     7.7e-02    4.9s |     4.6e-04    9.7s
-   3    8 |     3.4e-02    8.2s |     7.8e-06    9.2s
-   3   16 |     2.9e-05    9.7s |     6.7e-09    4.5s
-   3   32 |     3.7e-06   11.0s |     8.7e-12    4.3s
-   3   64 |     2.1e-07   19.2s |     3.2e-15    3.4s
-   6    4 |     2.3e-01    6.5s |     5.8e-04   11.0s
-   6    8 |     1.3e-01   12.6s |     7.1e-06   16.3s
-   6   16 |     1.8e-05    9.1s |     2.7e-09    5.5s
-   6   32 |     3.0e-06    5.9s |     2.2e-12    3.8s
-   6   64 |     3.5e-07    8.9s |     5.8e-15    2.7s
-</pre></div></div>
+<img alt="../_images/tutorials_z2_gauge_theory_4_1.png" src="../_images/tutorials_z2_gauge_theory_4_1.png" />
 </div>
-<p>In these runs the frame is as fast or faster for every target, and reaches the tight ones, which the plain MPS does not reach at all within <span class="math">\(\chi \le 64\)</span>, in a few seconds. Wall times depend on the machine; these were measured on a laptop.</p>
+</div>
 </section>
-<section id="A-wider-lattice">
-<h2>A wider lattice<a class="headerlink" href="#A-wider-lattice" title="Link to this heading">¶</a></h2>
-<p>The entanglement a plain MPS must carry grows with the width of the lattice, the frame’s much less. On a <span class="math">\(6 \times 6\)</span> lattice (60 links) the dual model has 25 qubits, beyond exact diagonalization, so we compare energies directly: lower is better.</p>
-<div class="nbinput docutils container">
-<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[12]:
+<section id="The-Hamiltonian">
+<h2>The Hamiltonian<a class="headerlink" href="#The-Hamiltonian" title="Link to this heading">¶</a></h2>
+<p>We write <span class="math">\(H\)</span> with qibo’s Pauli symbols, as in the <a class="reference internal" href="ground_states.html"><span class="doc">ground states tutorial</span></a>.</p>
+<p>Gauss’s law is not a term of <span class="math">\(H\)</span> but a condition on the states, and DMRG does not know about it: it explores all states of the qubits, including those with charges, and can get stuck in one of them. We therefore add a penalty <span class="math">\(-\lambda \sum_v G_v\)</span>, which raises the energy of every state with charges by at least <span class="math">\(2\lambda\)</span>. With <span class="math">\(\lambda = 2\)</span>, the ground state of the penalized Hamiltonian is the ground state without charges. There every <span class="math">\(G_v = +1\)</span>, so the penalty
+only shifts the energy by <span class="math">\(-\lambda N_v\)</span>, with <span class="math">\(N_v\)</span> the number of vertices; <code class="docutils literal notranslate"><span class="pre">gauge_energy</span></code> takes the shift away.</p>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[3]:
 </pre></div>
 </div>
-<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">lattice6</span> <span class="o">=</span> <span class="n">Lattice</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="mi">6</span><span class="p">)</span>
-<span class="n">frame6</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">lattice6</span><span class="o">.</span><span class="n">toric_code_frame</span><span class="p">()</span>
-<span class="n">hamiltonian6</span> <span class="o">=</span> <span class="n">gauge_hamiltonian</span><span class="p">(</span><span class="n">lattice6</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">)</span>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">PENALTY</span> <span class="o">=</span> <span class="mf">2.0</span>
 
-<span class="n">wide</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="k">for</span> <span class="n">mode</span><span class="p">,</span> <span class="n">chis</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">&quot;plain&quot;</span><span class="p">,</span> <span class="p">(</span><span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">)),</span> <span class="p">(</span><span class="s2">&quot;frame&quot;</span><span class="p">,</span> <span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">))):</span>
-    <span class="k">for</span> <span class="n">chi</span> <span class="ow">in</span> <span class="n">chis</span><span class="p">:</span>
-        <span class="n">simulator</span> <span class="o">=</span> <span class="n">simulators</span><span class="p">(</span><span class="n">lattice6</span><span class="p">,</span> <span class="n">frame6</span><span class="p">)[</span><span class="n">mode</span><span class="p">]</span>
-        <span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">run_dmrg</span><span class="p">(</span><span class="n">simulator</span><span class="p">,</span> <span class="n">hamiltonian6</span><span class="p">,</span> <span class="n">chi</span><span class="p">)</span>
-        <span class="n">wide</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">mode</span><span class="p">,</span> <span class="n">chi</span><span class="p">,</span> <span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span><span class="p">))</span>
 
-<span class="n">best</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">energy</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">energy</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">wide</span><span class="p">)</span>
-<span class="k">for</span> <span class="n">mode</span><span class="p">,</span> <span class="n">chi</span><span class="p">,</span> <span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="ow">in</span> <span class="n">wide</span><span class="p">:</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">mode</span><span class="si">:</span><span class="s2">5</span><span class="si">}</span><span class="s2"> chi = </span><span class="si">{</span><span class="n">chi</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2">: E = </span><span class="si">{</span><span class="n">energy</span><span class="si">:</span><span class="s2">.10f</span><span class="si">}</span><span class="s2">  (E - E_best) / |E_best| = </span><span class="si">{</span><span class="p">(</span><span class="n">energy</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">best</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="nb">abs</span><span class="p">(</span><span class="n">best</span><span class="p">)</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">seconds</span><span class="si">:</span><span class="s2">6.1f</span><span class="si">}</span><span class="s2"> s&quot;</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">z2_hamiltonian</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">f</span><span class="o">=</span><span class="mf">1.0</span><span class="p">):</span>
+    <span class="n">electric</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">X</span><span class="p">(</span><span class="n">link</span><span class="p">)</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="p">))</span>
+    <span class="n">magnetic</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">Z</span><span class="p">(</span><span class="n">link</span><span class="p">)</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="n">face</span><span class="p">)</span> <span class="k">for</span> <span class="n">face</span> <span class="ow">in</span> <span class="n">lattice</span><span class="o">.</span><span class="n">plaquettes</span><span class="p">)</span>
+    <span class="n">gauss</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">X</span><span class="p">(</span><span class="n">link</span><span class="p">)</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="n">star</span><span class="p">)</span> <span class="k">for</span> <span class="n">star</span> <span class="ow">in</span> <span class="n">lattice</span><span class="o">.</span><span class="n">stars</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">SymbolicHamiltonian</span><span class="p">(</span><span class="o">-</span><span class="n">f</span> <span class="o">*</span> <span class="n">electric</span> <span class="o">-</span> <span class="n">h</span> <span class="o">*</span> <span class="n">magnetic</span> <span class="o">-</span> <span class="n">PENALTY</span> <span class="o">*</span> <span class="n">gauss</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">gauge_energy</span><span class="p">(</span><span class="n">energy</span><span class="p">,</span> <span class="n">lattice</span><span class="p">):</span>
+    <span class="c1"># the energy of the gauge theory, without the penalty, when there are no charges</span>
+    <span class="k">return</span> <span class="n">energy</span> <span class="o">+</span> <span class="n">PENALTY</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">stars</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+</section>
+<section id="Two-starting-points-for-DMRG">
+<h2>Two starting points for DMRG<a class="headerlink" href="#Two-starting-points-for-DMRG" title="Link to this heading">¶</a></h2>
+<p>DMRG improves a starting MPS sweep after sweep. We can start it from either limit of the theory.</p>
+<p><strong>Standard DMRG.</strong> At <span class="math">\(h = 0\)</span> the ground state is <span class="math">\(|+\rangle\)</span> on every link, which one Hadamard gate per link prepares. Single-qubit gates do not change the entanglement, so this is the usual MPS calculation, the one of the paper.</p>
+<p><strong>Toric-code frame.</strong> At <span class="math">\(h \to \infty\)</span> the ground state is the toric code, with <span class="math">\(B_p = +1\)</span> and <span class="math">\(G_v = +1\)</span> everywhere. It is highly entangled: a plain MPS of it needs a bond dimension that grows exponentially with the width of the lattice. But it is a stabilizer state, prepared by a Clifford circuit, the circuit of <code class="docutils literal notranslate"><span class="pre">ToricCode</span></code>. An <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> keeps Clifford gates out of the MPS, so here the MPS is just <span class="math">\(|0 \cdots 0\rangle\)</span>. Let us check that every plaquette and every star
+is <span class="math">\(+1\)</span>.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[4]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">frame</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Clifford gates: </span><span class="si">{</span><span class="n">frame</span><span class="o">.</span><span class="n">n_clifford_gates</span><span class="si">}</span><span class="s2">, magic gates: </span><span class="si">{</span><span class="n">frame</span><span class="o">.</span><span class="n">n_magic_gates</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+
+<span class="n">plaquettes</span> <span class="o">=</span> <span class="p">[</span><span class="n">frame</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">SymbolicHamiltonian</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">Z</span><span class="p">(</span><span class="n">link</span><span class="p">)</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="n">face</span><span class="p">)))</span> <span class="k">for</span> <span class="n">face</span> <span class="ow">in</span> <span class="n">lattice</span><span class="o">.</span><span class="n">plaquettes</span><span class="p">]</span>
+<span class="n">stars</span> <span class="o">=</span> <span class="p">[</span><span class="n">frame</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">SymbolicHamiltonian</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">X</span><span class="p">(</span><span class="n">link</span><span class="p">)</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="n">star</span><span class="p">)))</span> <span class="k">for</span> <span class="n">star</span> <span class="ow">in</span> <span class="n">lattice</span><span class="o">.</span><span class="n">stars</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">&quot;&lt;B_p&gt; =&quot;</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="n">plaquettes</span><span class="p">,</span> <span class="mi">6</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">&quot;&lt;G_v&gt; =&quot;</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="n">stars</span><span class="p">,</span> <span class="mi">6</span><span class="p">))</span>
 </pre></div>
 </div>
 </div>
@@ -706,22 +457,196 @@ model it exposes has no gauge redundancy and only local terms.</p>
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-plain chi =  32: E = -157.7540823773  (E - E_best) / |E_best| = 2.0e-03    29.7 s
-plain chi =  64: E = -158.0639191382  (E - E_best) / |E_best| = 9.0e-06    37.7 s
-frame chi =   8: E = -158.0584548090  (E - E_best) / |E_best| = 4.4e-05    21.6 s
-frame chi =  16: E = -158.0652112605  (E - E_best) / |E_best| = 7.9e-07    12.8 s
-frame chi =  32: E = -158.0653354287  (E - E_best) / |E_best| = 0.0e+00    14.8 s
+Clifford gates: 60, magic gates: 0
+&lt;B_p&gt; = [1. 1. 1. 1. 1. 1.]
+&lt;G_v&gt; = [1. 1. 1. 1. 1. 1. 1. 1. 1. 1. 1. 1.]
 </pre></div></div>
 </div>
-<p>To scan more lattices, couplings and bond dimensions, run <code class="docutils literal notranslate"><span class="pre">`examples/scripts/z2_gauge/benchmark.py</span></code> &lt;<a class="reference external" href="https://github.com/MatteoRobbiati/mpstab/blob/main/examples/scripts/z2_gauge/benchmark.py">https://github.com/MatteoRobbiati/mpstab/blob/main/examples/scripts/z2_gauge/benchmark.py</a>&gt;`__, which writes the runs to a file and plots error against bond dimension and wall time.</p>
+<p><strong>What DMRG sees.</strong> Before DMRG runs, <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> moves every term of <span class="math">\(H\)</span> through the Clifford circuit. In the toric-code frame every plaquette and every star becomes a single <span class="math">\(Z\)</span> on one qubit: one qubit per face, one per vertex. The penalty then simply keeps the vertex qubits in <span class="math">\(|0\rangle\)</span>, and the electric field of a link becomes <span class="math">\(XX\)</span> on the two face qubits next to it, or <span class="math">\(X\)</span> on the one face of a link on the edge (times <span class="math">\(Z\)</span> on vertex qubits, which does
+nothing on <span class="math">\(|0\rangle\)</span>). What is left for the MPS is a transverse-field Ising model on the faces of the lattice, the Wegner dual of the gauge theory, instead of a gauge theory on all the links.</p>
+</section>
+<section id="Standard-DMRG-against-the-toric-code-frame">
+<h2>Standard DMRG against the toric-code frame<a class="headerlink" href="#Standard-DMRG-against-the-toric-code-frame" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">ground_state</span></code> runs DMRG at a fixed bond dimension <span class="math">\(\chi\)</span> from either start, and returns the gauge-theory energy and the wall time. Both runs use the same Hamiltonian and the same engine.</p>
+<div class="nbinput nblast docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[5]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">ground_state</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">chi</span><span class="p">,</span> <span class="n">toric_frame</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">toric_frame</span><span class="p">:</span>
+        <span class="n">start</span> <span class="o">=</span> <span class="n">lattice</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">start</span> <span class="o">=</span> <span class="n">Circuit</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+        <span class="n">start</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">gates</span><span class="o">.</span><span class="n">H</span><span class="p">(</span><span class="n">link</span><span class="p">)</span> <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="p">))</span>
+    <span class="n">hsmpo</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">tn_engine</span><span class="o">=</span><span class="n">TenpyEngine</span><span class="p">(),</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">begin</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">minimize_expectation</span><span class="p">(</span>
+        <span class="n">z2_hamiltonian</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="p">),</span> <span class="n">bond_dims</span><span class="o">=</span><span class="n">chi</span><span class="p">,</span> <span class="n">max_sweeps</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">1e-10</span><span class="p">,</span> <span class="n">verbosity</span><span class="o">=</span><span class="mi">0</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">gauge_energy</span><span class="p">(</span><span class="n">result</span><span class="p">[</span><span class="s2">&quot;energy&quot;</span><span class="p">],</span> <span class="n">lattice</span><span class="p">),</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">begin</span>
+</pre></div>
+</div>
+</div>
+<p>We take a grid of <span class="math">\(5 \times 5\)</span> vertices, 40 links, at <span class="math">\(h = 3\)</span>, close to the transition, where the ground state is hardest to describe. For each bond dimension we run both starts. The error is measured from the lowest energy found, which DMRG approaches from above; the run that found it is the reference and is not plotted.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[6]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">lattice</span> <span class="o">=</span> <span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<span class="n">h</span> <span class="o">=</span> <span class="mf">3.0</span>
+<span class="n">bond_dims</span> <span class="o">=</span> <span class="p">[</span><span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">]</span>
+<span class="n">runs</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;standard&quot;</span><span class="p">:</span> <span class="p">[],</span> <span class="s2">&quot;toric frame&quot;</span><span class="p">:</span> <span class="p">[]}</span>
+<span class="k">for</span> <span class="n">chi</span> <span class="ow">in</span> <span class="n">bond_dims</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">runs</span><span class="p">:</span>
+        <span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">ground_state</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="p">,</span> <span class="n">chi</span><span class="p">,</span> <span class="n">toric_frame</span><span class="o">=</span><span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;toric frame&quot;</span><span class="p">)</span>
+        <span class="n">runs</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span><span class="p">))</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;chi = </span><span class="si">{</span><span class="n">chi</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">12s</span><span class="si">}</span><span class="s2"> E = </span><span class="si">{</span><span class="n">energy</span><span class="si">:</span><span class="s2">.10f</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="n">seconds</span><span class="si">:</span><span class="s2">5.1f</span><span class="si">}</span><span class="s2"> s&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+chi =   4   standard     E = -49.6114033916     3.0 s
+chi =   4   toric frame  E = -57.7006396369     3.4 s
+chi =   8   standard     E = -54.1887986203     4.3 s
+chi =   8   toric frame  E = -57.7484799938     7.8 s
+chi =  16   standard     E = -57.7028299561     9.6 s
+chi =  16   toric frame  E = -57.7493039974     8.0 s
+chi =  32   standard     E = -57.7488573267    10.2 s
+chi =  32   toric frame  E = -57.7493047010     6.5 s
+chi =  64   standard     E = -57.7492652875    12.8 s
+chi =  64   toric frame  E = -57.7493047019     1.6 s
+</pre></div></div>
+</div>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[7]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">best</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">energy</span> <span class="k">for</span> <span class="n">results</span> <span class="ow">in</span> <span class="n">runs</span><span class="o">.</span><span class="n">values</span><span class="p">()</span> <span class="k">for</span> <span class="n">energy</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">results</span><span class="p">)</span>
+<span class="n">colors</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;standard&quot;</span><span class="p">:</span> <span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;red&quot;</span><span class="p">],</span> <span class="s2">&quot;toric frame&quot;</span><span class="p">:</span> <span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;blue&quot;</span><span class="p">]}</span>
+
+<span class="n">fig</span><span class="p">,</span> <span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">)</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mf">4.5</span><span class="p">))</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">results</span> <span class="ow">in</span> <span class="n">runs</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="n">energies</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">results</span><span class="p">)</span><span class="o">.</span><span class="n">T</span>
+    <span class="n">shown</span> <span class="o">=</span> <span class="n">energies</span> <span class="o">&gt;</span> <span class="n">best</span>
+    <span class="n">errors</span> <span class="o">=</span> <span class="n">energies</span><span class="p">[</span><span class="n">shown</span><span class="p">]</span> <span class="o">-</span> <span class="n">best</span>
+    <span class="n">chis</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">bond_dims</span><span class="p">)[</span><span class="n">shown</span><span class="p">]</span>
+    <span class="n">left</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">chis</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="s2">&quot;o-&quot;</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">colors</span><span class="p">[</span><span class="n">name</span><span class="p">],</span> <span class="n">label</span><span class="o">=</span><span class="n">name</span><span class="p">)</span>
+    <span class="n">right</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">bond_dims</span><span class="p">,</span> <span class="n">seconds</span><span class="p">,</span> <span class="s2">&quot;o-&quot;</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">colors</span><span class="p">[</span><span class="n">name</span><span class="p">],</span> <span class="n">label</span><span class="o">=</span><span class="n">name</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">ax</span> <span class="ow">in</span> <span class="p">(</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">):</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set_xscale</span><span class="p">(</span><span class="s2">&quot;log&quot;</span><span class="p">,</span> <span class="n">base</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set_xticks</span><span class="p">(</span><span class="n">bond_dims</span><span class="p">,</span> <span class="n">bond_dims</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;Bond dimension $\chi$&quot;</span><span class="p">)</span>
+<span class="n">left</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">yscale</span><span class="o">=</span><span class="s2">&quot;log&quot;</span><span class="p">,</span> <span class="n">ylabel</span><span class="o">=</span><span class="sa">r</span><span class="s2">&quot;Energy error $E - E_{\rm best}$&quot;</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">&quot;Accuracy&quot;</span><span class="p">)</span>
+<span class="n">right</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">ylim</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span> <span class="n">ylabel</span><span class="o">=</span><span class="s2">&quot;Wall time [s]&quot;</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="s2">&quot;Time&quot;</span><span class="p">)</span>
+<span class="n">left</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
+<span class="n">fig</span><span class="o">.</span><span class="n">suptitle</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">lattice</span><span class="o">.</span><span class="n">nx</span><span class="si">}</span><span class="s2"> x </span><span class="si">{</span><span class="n">lattice</span><span class="o">.</span><span class="n">ny</span><span class="si">}</span><span class="s2"> vertices, h = </span><span class="si">{</span><span class="n">h</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<img alt="../_images/tutorials_z2_gauge_theory_13_0.png" src="../_images/tutorials_z2_gauge_theory_13_0.png" />
+</div>
+</div>
+<p>The toric-code frame wins at every bond dimension. It matches the accuracy of the standard start with a bond dimension four times smaller (<span class="math">\(\chi = 8\)</span> in the frame is about as accurate as <span class="math">\(\chi = 32\)</span> from <span class="math">\(|+\cdots+\rangle\)</span>), and at <span class="math">\(\chi = 16\)</span> it is already more accurate than the standard run at <span class="math">\(\chi = 64\)</span>. It is also faster: at <span class="math">\(\chi = 32\)</span>, accurate to <span class="math">\(10^{-9}\)</span>, it takes less time than the standard run at <span class="math">\(\chi = 64\)</span>, which is still
+<span class="math">\(4 \times 10^{-5}\)</span> off. The times depend on the computer and on what else runs on it, but the two starts always run on the same machine.</p>
+<p>Small bond dimensions are not faster, because there DMRG does not meet the tolerance and runs all <code class="docutils literal notranslate"><span class="pre">max_sweeps</span></code> sweeps; at <span class="math">\(\chi = 64\)</span> the frame converges in four.</p>
+</section>
+<section id="Reproducing-the-paper">
+<h2>Reproducing the paper<a class="headerlink" href="#Reproducing-the-paper" title="Link to this heading">¶</a></h2>
+<p><a class="reference external" href="https://arxiv.org/abs/2610.06272">Vallée et al.</a> bound the ground-state energy from both sides: DMRG gives an upper bound, since every MPS energy is above the true one, and a semidefinite program gives a lower bound. They work at <span class="math">\(h = f = 1\)</span> and publish their data on <a class="reference external" href="https://zenodo.org/records/22872270">Zenodo</a>. Our energies match theirs on small lattices to <span class="math">\(10^{-10}\)</span>, so we are computing the same quantity.</p>
+<p>Their convergence study is a grid of <span class="math">\(7 \times 7\)</span> vertices, 84 links, with bond dimensions <span class="math">\(D\)</span> up to 1050. Below are some of their energies, and the error of each with respect to <span class="math">\(D = 1050\)</span>, next to the toric-code frame at a much smaller <span class="math">\(\chi\)</span>. Their DMRG code and computer are not ours, so we compare bond dimensions rather than times.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[8]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">paper_D</span> <span class="o">=</span> <span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">80</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">150</span><span class="p">,</span> <span class="mi">200</span><span class="p">,</span> <span class="mi">300</span><span class="p">,</span> <span class="mi">400</span><span class="p">,</span> <span class="mi">500</span><span class="p">]</span>
+<span class="n">paper_E</span> <span class="o">=</span> <span class="p">[</span><span class="o">-</span><span class="mf">88.0644203985</span><span class="p">,</span> <span class="o">-</span><span class="mf">88.3085322224</span><span class="p">,</span> <span class="o">-</span><span class="mf">88.4803562634</span><span class="p">,</span> <span class="o">-</span><span class="mf">88.5004445981</span><span class="p">,</span> <span class="o">-</span><span class="mf">88.5068116332</span><span class="p">,</span> <span class="o">-</span><span class="mf">88.5071163246</span><span class="p">,</span>
+           <span class="o">-</span><span class="mf">88.5074346504</span><span class="p">,</span> <span class="o">-</span><span class="mf">88.5074493373</span><span class="p">,</span> <span class="o">-</span><span class="mf">88.5074528226</span><span class="p">,</span> <span class="o">-</span><span class="mf">88.5074528575</span><span class="p">,</span> <span class="o">-</span><span class="mf">88.5074528590</span><span class="p">]</span>
+<span class="n">paper_reference</span> <span class="o">=</span> <span class="o">-</span><span class="mf">88.5074528603</span>  <span class="c1"># D = 1050</span>
+
+<span class="n">lattice</span> <span class="o">=</span> <span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">7</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">7</span><span class="p">)</span>
+<span class="n">chis</span> <span class="o">=</span> <span class="p">[</span><span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">]</span>
+<span class="n">ours</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="k">for</span> <span class="n">chi</span> <span class="ow">in</span> <span class="n">chis</span><span class="p">:</span>
+    <span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">ground_state</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">chi</span><span class="o">=</span><span class="n">chi</span><span class="p">,</span> <span class="n">toric_frame</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">ours</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">energy</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;chi = </span><span class="si">{</span><span class="n">chi</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2">   E = </span><span class="si">{</span><span class="n">energy</span><span class="si">:</span><span class="s2">.10f</span><span class="si">}</span><span class="s2">   error = </span><span class="si">{</span><span class="nb">abs</span><span class="p">(</span><span class="n">energy</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">paper_reference</span><span class="p">)</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="n">seconds</span><span class="si">:</span><span class="s2">4.1f</span><span class="si">}</span><span class="s2"> s&quot;</span><span class="p">)</span>
+
+<span class="n">plt</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">paper_D</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">paper_E</span><span class="p">)</span> <span class="o">-</span> <span class="n">paper_reference</span><span class="p">,</span> <span class="s2">&quot;o-&quot;</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;red&quot;</span><span class="p">],</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;paper, standard MPS&quot;</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">chis</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">ours</span><span class="p">)</span> <span class="o">-</span> <span class="n">paper_reference</span><span class="p">),</span> <span class="mf">1e-10</span><span class="p">),</span> <span class="s2">&quot;o-&quot;</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;blue&quot;</span><span class="p">],</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;mpstab, toric frame&quot;</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">axhspan</span><span class="p">(</span><span class="mf">1e-11</span><span class="p">,</span> <span class="mf">1e-10</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="n">COLORS</span><span class="p">[</span><span class="s2">&quot;grid&quot;</span><span class="p">],</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;10 digits, the paper&#39;s precision&quot;</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xscale</span><span class="p">(</span><span class="s2">&quot;log&quot;</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">yscale</span><span class="p">(</span><span class="s2">&quot;log&quot;</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylim</span><span class="p">(</span><span class="mf">1e-11</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;Bond dimension $D$ or $\chi$&quot;</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="sa">r</span><span class="s2">&quot;$|E - E_{\rm paper}(D = 1050)|$&quot;</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">title</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">lattice</span><span class="o">.</span><span class="n">nx</span><span class="si">}</span><span class="s2"> x </span><span class="si">{</span><span class="n">lattice</span><span class="o">.</span><span class="n">ny</span><span class="si">}</span><span class="s2"> vertices, h = f = 1&quot;</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+chi =   8   E = -88.5074457587   error = 7.1e-06   15.2 s
+chi =  16   E = -88.5074517248   error = 1.1e-06    8.3 s
+chi =  32   E = -88.5074528587   error = 1.6e-09    2.5 s
+chi =  64   E = -88.5074528603   error = 7.2e-12    3.3 s
+</pre></div></div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<img alt="../_images/tutorials_z2_gauge_theory_16_1.png" src="../_images/tutorials_z2_gauge_theory_16_1.png" />
+</div>
+</div>
+<p>At <span class="math">\(\chi = 32\)</span> the toric frame is as accurate as the paper’s MPS at <span class="math">\(D = 500\)</span>, about <span class="math">\(10^{-9}\)</span>, and at <span class="math">\(\chi = 64\)</span> it agrees with their <span class="math">\(D = 1050\)</span> energy to all ten published digits. Each run takes less than half a minute on a laptop.</p>
+<p>The paper’s largest lattice has <span class="math">\(7 \times 8\)</span> vertices and 97 links. There we compare a single run with their two bounds.</p>
+<div class="nbinput docutils container">
+<div class="prompt highlight-none notranslate"><div class="highlight"><pre><span></span>[9]:
+</pre></div>
+</div>
+<div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="n">lattice</span> <span class="o">=</span> <span class="n">ToricCode</span><span class="p">(</span><span class="n">nx</span><span class="o">=</span><span class="mi">7</span><span class="p">,</span> <span class="n">ny</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+<span class="n">energy</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">ground_state</span><span class="p">(</span><span class="n">lattice</span><span class="p">,</span> <span class="n">h</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">chi</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span> <span class="n">toric_frame</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">lattice</span><span class="o">.</span><span class="n">nqubits</span><span class="si">}</span><span class="s2"> links, </span><span class="si">{</span><span class="n">seconds</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> s&quot;</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;mpstab, toric frame (upper bound): </span><span class="si">{</span><span class="n">energy</span><span class="si">:</span><span class="s2">.10f</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;paper, standard MPS (upper bound): </span><span class="si">{</span><span class="o">-</span><span class="mf">102.2593949132</span><span class="si">:</span><span class="s2">.10f</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;paper, SDP          (lower bound): </span><span class="si">{</span><span class="o">-</span><span class="mf">104.4061870502</span><span class="si">:</span><span class="s2">.10f</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+</pre></div>
+</div>
+</div>
+<div class="nboutput nblast docutils container">
+<div class="prompt empty docutils container">
+</div>
+<div class="output_area docutils container">
+<div class="highlight"><pre>
+97 links, 5.8 s
+mpstab, toric frame (upper bound): -102.2600482635
+paper, standard MPS (upper bound): -102.2593949132
+paper, SDP          (lower bound): -104.4061870502
+</pre></div></div>
+</div>
+<p>The toric frame at <span class="math">\(\chi = 64\)</span> gives an energy <span class="math">\(6.5 \times 10^{-4}\)</span> below the paper’s MPS energy, a tighter upper bound, in a few seconds. The true ground-state energy lies between this value and the SDP lower bound.</p>
 </section>
 <section id="Summary">
 <h2>Summary<a class="headerlink" href="#Summary" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>The plaquettes and stars of the <span class="math">\(\mathbb{Z}_2\)</span> gauge theory are the stabilizers of the toric code; stim turns them into the Clifford circuit that prepares it, and an <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> with that circuit runs DMRG in the toric-code frame.</p></li>
-<li><p>In the frame, Gauss’s law freezes the vertex qubits and the plaquette qubits form the dual Ising model: the MPS describes only what the toric code does not.</p></li>
-<li><p>Use <code class="docutils literal notranslate"><span class="pre">TenpyEngine</span></code> for <code class="docutils literal notranslate"><span class="pre">minimize_expectation</span></code> when the Hamiltonian has terms on three or more qubits: its DMRG has a mixer.</p></li>
-<li><p>At equal bond dimension the frame’s energy is orders of magnitude more accurate, and for a given accuracy it needs a smaller bond dimension and less time. The gain grows with the width of the lattice.</p></li>
+<li><p>In the <span class="math">\(\mathbb{Z}_2\)</span> lattice gauge theory every link is a qubit, plaquettes <span class="math">\(B_p = ZZZZ\)</span> make field lines fluctuate, and Gauss’s law <span class="math">\(G_v = +1\)</span> forbids them to end.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">ToricCode</span></code> gives the lattice geometry and the Clifford circuit of the toric code, the ground state of the deconfined limit. As the starting point of an <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code>, it turns the gauge theory into an Ising model on the faces, and the MPS only has to describe that.</p></li>
+<li><p>A penalty on <span class="math">\(G_v\)</span> keeps DMRG away from states with charges; the TeNPy engine runs the DMRG.</p></li>
+<li><p>In the toric-code frame DMRG needs a much smaller bond dimension for the same accuracy, and reaches the accuracy of the paper’s largest MPS in seconds on a laptop.</p></li>
 </ul>
 </section>
 </section>
@@ -788,13 +713,13 @@ frame chi =  32: E = -158.0653354287  (E - E_best) / |E_best| = 0.0e+00    14.8 
         <div class="toc-tree-container">
           <div class="toc-tree">
             <ul>
-<li><a class="reference internal" href="#">Lattice gauge theory: DMRG in a Clifford frame</a><ul>
-<li><a class="reference internal" href="#The-model">The model</a></li>
-<li><a class="reference internal" href="#The-toric-code-frame">The toric-code frame</a></li>
-<li><a class="reference internal" href="#DMRG-with-and-without-the-frame">DMRG with and without the frame</a></li>
-<li><a class="reference internal" href="#Convergence-with-the-bond-dimension">Convergence with the bond dimension</a></li>
-<li><a class="reference internal" href="#Run-time">Run time</a></li>
-<li><a class="reference internal" href="#A-wider-lattice">A wider lattice</a></li>
+<li><a class="reference internal" href="#">Lattice gauge theory: the <span class="math">\(\mathbb{Z}_2\)</span> model</a><ul>
+<li><a class="reference internal" href="#Gauge-theories-in-one-page">Gauge theories in one page</a></li>
+<li><a class="reference internal" href="#The-lattice-in-code">The lattice in code</a></li>
+<li><a class="reference internal" href="#The-Hamiltonian">The Hamiltonian</a></li>
+<li><a class="reference internal" href="#Two-starting-points-for-DMRG">Two starting points for DMRG</a></li>
+<li><a class="reference internal" href="#Standard-DMRG-against-the-toric-code-frame">Standard DMRG against the toric-code frame</a></li>
+<li><a class="reference internal" href="#Reproducing-the-paper">Reproducing the paper</a></li>
 <li><a class="reference internal" href="#Summary">Summary</a></li>
 </ul>
 </li>
