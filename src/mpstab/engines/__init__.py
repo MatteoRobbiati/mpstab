@@ -10,7 +10,8 @@ engine:
 - a **tensor-network engine** stores the state as a matrix product state
   (MPS), evolves it through the non-Clifford rotations and contracts
   expectation values (:class:`QuimbEngine`, backed by quimb, the default;
-  :class:`CuTensorNetEngine`, on NVIDIA GPUs through cuTensorNet).
+  :class:`CuTensorNetEngine`, on NVIDIA GPUs through cuTensorNet;
+  :class:`TenpyEngine`, numpy site arrays with TeNPy's DMRG).
 
 The abstract classes :class:`StabilizersEngine` and
 :class:`TensorNetworkEngine` are the interface a custom engine implements. A
@@ -39,6 +40,7 @@ from mpstab.engines.tensor_networks.abstract import TensorNetworkEngine
 from mpstab.engines.tensor_networks.cutensornet import CuTensorNetEngine
 from mpstab.engines.tensor_networks.native import NativeTensorNetworkEngine
 from mpstab.engines.tensor_networks.quimb import QuimbEngine
+from mpstab.engines.tensor_networks.tenpy import TenpyEngine
 
 __all__ = [
     "CuTensorNetEngine",
@@ -50,5 +52,6 @@ __all__ = [
     "SiteMPS",
     "StabilizersEngine",
     "StimEngine",
+    "TenpyEngine",
     "TensorNetworkEngine",
 ]
