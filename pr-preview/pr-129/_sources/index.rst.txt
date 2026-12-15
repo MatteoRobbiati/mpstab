@@ -132,6 +132,7 @@ Explore the documentation
 * :doc:`tutorials/advanced_noise`
 * :doc:`tutorials/error_mitigation`
 * :doc:`tutorials/ground_states`
+* :doc:`tutorials/z2_gauge_theory`
 * :doc:`tutorials/state_metrics`
 * :doc:`tutorials/vqe_gradients`
 * :doc:`tutorials/echo`
