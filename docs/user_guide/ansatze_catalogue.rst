@@ -101,6 +101,10 @@ Summary
      - Quantum amplitude estimation
      - ``theta_A``
      - ``n_counting``
+   * - ``ToricCode``
+     - Toric code, the deconfined limit of the :math:`\mathbb{Z}_2` gauge theory
+     - none (Clifford)
+     - ``nx``, ``ny``
    * - ``CircuitAnsatz``, ``TranspiledAnsatz``
      - Any user circuit
      - set by the circuit
@@ -118,6 +122,7 @@ Class hierarchy
     ├── HardwareEfficientBrickwork
     ├── HammingWeightPreserving
     ├── FloquetAnsatz
+    ├── ToricCode
     ├── CircuitAnsatz
     ├── _KickedIsingBase              step loop: kicks, then couplings layer by layer
     │   ├── KickedIsing               whole angles as gates
@@ -388,6 +393,25 @@ three counting qubits; HSMPO runs on their transpiled form.
    :align: center
 
    ``QAE(n_counting=3)``: three counting qubits and the work qubit.
+
+Stabilizer states
+-----------------
+
+ToricCode
+~~~~~~~~~
+
+The toric code on the links of an ``nx`` x ``ny`` grid of vertices with open
+boundaries, the ground state of the :math:`\mathbb{Z}_2` lattice gauge theory
+in its deconfined limit. Every link is a qubit. The plaquettes
+:math:`B_p = ZZZZ` on the four links around each face and the stars
+:math:`A_v = \prod X` on the links that meet at each vertex commute, and the
+circuit prepares the only state with all of them equal to +1. It is a Clifford
+circuit of ``H`` and ``CNOT`` gates, synthesized by stim: there is no magic,
+and HSMPO stores the state with bond dimension 1, while a plain MPS needs a
+bond dimension that grows exponentially with ``nx``. The attributes ``links``,
+``plaquettes`` and ``stars`` give the geometry, enough to write the gauge
+theory's Hamiltonian; the :doc:`../tutorials/z2_gauge_theory` tutorial runs
+DMRG on top of the circuit.
 
 Wrappers
 --------

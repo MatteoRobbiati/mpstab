@@ -11,6 +11,7 @@ import numpy as np
 from qibo import Circuit, gates
 from qibo.models import QFT as qibo_qft
 
+from mpstab.engines.stabilizers.stim import clifford_circuit
 from mpstab.models.utils import (
     DEFAULT_NATIVE_GATES,
     copy_circuit,
@@ -724,6 +725,109 @@ class CircuitAnsatz(Ansatz):
         self.nqubits = self.qibo_circuit.nqubits
         super().__post_init__()
         self._circuit = copy_circuit(self.qibo_circuit)
+
+
+@dataclass(kw_only=True)
+class ToricCode(Ansatz):
+    r"""
+    Prepare the toric code on the links of an ``nx`` x ``ny`` grid of vertices.
+
+    Every link of the grid, with open boundaries, is a qubit. Around every face
+    sits a plaquette :math:`B_p = ZZZZ` on its four links, and on every vertex
+    a star :math:`A_v = \prod X` on the two to four links that meet there. They
+    all commute, and the toric code is the only state with every
+    :math:`B_p = A_v = +1`. It is a stabilizer state, so the circuit is
+    Clifford and an HSMPO stores it as an MPS of bond dimension 1.
+
+    The circuit maps each :math:`Z_k` to one plaquette or one star (the star
+    of the top-right vertex is the product of the others and is left out), so
+    every qubit stands for a face or a vertex, a row of vertices and then a
+    row of faces at a time. In this frame the :math:`\mathbb{Z}_2` lattice
+    gauge theory becomes an Ising model on the face qubits: a plaquette is a
+    single :math:`Z`, and the electric field :math:`X` of a link is
+    :math:`X X` on the two faces next to it (:math:`X` on the one face of an
+    edge link), times :math:`Z` on vertex qubits.
+
+    Links are numbered row by row: the horizontal links of a row of vertices,
+    then the vertical links above it.
+
+    Args:
+        nx: number of vertices along x, at least 2.
+        ny: number of vertices along y, at least 2.
+
+    Attributes:
+        links: the two vertices ``(x, y)`` at the ends of each link.
+        plaquettes: the four links around each face, row by row.
+        stars: the links that meet at each vertex, row by row.
+    """
+
+    nx: int
+    ny: int
+    nqubits: int = field(init=False)
+
+    entanglement_parameters: ClassVar[Tuple[str, ...]] = ("nx", "ny")
+
+    def __post_init__(self):
+        if self.nx < 2 or self.ny < 2:
+            raise ValueError("The toric code needs at least 2 x 2 vertices.")
+        self.links = []
+        for y in range(self.ny):
+            self.links += [((x, y), (x + 1, y)) for x in range(self.nx - 1)]
+            if y < self.ny - 1:
+                self.links += [((x, y), (x, y + 1)) for x in range(self.nx)]
+        self.nqubits = len(self.links)
+        super().__post_init__()
+        link = {ends: qubit for qubit, ends in enumerate(self.links)}
+        self.plaquettes = [
+            (
+                link[(x, y), (x + 1, y)],
+                link[(x, y), (x, y + 1)],
+                link[(x + 1, y), (x + 1, y + 1)],
+                link[(x, y + 1), (x + 1, y + 1)],
+            )
+            for y in range(self.ny - 1)
+            for x in range(self.nx - 1)
+        ]
+        self.stars = [
+            tuple(qubit for qubit, ends in enumerate(self.links) if (x, y) in ends)
+            for y in range(self.ny)
+            for x in range(self.nx)
+        ]
+        self._circuit = self._build_circuit(link)
+
+    def _build_circuit(self, link: dict) -> Circuit:
+        """
+        The Clifford circuit with :math:`Z_k` mapped to a star or a plaquette.
+
+        :math:`X_k` goes to a string that anticommutes with that star or
+        plaquette alone: :math:`X` on the vertical links from the face to the
+        left edge, or :math:`Z` on a path from the vertex right to the last
+        column, then up to the top-right corner. The paths never cross the
+        :math:`X` strings, which stop before the last column.
+        """
+
+        def pauli(letter: str, qubits) -> str:
+            return "".join(letter if q in qubits else "I" for q in range(self.nqubits))
+
+        top, right = self.ny - 1, self.nx - 1
+        stabilizers, destabilizers = [], []
+        for y in range(self.ny):
+            for x in range(self.nx):
+                if (x, y) == (right, top):
+                    continue
+                path = [link[(j, y), (j + 1, y)] for j in range(x, right)]
+                path += [link[(right, k), (right, k + 1)] for k in range(y, top)]
+                stabilizers.append(pauli("X", self.stars[y * self.nx + x]))
+                destabilizers.append(pauli("Z", path))
+            if y == top:
+                continue
+            for x in range(right):
+                stabilizers.append(pauli("Z", self.plaquettes[y * right + x]))
+                destabilizers.append(
+                    pauli("X", [link[(j, y), (j, y + 1)] for j in range(x + 1)])
+                )
+
+        return clifford_circuit(xs=destabilizers, zs=stabilizers)
 
 
 # ---------------------------------------------------------------------------
