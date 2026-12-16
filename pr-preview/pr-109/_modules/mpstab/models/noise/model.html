@@ -297,6 +297,7 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">replace</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">product</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">Union</span>
@@ -809,6 +810,16 @@
     <span class="k">return</span> <span class="n">layers</span><span class="p">,</span> <span class="n">history</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_depth</span><span class="p">(</span><span class="n">circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Depth of the circuit: each gate one moment after the last gate on its qubits.&quot;&quot;&quot;</span>
+    <span class="n">depth</span> <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span>
+    <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">_gate_items</span><span class="p">(</span><span class="n">circuit</span><span class="p">):</span>
+        <span class="n">moment</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">depth</span><span class="p">[</span><span class="n">q</span><span class="p">]</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">:</span>
+            <span class="n">depth</span><span class="p">[</span><span class="n">q</span><span class="p">]</span> <span class="o">=</span> <span class="n">moment</span> <span class="o">+</span> <span class="mi">1</span>
+    <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">depth</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_last_before</span><span class="p">(</span><span class="n">history</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">moment</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Queue index of the last gate on ``q`` before ``moment``, or ``-1``.&quot;&quot;&quot;</span>
     <span class="n">previous</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
@@ -892,6 +903,15 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_idle_events</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">):</span>
         <span class="n">n</span> <span class="o">=</span> <span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span>
         <span class="n">layers</span><span class="p">,</span> <span class="n">history</span> <span class="o">=</span> <span class="n">_moments</span><span class="p">(</span><span class="n">circuit</span><span class="p">)</span>
+        <span class="n">depth</span> <span class="o">=</span> <span class="n">_depth</span><span class="p">(</span><span class="n">circuit</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">layers</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">depth</span><span class="p">:</span>
+            <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;The gate queue has </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">layers</span><span class="p">)</span><span class="si">}</span><span class="s2"> moments in order but the circuit &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;has depth </span><span class="si">{</span><span class="n">depth</span><span class="si">}</span><span class="s2">: idle noise acts in every moment, so &quot;</span>
+                <span class="s2">&quot;it comes out larger than on a device running the circuit layer by &quot;</span>
+                <span class="s2">&quot;layer. Queue the gates layer by layer to avoid it.&quot;</span><span class="p">,</span>
+                <span class="n">stacklevel</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+            <span class="p">)</span>
         <span class="n">allowed</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_qubits</span><span class="p">(</span><span class="n">n</span><span class="p">))</span>
         <span class="n">pairs</span> <span class="o">=</span> <span class="n">_single_or_pair</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">error</span><span class="p">,</span> <span class="s2">&quot;Idle&quot;</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span>
         <span class="k">if</span> <span class="n">pairs</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">coupling</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -1134,8 +1154,11 @@
 <span class="sd">        Moments are an in-order layering of the gate queue: a gate lands one</span>
 <span class="sd">        moment after the last gate on any of its qubits, and never before the</span>
 <span class="sd">        gate queued ahead of it, so a circuit queued layer by layer gets its</span>
-<span class="sd">        layers as moments. A single-qubit error acts on every idle qubit of</span>
-<span class="sd">        every moment, before its first gate and after its last one included. A two-qubit error,</span>
+<span class="sd">        layers as moments. The ansatze of :mod:`mpstab.models.ansatze` are</span>
+<span class="sd">        queued that way; for a circuit with more moments than its depth a</span>
+<span class="sd">        warning says so, and the circuit is not reordered. A single-qubit</span>
+<span class="sd">        error acts on every idle qubit of every moment, before its first gate</span>
+<span class="sd">        and after its last one included. A two-qubit error,</span>
 <span class="sd">        such as an always-on ``ZZ`` coupling, acts on each ``coupling`` edge</span>
 <span class="sd">        whose two qubits are both idle.</span>
 

@@ -296,7 +296,7 @@
 <span></span><span class="sd">&quot;&quot;&quot;Circuit templates to simulate: variational patterns and textbook algorithms.&quot;&quot;&quot;</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">random</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ABC</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ABCMeta</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">deepcopy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span>
@@ -314,10 +314,45 @@
 <span class="p">)</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_layered</span><span class="p">(</span><span class="n">circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Circuit</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The same circuit queued layer by layer: each gate in the earliest moment</span>
+<span class="sd">    after every gate before it on its qubits, gates of one moment in their</span>
+<span class="sd">    original order. Only gates on disjoint qubits change places, so the</span>
+<span class="sd">    unitary is the same.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">depth</span> <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span>
+    <span class="n">moments</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">:</span>
+        <span class="n">moment</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">depth</span><span class="p">[</span><span class="n">q</span><span class="p">]</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">:</span>
+            <span class="n">depth</span><span class="p">[</span><span class="n">q</span><span class="p">]</span> <span class="o">=</span> <span class="n">moment</span> <span class="o">+</span> <span class="mi">1</span>
+        <span class="n">moments</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">moment</span><span class="p">)</span>
+    <span class="n">layered</span> <span class="o">=</span> <span class="n">Circuit</span><span class="p">(</span><span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">moments</span><span class="p">)),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">i</span><span class="p">:</span> <span class="n">moments</span><span class="p">[</span><span class="n">i</span><span class="p">]):</span>
+        <span class="n">layered</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">[</span><span class="n">index</span><span class="p">])</span>
+    <span class="k">return</span> <span class="n">layered</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_QueuedByLayer</span><span class="p">(</span><span class="n">ABCMeta</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Queues the circuit of every ansatz layer by layer once it is built</span>
+<span class="sd">    (:func:`_layered`), so that the moments of its queue are its layers, as on</span>
+<span class="sd">    a device: idle noise counts them. Ansatze that wrap a circuit given by the</span>
+<span class="sd">    user set ``_queue_by_layer = False`` and keep its order.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+        <span class="n">ansatz</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__call__</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_queue_by_layer</span><span class="p">:</span>
+            <span class="n">ansatz</span><span class="o">.</span><span class="n">_circuit</span> <span class="o">=</span> <span class="n">_layered</span><span class="p">(</span><span class="n">ansatz</span><span class="o">.</span><span class="n">_circuit</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">ansatz</span>
+
+
 <div class="viewcode-block" id="Ansatz">
 <a class="viewcode-back" href="../../../api/models.html#mpstab.models.ansatze.Ansatz">[docs]</a>
 <span class="nd">@dataclass</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">Ansatz</span><span class="p">(</span><span class="n">ABC</span><span class="p">):</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Ansatz</span><span class="p">(</span><span class="n">metaclass</span><span class="o">=</span><span class="n">_QueuedByLayer</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Abstract ansatz to generate quantum states.</span>
 
@@ -332,12 +367,17 @@
 
 <span class="sd">    A field may appear in both: a generic rotation angle sets the magic and,</span>
 <span class="sd">    through the couplings, also the entangling power.</span>
+
+<span class="sd">    Once built, the circuit is queued layer by layer: gates on disjoint qubits</span>
+<span class="sd">    may come in another order than they were added, so the order of its</span>
+<span class="sd">    parameters and the index of each gate follow the layers.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span>
 
     <span class="n">magic_parameters</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]</span> <span class="o">=</span> <span class="p">()</span>
     <span class="n">entanglement_parameters</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]</span> <span class="o">=</span> <span class="p">()</span>
+    <span class="n">_queue_by_layer</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_circuit</span> <span class="o">=</span> <span class="n">Circuit</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
@@ -409,26 +449,6 @@
 
         <span class="k">return</span> <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">full_circuit</span></div>
 
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_layered</span><span class="p">(</span><span class="n">circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Circuit</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The same circuit queued layer by layer: each gate in the earliest moment</span>
-<span class="sd">    after every gate before it on its qubits, gates of one moment in their</span>
-<span class="sd">    original order. Only gates on disjoint qubits change places, so the</span>
-<span class="sd">    unitary is the same.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">depth</span> <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span>
-    <span class="n">moments</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">:</span>
-        <span class="n">moment</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">depth</span><span class="p">[</span><span class="n">q</span><span class="p">]</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">:</span>
-            <span class="n">depth</span><span class="p">[</span><span class="n">q</span><span class="p">]</span> <span class="o">=</span> <span class="n">moment</span> <span class="o">+</span> <span class="mi">1</span>
-        <span class="n">moments</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">moment</span><span class="p">)</span>
-    <span class="n">layered</span> <span class="o">=</span> <span class="n">Circuit</span><span class="p">(</span><span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">moments</span><span class="p">)),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">i</span><span class="p">:</span> <span class="n">moments</span><span class="p">[</span><span class="n">i</span><span class="p">]):</span>
-        <span class="n">layered</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">circuit</span><span class="o">.</span><span class="n">queue</span><span class="p">[</span><span class="n">index</span><span class="p">])</span>
-    <span class="k">return</span> <span class="n">layered</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_add_rzz</span><span class="p">(</span><span class="n">circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">,</span> <span class="n">a</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">b</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">theta</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -539,9 +559,6 @@
                 <span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">layer</span><span class="p">:</span>
                     <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_keep_bond</span><span class="p">():</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_coupling</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span>
-        <span class="c1"># Built qubit by qubit; queued layer by layer, the same circuit has its</span>
-        <span class="c1"># layers as moments, which is what idle noise counts.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_circuit</span> <span class="o">=</span> <span class="n">_layered</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_circuit</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_validate</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Check the fields before any gate is added.&quot;&quot;&quot;</span>
@@ -1072,6 +1089,8 @@
     <span class="n">qibo_circuit</span><span class="p">:</span> <span class="n">Circuit</span>
     <span class="c1"># We set nqubits as init=False because we derive it from input_circuit</span>
     <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="c1"># The user&#39;s circuit keeps its order.</span>
+    <span class="n">_queue_by_layer</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">qibo_circuit</span><span class="o">.</span><span class="n">nqubits</span>
@@ -1180,6 +1199,8 @@
     <span class="c1"># Always transpiled; nqubits is taken from the circuit.</span>
     <span class="n">transpile</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
     <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="c1"># The transpiled user&#39;s circuit keeps its order.</span>
+    <span class="n">_queue_by_layer</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">original_circuit</span><span class="o">.</span><span class="n">nqubits</span>

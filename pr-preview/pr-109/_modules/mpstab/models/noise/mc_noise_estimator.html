@@ -371,6 +371,13 @@
 <span class="sd">            without a backward pass.</span>
 <span class="sd">        variance_reduction: variance of the ``k &gt;= 2`` samples over that of</span>
 <span class="sd">            their residuals after the control variates; ``1`` without them.</span>
+<span class="sd">        truncation_error: estimate of the bias the truncation of the MPOs</span>
+<span class="sd">            leaves in ``mean`` with ``method=&quot;mpo&quot;``, kept apart from the</span>
+<span class="sd">            statistical ``stderr``: the sum of the absolute coefficients of</span>
+<span class="sd">            the observable times ``sqrt(1 - operator_fidelity)``. On circuits</span>
+<span class="sd">            checked against the density matrix it was never below the true</span>
+<span class="sd">            error and typically ten times above it. ``0`` for the sampling</span>
+<span class="sd">            method, whose truncation shows in ``fidelities``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">mean</span><span class="p">:</span> <span class="nb">float</span>
@@ -382,7 +389,16 @@
     <span class="n">n_transitions</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
     <span class="n">operator_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
     <span class="n">operator_fidelity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;nan&quot;</span><span class="p">)</span>
-    <span class="n">variance_reduction</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span></div>
+    <span class="n">variance_reduction</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>
+    <span class="n">truncation_error</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">total_error</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The error to compare against: ``stderr`` and ``truncation_error``</span>
+<span class="sd">        in quadrature, ``sqrt(stderr**2 + truncation_error**2)``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">hypot</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">stderr</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">truncation_error</span><span class="p">))</span></div>
 
 
 

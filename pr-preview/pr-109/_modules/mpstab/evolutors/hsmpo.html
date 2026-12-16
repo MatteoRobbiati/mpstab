@@ -897,8 +897,10 @@
 <span class="sd">                circuits.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``</span>
-<span class="sd">            and its standard error in ``stderr``.</span>
+<span class="sd">            :class:`~mpstab.models.noise.NoisyExpectation`, with the value in</span>
+<span class="sd">            ``mean``, its standard error in ``stderr``, the estimated bias of</span>
+<span class="sd">            the MPO truncation in ``truncation_error`` and both in</span>
+<span class="sd">            ``total_error``, the error to compare against.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
