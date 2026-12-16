@@ -89,6 +89,14 @@ class CompiledNoise:
             the coherent-rotation event ``e``.
         rotation_sign: sign the Clifford frame puts on each rotation's angle,
             shape ``(R,)``: ``angles = rotation_sign * gate angle``.
+        fault_labels: each fault's Pauli on its event's qubits, as the event
+            names it: a key of ``PauliChannel.probs``, or the ``A`` of a
+            diagonal entry ``KrausChannel.chi[A, A]``; length ``F``.
+        coherence_labels: each coherence's ``(A, B)`` on its event's qubits,
+            the key of ``KrausChannel.chi``; length ``C``.
+        coherence_signs: product of the dressing signs of ``A'`` and ``B'``,
+            so that ``coherence_weights = coherence_signs * chi[A, B]``,
+            shape ``(C,)``.
     """
 
     hsmpo: HSMPO
@@ -109,6 +117,9 @@ class CompiledNoise:
     location_event: np.ndarray | None = None
     rotation_source: np.ndarray | None = None
     rotation_sign: np.ndarray | None = None
+    fault_labels: list[str] = field(default_factory=list)
+    coherence_labels: list[tuple[str, str]] = field(default_factory=list)
+    coherence_signs: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
     def __post_init__(self):
         empty = np.zeros((0, len(self.generators)), dtype=bool)
@@ -320,6 +331,11 @@ class CompiledNoise:
             rotation_sign=(
                 None if self.rotation_sign is None else self.rotation_sign[kept]
             ),
+            fault_labels=[label for label, r in zip(self.fault_labels, relevant) if r],
+            coherence_labels=[
+                labels for labels, c in zip(self.coherence_labels, coherent) if c
+            ],
+            coherence_signs=self.coherence_signs[coherent],
         )
 
     def _causal_cone(self, dressed_paulis: list[str]):
@@ -468,8 +484,8 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
     # Everything to dress, as (pauli, number of Clifford gates before it).
     to_dress, breakpoints = [], []
     rotations = []  # (index into to_dress, angle, source), in chain order
-    faults = []  # (index into to_dress, probability, location, chain position)
-    coherences = []  # (ket index, bra index, weight, location, chain position)
+    faults = []  # (index into to_dress, probability, location, position, label)
+    coherences = []  # (ket index, bra index, weight, location, position, labels)
     location_probs, location_position, location_event = [], [], []
     magic_gates = []
     n_cliffords = 0
@@ -489,18 +505,24 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
             if isinstance(event, KrausChannel):
                 terms, pairs = _kraus_terms(event, nqubits)
             else:
-                terms, pairs = event.full_width_terms(nqubits), []
-            terms = [(p, prob) for p, prob in terms if prob > 0]
+                terms = [
+                    (pauli, prob, label)
+                    for (pauli, prob), label in zip(
+                        event.full_width_terms(nqubits), event.probs
+                    )
+                ]
+                pairs = []
+            terms = [term for term in terms if term[1] > 0]
             if not terms and not pairs:
                 continue
             location = len(location_probs)
-            for pauli, prob in terms:
-                faults.append((dress(pauli), prob, location, len(rotations)))
-            for a, b, weight in pairs:
+            for pauli, prob, label in terms:
+                faults.append((dress(pauli), prob, location, len(rotations), label))
+            for a, b, weight, labels in pairs:
                 coherences.append(
-                    (dress(a), dress(b), weight, location, len(rotations))
+                    (dress(a), dress(b), weight, location, len(rotations), labels)
                 )
-            location_probs.append(sum(prob for _, prob in terms))
+            location_probs.append(sum(prob for _, prob, _ in terms))
             location_position.append(len(rotations))
             location_event.append(event_index)
 
@@ -531,14 +553,13 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
     )
     generators = [dressed[i][0] for i, _, _ in rotations]
     angles = [dressed[i][1] * angle for i, angle, _ in rotations]
-    fault_paulis = [dressed[i][0] for i, _, _, _ in faults]
-    fault_position = [position for _, _, _, position in faults]
-    kets = [dressed[k][0] for k, _, _, _, _ in coherences]
-    bras = [dressed[b][0] for _, b, _, _, _ in coherences]
-    weights = [
-        weight * dressed[k][1] * dressed[b][1] for k, b, weight, _, _ in coherences
-    ]
-    coherence_position = [position for _, _, _, _, position in coherences]
+    fault_paulis = [dressed[fault[0]][0] for fault in faults]
+    fault_position = [fault[3] for fault in faults]
+    kets = [dressed[coherence[0]][0] for coherence in coherences]
+    bras = [dressed[coherence[1]][0] for coherence in coherences]
+    signs = [dressed[k][1] * dressed[b][1] for k, b, *_ in coherences]
+    weights = [sign * c[2] for sign, c in zip(signs, coherences)]
+    coherence_position = [coherence[4] for coherence in coherences]
 
     def later_flips(paulis, positions):
         flips = anticommutation(paulis, generators, nqubits)
@@ -552,28 +573,32 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
         generators=generators,
         angles=np.array(angles, dtype=float),
         fault_paulis=fault_paulis,
-        fault_probs=np.array([prob for _, prob, _, _ in faults], dtype=float),
-        fault_location=np.array([loc for _, _, loc, _ in faults], dtype=int),
+        fault_probs=np.array([fault[1] for fault in faults], dtype=float),
+        fault_location=np.array([fault[2] for fault in faults], dtype=int),
         location_probs=np.array(location_probs, dtype=float),
         flips=later_flips(fault_paulis, fault_position),
         coherence_ket=kets,
         coherence_bra=bras,
         coherence_weights=np.array(weights, dtype=complex),
-        coherence_location=np.array([loc for _, _, _, loc, _ in coherences], dtype=int),
+        coherence_location=np.array([c[3] for c in coherences], dtype=int),
         ket_flips=later_flips(kets, coherence_position),
         bra_flips=later_flips(bras, coherence_position),
         location_position=np.array(location_position, dtype=int),
         location_event=np.array(location_event, dtype=int),
         rotation_source=np.array([source for _, _, source in rotations], dtype=int),
         rotation_sign=np.array([dressed[i][1] for i, _, _ in rotations], dtype=float),
+        fault_labels=[fault[4] for fault in faults],
+        coherence_labels=[coherence[5] for coherence in coherences],
+        coherence_signs=np.array(signs, dtype=float),
     )
 
 
 def _kraus_terms(event: KrausChannel, nqubits: int):
     """
-    A Kraus channel as full-width ``[(pauli, probability)]`` for the diagonal
-    of its process matrix and ``[(A, B, chi[A, B])]`` for each pair of
-    distinct Paulis with a nonzero off-diagonal entry, ``A`` before ``B``.
+    A Kraus channel as full-width ``[(pauli, probability, A)]`` for the
+    diagonal of its process matrix and ``[(A, B, chi[A, B], (a, b))]`` for each
+    pair of distinct Paulis with a nonzero off-diagonal entry, ``A`` before
+    ``B``; the lower-case labels are the event's own, on its qubits.
     """
     if max(event.qubits, default=-1) >= nqubits:
         raise ValueError(
@@ -591,7 +616,7 @@ def _kraus_terms(event: KrausChannel, nqubits: int):
     for (a, b), value in event.chi.items():
         if a == b:
             if set(a) != {"I"}:
-                terms.append((full(a), float(value.real)))
+                terms.append((full(a), float(value.real), a))
         elif a < b:
-            pairs.append((full(a), full(b), complex(value)))
+            pairs.append((full(a), full(b), complex(value), (a, b)))
     return terms, pairs

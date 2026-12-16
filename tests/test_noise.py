@@ -14,6 +14,7 @@ import mpstab.models.noise
 from mpstab import HSMPO
 from mpstab.engines import NativeTensorNetworkEngine, QuimbEngine
 from mpstab.engines.tensor_networks._core import kernels
+from mpstab.hamiltonians import pauli_terms
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
 from mpstab.models.noise import (
     AmplitudeDampingError,
@@ -33,7 +34,12 @@ from mpstab.models.noise.events import (
     NoiseEvent,
     PauliChannel,
 )
-from mpstab.models.noise.heisenberg import heisenberg_expectation, noise_budget
+from mpstab.models.noise.heisenberg import (
+    NoiseGradient,
+    heisenberg_expectation,
+    noise_budget,
+    noise_gradient,
+)
 from mpstab.models.noise.mc_noise_estimator import (
     PILOT_SAMPLES,
     _ControlVariates,
@@ -409,6 +415,7 @@ def _docstring_examples():
     ]
     objects += [compile_noise, noisy_expectation, heisenberg_expectation]
     objects += [noise_budget, HSMPO.noise_budget]
+    objects += [noise_gradient, NoiseGradient.derivative]
     objects += [CompiledNoise.fold_observable_faults]
     objects += [kernels.operator_channel, kernels.operator_sandwiches]
     objects += [kernels.operator_trace_product]
@@ -1443,3 +1450,116 @@ def test_hsmpo_noise_budget_with_readout():
     assert budget.mean == pytest.approx(value.mean, abs=1e-12)
     events = noise.events(ansatz.circuit)
     assert all(0 <= e < len(events) for e in budget.location_event)
+
+
+# -- Gradients with respect to every noise parameter ------------------------------
+
+GRADIENT_OBSERVABLES = [OBSERVABLE, "ZZIII", "IIIXZ", {"IXYII": 0.5, "IIIIZ": -1.0}]
+
+
+def _damping(after_gate, qubit, gamma):
+    kraus = (
+        np.array([[1, 0], [0, np.sqrt(1 - gamma)]]),
+        np.array([[0, np.sqrt(gamma)], [0, 0]]),
+    )
+    return KrausChannel(after_gate, (qubit,), kraus)
+
+
+def _gradient_events(circuit):
+    """Every kind of event, on a kicked Ising circuit."""
+    events = []
+    for g, gate in enumerate(circuit.queue):
+        q = gate.qubits[0]
+        events.append(PauliChannel(g, (q,), {"X": 0.003, "Z": 0.006 + 0.001 * q}))
+        if len(gate.qubits) == 2:
+            a, b = sorted(gate.qubits)
+            generator = "I" * a + "Z" + "I" * (b - a - 1) + "Z" + "I" * (4 - b)
+            events.append(CoherentRotation(g, generator, 0.03))
+            events.append(_damping(g, b, 0.02 + 0.002 * b))
+    return events
+
+
+@pytest.mark.parametrize("segment", [None, 1, 7, 10**6])
+def test_noise_gradient_matches_budget_for_every_observable(segment):
+    """One shared forward pass gives each observable what its own pass does."""
+    circuit = _kicked_ising().circuit
+    events = _gradient_events(circuit)
+    hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    compiled = compile_noise(hsmpo, events)
+    gradients = noise_gradient(
+        compiled, GRADIENT_OBSERVABLES, coefficients=True, segment=segment
+    )
+    for observable, gradient in zip(GRADIENT_OBSERVABLES, gradients):
+        budget = noise_budget(compiled, observable)
+        assert gradient.mean == pytest.approx(budget.mean, abs=1e-10)
+        whole = heisenberg_expectation(compiled, observable, light_cone=False)
+        assert gradient.mean == pytest.approx(whole.mean, abs=1e-8)
+        for source, derivative in zip(budget.rotation_source, budget.rotation_gradient):
+            if source >= 0:
+                found = gradient.gates.get(int(source), 0.0)
+            else:
+                found = gradient.events.get(int(-1 - source), 0.0)
+            # Both meet a forward density matrix, here over a wider cone.
+            assert found == pytest.approx(derivative, abs=1e-8)
+        _, terms = pauli_terms(observable, 5)
+        assert set(gradient.coefficients) == set(terms)
+        # From the forward density matrix, which keeps weight below roundoff
+        # (test_split_passes_match_density_matrix).
+        assert gradient.mean == pytest.approx(
+            sum(c * gradient.coefficients[p] for p, c in terms.items()), abs=1e-7
+        )
+
+
+def test_noise_gradient_events_match_finite_differences():
+    circuit = _kicked_ising().circuit
+    events = _gradient_events(circuit)
+    hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    (gradient,) = noise_gradient(compile_noise(hsmpo, events), [OBSERVABLE])
+    step = 1e-5
+
+    def value(e, event):
+        return _mpo_value(circuit, events[:e] + [event] + events[e + 1 :], OBSERVABLE)
+
+    checked = {PauliChannel: 0, CoherentRotation: 0, KrausChannel: 0}
+    for e, event in enumerate(events):
+        kind = type(event)
+        if e not in gradient.events or checked[kind] == 3:
+            continue
+        if kind is PauliChannel:
+            shifted = [
+                replace(event, probs={**event.probs, "Z": event.probs["Z"] + s})
+                for s in (step, -step)
+            ]
+            change = {"Z": 1.0}
+        elif kind is CoherentRotation:
+            shifted = [replace(event, angle=event.angle + s) for s in (step, -step)]
+            change = 1.0
+        else:
+            gamma = abs(event.kraus[1][0, 1]) ** 2
+            shifted = [
+                _damping(event.after_gate, event.qubits[0], gamma + s)
+                for s in (step, -step)
+            ]
+            plus, minus = shifted[0].chi, shifted[1].chi
+            change = {
+                (a if a == b else (a, b)): (plus[a, b] - minus[a, b]) / (2 * step)
+                for a, b in plus
+                if a < b or a == b != "I"
+            }
+        expected = (value(e, shifted[0]) - value(e, shifted[1])) / (2 * step)
+        found = gradient.derivative(events={e: change})
+        assert found == pytest.approx(expected, abs=1e-7)
+        checked[kind] += 1
+    assert list(checked.values()) == [3, 3, 3]
+
+
+def test_noise_gradient_leaves_out_what_cannot_reach():
+    circuit = _kicked_ising().circuit
+    events = _gradient_events(circuit)
+    hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    compiled = compile_noise(hsmpo, events)
+    near, far = noise_gradient(compiled, ["ZIIII", OBSERVABLE])
+    (alone,) = noise_gradient(compiled, ["ZIIII"])
+    assert set(near.events) < set(far.events)
+    assert near.events.keys() == alone.events.keys()
+    assert near.mean == pytest.approx(alone.mean, abs=1e-12)
