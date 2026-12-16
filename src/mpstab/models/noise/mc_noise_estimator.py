@@ -1,8 +1,8 @@
 """Noisy expectation values as averages over sign patterns of the rotation chain.
 
 Every set of faults maps to a sign pattern over the dressed rotations and the
-observable terms (:mod:`mpstab.models.noise.compile`), so the noisy expectation
-value of Pauli noise is a probability-weighted average of noiseless HSMPO
+observable terms (:mod:`mpstab.models.noise.compile`), so the noisy expectation value
+of Pauli noise is a probability-weighted average of noiseless HSMPO
 expectation values with some angles negated. A coherence ``(A, B)`` of a
 non-Pauli channel flips the ket's and the bra's angles differently, and
 contributes the transition amplitude ``<phi_B| B' O A' |phi_A>`` between the
@@ -10,48 +10,38 @@ two patterns with the complex weight ``chi[A, B]``.
 
 The sum over configurations is stratified by the number ``k`` of locations
 that do something, each configuration weighted by the product of its entries:
-the no-fault probability, a fault's probability, or a coherence's complex
+the no-fault probability, a fault's probability or a coherence's complex
 weight.
 
-- ``k = 0`` is the noiseless value;
-- ``k = 1`` is summed exactly;
+- ``k = 0`` and ``k = 1`` are summed exactly;
 - ``k >= 2`` is sampled from its conditional distribution, with coherences
   drawn by ``|chi|`` and their phases carried as a weight, and its mean is
-  multiplied by the total weight of that stratum. Each sample is compared
-  with two models of its configuration built from the ``k = 1`` values, an
-  additive and a multiplicative one, whose sums over the stratum are known
-  in closed form, so that only the residual is sampled (control variates).
+  multiplied by the total weight of that stratum.
 
-For Pauli noise the weights are probabilities. Coherences
-make them a quasi-probability, whose total exceeds 1 by about their summed
-``|chi|``.
+For Pauli noise the weights are probabilities. Coherences make them a
+quasi-probability, whose total exceeds 1 by about their summed ``|chi|``.
 
 Before any of this, the circuit is restricted to the light cone of the
 observable and the coherences
-(:meth:`~mpstab.models.noise.CompiledNoise.restricted_to`), and commuting
-rotations are reordered so that the MPS orthogonality center moves little.
-Every quantity is then a job: a ket pattern, a bra pattern and the Paulis
-acting on each. Jobs with the same pattern on both sides are expectation
-values on one MPS; the others are transition amplitudes between two,
-computed once per pair of orientations. Both are evaluated along chains of
-MPS checkpoints shared between patterns with a common prefix.
+(:meth:`~mpstab.models.noise.CompiledNoise.restricted_to`): rotations that cannot
+affect them are dropped, and so are faults that then do nothing. Patterns are
+deduplicated, then evaluated in lexicographic order, each one restarting from
+the MPS checkpoint before its first rotation that differs from the previous
+pattern; the bra of a transition branches off the ket's checkpoint at their
+first difference.
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
-import stim
 
+from mpstab.engines.tensor_networks._core import kernels
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.noise.compile import CompiledNoise
-from mpstab.pauli import anticommutation
-
-#: Smallest ``|<O_t>|`` of the noiseless circuit for which a term gets the
-#: multiplicative model: ratios to a vanishing value carry no information.
-_PRODUCT_FLOOR = 1e-3
+from mpstab.pauli import POWERS_OF_I, multiply_codes, pauli_codes, pauli_labels
 
 
 @dataclass
@@ -61,8 +51,8 @@ class NoisyExpectation:
 
     Attributes:
         mean: the noisy expectation value.
-        stderr: its standard error, from the sampled ``k >= 2`` stratum. Zero
-            when nothing was sampled.
+        stderr: its standard error, from the sampled ``k >= 2`` stratum only:
+            the lower strata are exact. Zero when nothing was sampled.
         n_patterns: distinct rotation sign patterns evaluated on the MPS as
             expectation values.
         fidelities: truncation fidelity of the MPS of each of those patterns,
@@ -70,16 +60,20 @@ class NoisyExpectation:
             a norm.
         stratum_weights: total weight of the configurations with ``k = 0``,
             ``k = 1`` and ``k >= 2`` locations doing something, counting only
-            the faults and coherences that can affect the observable.
-            For Pauli noise these are probabilities summing to 1;
-            coherences count with ``|chi|``.
+            the faults and coherences that can affect the observable. For Pauli
+            noise these are probabilities summing to 1; coherences count with
+            ``|chi|``.
         n_samples: configurations sampled for the ``k >= 2`` stratum.
-        n_transitions: transition amplitudes evaluated, each one paired with
-            its conjugate.
-        control_coefficients: weights of the additive and multiplicative
-            control variates fitted on the ``k >= 2`` samples.
-        variance_reduction: variance of the raw ``k >= 2`` samples over that
-            of their residuals after the control variates.
+        n_transitions: transition amplitudes evaluated for coherences, exact
+            and sampled.
+        operator_bond: largest bond dimension of the Heisenberg-evolved
+            observable, with ``first_order="adjoint"``; ``0`` otherwise.
+        operator_fidelity: squared Frobenius norm of that operator after the
+            backward pass over the one it started from. Conjugation by a
+            rotation preserves it, so only truncation lowers it; ``nan``
+            without a backward pass.
+        variance_reduction: variance of the ``k >= 2`` samples over that of
+            their residuals after the control variates; ``1`` without them.
     """
 
     mean: float
@@ -89,7 +83,8 @@ class NoisyExpectation:
     stratum_weights: tuple[float, float, float]
     n_samples: int
     n_transitions: int = 0
-    control_coefficients: tuple[float, ...] = ()
+    operator_bond: int = 0
+    operator_fidelity: float = float("nan")
     variance_reduction: float = 1.0
 
 
@@ -100,6 +95,11 @@ def noisy_expectation(
     seed: int | None = None,
     light_cone: bool = True,
     n_workers: int = 1,
+    fold_observable_faults: bool = False,
+    first_order: str = "replay",
+    operator_bond: int | None = None,
+    control_variates: bool = False,
+    target_stderr: float | None = None,
 ) -> NoisyExpectation:
     """
     Expectation value of ``observable`` on the noisy circuit.
@@ -111,20 +111,51 @@ def noisy_expectation(
         n_samples: configurations to sample for the ``k >= 2`` stratum. With
             ``0`` that stratum is dropped, which biases the mean by at most
             ``stratum_weights[2]`` times the sum of the absolute coefficients.
-            Each sample is compared with the additive and multiplicative
-            models of its configuration, whose exact sums are added back
-            (control variates): unbiased up to ``O(1 / n_samples)`` from
-            fitting their two coefficients, with a standard error shrunk by
-            how well the models predict the samples.
         seed: seed of the sampler.
         light_cone: restrict the circuit to the observable's light cone first.
             This is exact, and it leaves fewer rotations per pattern and fewer
             faults, so a smaller ``k >= 2`` weight and a smaller standard error.
             Turn it off only to compare against the unrestricted computation.
-        n_workers: processes evaluating sign patterns and transition
-            amplitudes. The jobs are split into contiguous blocks, so the result
-            is identical for any value; each extra process costs a start-up of
-            about a second, so it pays off only for large runs.
+        n_workers: processes evaluating the sign patterns of Pauli faults. The
+            distinct patterns are split into contiguous blocks, so the result is
+            identical for any value; each extra process costs a start-up of
+            about a second, so it pays off only when there are many patterns or
+            the MPS is large. Transition amplitudes are evaluated in this
+            process. Workers start the way the tensor-network engine asks
+            (:attr:`~mpstab.engines.TensorNetworkEngine.process_start_method`):
+            ``"spawn"`` for a GPU engine, which needs the calling script's
+            ``if __name__ == "__main__":`` guard.
+        fold_observable_faults: integrate out exactly the locations whose
+            faults only flip observable signs
+            (:meth:`~mpstab.models.noise.CompiledNoise.fold_observable_faults`),
+            before stratifying. This lowers the ``k >= 2`` weight and the
+            standard error; ``stratum_weights`` then count the remaining
+            locations only.
+        first_order: how the ``k = 1`` stratum is evaluated. ``"replay"``
+            re-evolves the chain from the fault's position for every fault
+            pattern, ``O(L R)`` rotations for ``L`` locations and ``R``
+            rotations. ``"adjoint"`` evolves the state forward once, keeping
+            it at every location, and the dressed observable backward once as
+            an MPO, ``H_t = T_t^dag O T_t`` with ``T_t`` the rest of the chain;
+            a fault ``P'`` at position ``t`` is then ``<psi_t| P' H_t P'
+            |psi_t>`` and a coherence ``<psi_t| B' H_t A' |psi_t>``, which is
+            ``O(L + R)``. It needs an engine with a site view and falls back
+            to ``"replay"`` otherwise. The two agree up to truncation.
+        operator_bond: bond cap of the backward-evolved observable with
+            ``first_order="adjoint"``; ``None`` uses the surrogate's
+            ``max_bond_dimension``.
+        control_variates: compare each ``k >= 2`` sample with two models of
+            its value built from the ``k = 1`` values, an additive one over
+            its faults and a multiplicative one over its faults and
+            coherences, whose sums over the stratum are known in closed form,
+            and sample only the residual. The models' weights are fitted on
+            the samples, which biases the mean by ``O(1 / n_samples)``, far
+            below the standard error.
+        target_stderr: stop sampling once the standard error should reach
+            this value: the variance is estimated on a first batch of
+            :data:`PILOT_SAMPLES` samples and only as many more are drawn as
+            it needs, with ``n_samples`` as the most. ``None`` draws
+            ``n_samples``.
 
     Returns:
         The :class:`NoisyExpectation`.
@@ -150,86 +181,365 @@ def noisy_expectation(
     """
     constant, terms = pauli_terms(observable, compiled.nqubits)
     dressed = compiled.dress_observables(terms)
+    coefficients = np.array(list(terms.values()), dtype=float)
     if light_cone:
         compiled = compiled.restricted_to([pauli for pauli, _ in dressed])
-    compiled = _sweep_ordered(compiled)
-    weights_per_term = np.append(list(terms.values()), constant).astype(complex)
-    rng = np.random.default_rng(seed)
-
-    null = 1.0 - compiled.location_probs
-    mass = compiled.location_probs + compiled.coherence_mass
-    tails = _tail_weights(mass, null)
-    items = _OrderOne(compiled, _leave_one_out_products(null), dressed)
-    weights = (float(np.prod(null)), float(items.weight.sum()), float(tails[0, 2]))
-
-    jobs = _Jobs(compiled, dressed)
-    base_job = jobs.add_diagonal(np.zeros(len(compiled.generators), bool), ())
-    item_jobs = {i: items.jobs(i, jobs) for i in range(len(items.weight))}
-
-    if n_samples > 0 and weights[2] > 0:
-        samples = _sample_two_or_more(compiled, tails, n_samples, rng)
-        expansions = [_expand(compiled, actions, jobs) for actions in samples.actions]
-    else:
-        n_samples, samples, expansions = 0, None, []
-
-    values, fidelities, n_transitions = jobs.evaluate(n_workers)
-    v0 = np.real(values[base_job])
-
-    def combine(expansion):
-        return sum(c * values[j] for j, c in expansion)
-
-    vectors = {i: combine(expansion) for i, expansion in item_jobs.items()}
-
-    # k = 0 and k = 1.
-    mean = weights[0] * float(v0 @ np.real(weights_per_term))
-    mean += sum(
-        items.weight[i] * float(np.real(v @ weights_per_term))
-        for i, v in vectors.items()
-    )
-    variance = 0.0
-
-    # k >= 2.
-    fitted, reduction = (), 1.0
-    if n_samples > 0:
-        sampled = np.array(
-            [
-                float(np.real(phase * (combine(expansion) @ weights_per_term)))
-                for phase, expansion in zip(samples.phase, expansions)
-            ]
+    if fold_observable_faults:
+        compiled, factors = compiled.fold_observable_faults(
+            [pauli for pauli, _ in dressed]
         )
-        estimate = sampled.mean()
-        spread = sampled.var(ddof=1) if n_samples > 1 else 0.0
-        if n_samples > 3:
-            models = _Models(
-                compiled, items, vectors, values, v0, null, weights_per_term
-            )
-            controls = np.array(
-                [
-                    models.sample(actions, phase)
-                    for actions, phase in zip(samples.actions, samples.phase)
-                ]
-            )
-            expected = models.stratum_sums() / weights[2]
-            estimate, residual, fitted = _regress(sampled, controls, expected)
-            reduction = spread / residual if residual > 0 else float("inf")
-            spread = residual
+        coefficients = coefficients * factors
+    observable_flips = compiled.observable_flips([pauli for pauli, _ in dressed])
+
+    null, order_one, coherence_one, tails, weights = _strata(compiled)
+
+    if first_order not in ("replay", "adjoint"):
+        raise ValueError(f"first_order={first_order!r}: use 'replay' or 'adjoint'.")
+    adjoint = (
+        first_order == "adjoint"
+        and compiled.hsmpo.tn_engine.has_site_view
+        and compiled.location_position is not None
+    )
+
+    n_rotations, n_terms = len(compiled.generators), len(terms)
+    n_faults = len(compiled.fault_probs)
+    n_coherences = len(compiled.coherence_weights)
+    rng = np.random.default_rng(seed)
+    sampling = n_samples > 0 and weights[2] > 0
+    first_batch = n_samples if target_stderr is None else min(n_samples, PILOT_SAMPLES)
+    if sampling:
+        samples = _sample_two_or_more(
+            compiled, observable_flips, tails, first_batch, rng
+        )
+    else:
+        samples = _Samples.empty(n_rotations, n_terms)
+
+    # One pass of the chains for the noiseless pattern, each single fault and
+    # coherence (unless the backward pass gives them) and the first samples.
+    single = slice(0, 0) if adjoint else slice(None)
+    first_jobs = [
+        (
+            compiled.ket_flips[c],
+            compiled.bra_flips[c],
+            [compiled.coherence_ket[c]],
+            [compiled.coherence_bra[c]],
+        )
+        for c in range(0 if adjoint else n_coherences)
+    ]
+    patterns, observable_patterns, jobs = _sample_rows(samples)
+    outcomes, transitions, fidelities = _evaluate(
+        compiled,
+        dressed,
+        coefficients,
+        constant,
+        n_workers,
+        np.vstack([np.zeros((1, n_rotations), bool), compiled.flips[single], patterns]),
+        np.vstack(
+            [
+                np.zeros((1, n_terms), bool),
+                observable_flips[single],
+                observable_patterns,
+            ]
+        ),
+        first_jobs + jobs,
+    )
+    noiseless = outcomes[0]
+    lead = 1 + (0 if adjoint else n_faults)
+    backward = {}
+    if adjoint:
+        fault_values, coherence_values, backward = _first_order_values(
+            compiled, dressed, coefficients, constant, operator_bond
+        )
+    else:
+        fault_values = outcomes[1:lead]
+        coherence_values = transitions[:n_coherences]
+    sampled = _sampled_values(samples, outcomes[lead:], transitions[len(first_jobs) :])
+    n_transitions = len(first_jobs) + len(jobs) + (n_coherences if adjoint else 0)
+
+    mean = weights[0] * noiseless + order_one @ fault_values
+    mean += float(np.real(coherence_one @ coherence_values))
+    models = None
+    if sampling and control_variates:
+        models = _ControlVariates(
+            compiled, null, noiseless, fault_values, coherence_values, weights[2]
+        )
+
+    def stratum(samples, sampled):
+        """Mean and variance of one sample of the ``k >= 2`` stratum."""
+        if models is not None and len(sampled) > 3:
+            return _regress(sampled, models.controls(samples), models.expected)
+        spread = sampled.var(ddof=1) if len(sampled) > 1 else 0.0
+        return float(sampled.mean()), float(spread), np.zeros(0)
+
+    stderr, reduction = 0.0, 1.0
+    if sampling:
+        estimate, variance, _ = stratum(samples, sampled)
+        if target_stderr is not None and len(sampled) > 1:
+            needed = int(np.ceil(weights[2] ** 2 * variance / target_stderr**2))
+            extra = min(needed, n_samples) - len(sampled)
+            if extra > 0:
+                more = _sample_two_or_more(
+                    compiled, observable_flips, tails, extra, rng
+                )
+                patterns, observable_patterns, jobs = _sample_rows(more)
+                values, amplitudes, more_fidelities = _evaluate(
+                    compiled,
+                    dressed,
+                    coefficients,
+                    constant,
+                    n_workers,
+                    patterns,
+                    observable_patterns,
+                    jobs,
+                )
+                samples = samples.extended(more)
+                sampled = np.concatenate(
+                    [sampled, _sampled_values(more, values, amplitudes)]
+                )
+                fidelities = np.concatenate([fidelities, more_fidelities])
+                n_transitions += len(jobs)
+                estimate, variance, _ = stratum(samples, sampled)
         mean += weights[2] * estimate
-        variance += weights[2] ** 2 * spread / n_samples
+        stderr = weights[2] * np.sqrt(variance / len(sampled))
+        plain = sampled.var(ddof=1) if len(sampled) > 1 else 0.0
+        reduction = plain / variance if variance > 0 else float("inf")
 
     return NoisyExpectation(
-        mean=float(mean),
-        stderr=float(np.sqrt(variance)),
+        mean=float(np.real(mean)),
+        stderr=float(stderr),
         n_patterns=len(fidelities),
         fidelities=fidelities,
         stratum_weights=weights,
-        n_samples=n_samples,
+        n_samples=len(sampled) if sampling else 0,
         n_transitions=n_transitions,
-        control_coefficients=tuple(float(c) for c in fitted),
         variance_reduction=float(reduction),
+        **backward,
     )
 
 
-# -- Weights -------------------------------------------------------------------------
+def _strata(compiled: CompiledNoise):
+    """
+    ``(null, order_one, coherence_one, tails, weights)``: each location's
+    no-fault weight, the ``k = 1`` weight of each fault and of each coherence
+    (both orientations), the tail weights of :func:`_tail_weights` and the
+    three stratum weights of :class:`NoisyExpectation`.
+    """
+    null = 1.0 - compiled.location_probs
+    mass = compiled.location_probs + compiled.coherence_mass
+    leave_one_out = _leave_one_out_products(null)
+    order_one = compiled.fault_probs * leave_one_out[compiled.fault_location]
+    coherence_one = (
+        2 * compiled.coherence_weights * leave_one_out[compiled.coherence_location]
+    )
+    tails = _tail_weights(mass, null)
+    weights = (
+        float(np.prod(null)),
+        float(order_one.sum() + np.abs(coherence_one).sum()),
+        float(tails[0, 2]),
+    )
+    return null, order_one, coherence_one, tails, weights
+
+
+def _sample_rows(samples: _Samples):
+    """
+    The rotation and observable sign patterns of the samples without
+    coherences, and the transition jobs of the others.
+    """
+    diagonal = ~samples.coherent
+    jobs = [
+        (samples.ket[s], samples.bra[s], *samples.operators[s])
+        for s in np.flatnonzero(samples.coherent)
+    ]
+    return samples.ket[diagonal], samples.observable[diagonal], jobs
+
+
+def _evaluate(
+    compiled, dressed, coefficients, constant, n_workers, patterns, observable, jobs
+):
+    """
+    ``(outcomes, transitions, fidelities)``: the observable's value for each
+    rotation and observable sign pattern, and the transition amplitude of
+    each job.
+    """
+    if len(patterns) == 0:
+        values, fidelities = np.zeros((0, len(dressed))), np.zeros(0)
+    else:
+        values, fidelities = _pattern_values(compiled, patterns, dressed, n_workers)
+    outcomes = constant + ((1.0 - 2.0 * observable) * values) @ coefficients
+    transitions = _transition_values(compiled, jobs, dressed, coefficients, constant)
+    return outcomes, transitions, fidelities
+
+
+def _sampled_values(samples: _Samples, outcomes, transitions) -> np.ndarray:
+    """Each sample's value: its outcome, or its phase times its transition."""
+    sampled = np.empty(len(samples.coherent))
+    sampled[~samples.coherent] = outcomes
+    sampled[samples.coherent] = np.real(samples.phase[samples.coherent] * transitions)
+    return sampled
+
+
+def _first_order_values(compiled, dressed, coefficients, constant, operator_bond):
+    """
+    The ``k = 1`` stratum by one forward and one backward pass.
+
+    The state is evolved along the chain once, keeping a checkpoint at every
+    position with a location (a shallow copy, as the kernels replace site
+    arrays rather than write into them). The dressed observable, its constant
+    included, is then built as an MPO and conjugated backward by each
+    rotation, ``H_t = R_t^dag H_{t+1} R_t``; at each position the faults and
+    coherences there are contracted with it,
+    :func:`~mpstab.engines.tensor_networks._core.kernels.operator_sandwiches`.
+
+    Returns:
+        ``(fault values, coherence values, backward)``: the outcome of each
+        fault, the transition amplitude of each coherence and the
+        :class:`NoisyExpectation` fields of the backward pass.
+    """
+    hsmpo = compiled.hsmpo
+    engine = hsmpo.tn_engine
+    linalg, cutoff = engine.linalg, engine.truncation_cutoff
+    n = compiled.nqubits
+    if operator_bond is None:
+        operator_bond = hsmpo.max_bond_dimension
+    fault_position = compiled.location_position[compiled.fault_location]
+    coherence_position = compiled.location_position[compiled.coherence_location]
+    needed = set(fault_position.tolist()) | set(coherence_position.tolist())
+    fault_values = np.zeros(len(compiled.fault_probs))
+    coherence_values = np.zeros(len(compiled.coherence_weights), dtype=complex)
+    if not needed:
+        return fault_values, coherence_values, {}
+    earliest = min(needed)
+
+    arrays, center = engine.site_arrays(hsmpo.initial_mps())
+    checkpoints = {0: list(arrays)} if 0 in needed else {}
+    for j, (generator, angle) in enumerate(zip(compiled.generators, compiled.angles)):
+        center = kernels.pauli_rotation(
+            arrays, center, generator, angle, hsmpo.max_bond_dimension, cutoff, linalg
+        )
+        if j + 1 in needed:
+            checkpoints[j + 1] = list(arrays)
+
+    paulis = [pauli for pauli, _ in dressed] + ["I" * n]
+    weights = np.append(
+        coefficients * np.array([sign for _, sign in dressed], dtype=float), constant
+    )
+    operator, operator_center = kernels.pauli_sum_operator(
+        paulis, weights, operator_bond, cutoff, linalg
+    )
+    initial_norm = kernels.squared_norm(operator, operator_center, linalg)
+    largest = max(site.shape[2] for site in operator)
+
+    for t in range(len(compiled.generators), -1, -1):
+        if t in checkpoints:
+            faults = np.flatnonzero(fault_position == t)
+            coherences = np.flatnonzero(coherence_position == t)
+            pairs = [(compiled.fault_paulis[f],) * 2 for f in faults] + [
+                (compiled.coherence_ket[c], compiled.coherence_bra[c])
+                for c in coherences
+            ]
+            values = kernels.operator_sandwiches(
+                checkpoints.pop(t), operator, pairs, linalg
+            )
+            fault_values[faults] = values[: len(faults)].real
+            coherence_values[coherences] = values[len(faults) :]
+        if t > earliest:
+            operator_center = kernels.operator_conjugation(
+                operator,
+                operator_center,
+                compiled.generators[t - 1],
+                float(compiled.angles[t - 1]),
+                operator_bond,
+                cutoff,
+                linalg,
+            )
+            largest = max(largest, max(site.shape[2] for site in operator))
+    final_norm = kernels.squared_norm(operator, operator_center, linalg)
+    backward = {
+        "operator_bond": int(largest),
+        "operator_fidelity": final_norm / initial_norm if initial_norm else 1.0,
+    }
+    return fault_values, coherence_values, backward
+
+
+#: Samples drawn before the variance is estimated, with ``target_stderr``.
+PILOT_SAMPLES = 64
+
+
+class _ControlVariates:
+    """
+    Two models of a ``k >= 2`` sample's value built from the ``k = 1`` values
+    ``f_e`` of its faults and coherences and the noiseless value ``v0``, with
+    their exact means over the stratum:
+
+    - additive, ``v0 + sum_e (f_e - v0)`` for a sample of faults only, zero
+      for one with a coherence;
+    - multiplicative, ``v0 prod_e (f_e / v0)``, times the sample's phase,
+      with a swapped coherence's ratio conjugated. Its stratum sum factorizes
+      over locations; it is left out when ``v0`` is zero.
+
+    Both sums are polynomials in the per-location weights, evaluated with the
+    recursion of :func:`_tail_weights` so they stay accurate at weak noise.
+    """
+
+    def __init__(self, compiled, null, v0, fault_values, coherence_values, total):
+        self.v0 = float(v0)
+        self.delta = np.asarray(fault_values, dtype=float) - self.v0
+        scale = self.v0 if abs(self.v0) > 1e-12 else np.inf
+        self.fault_ratio = np.asarray(fault_values, dtype=float) / scale
+        self.coherence_ratio = np.asarray(coherence_values, dtype=complex) / scale
+
+        n_locations = len(null)
+        probs, location = compiled.fault_probs, compiled.fault_location
+        fault_mass = np.bincount(location, weights=probs, minlength=n_locations)
+        others = _leave_one_out_products(null + fault_mass) - _leave_one_out_products(
+            null
+        )
+        additive = self.v0 * _tail_weights(fault_mass, null)[0, 2]
+        additive += float(probs * self.delta @ others[location])
+        ratio_mass = np.bincount(
+            location, weights=probs * self.fault_ratio, minlength=n_locations
+        ) + np.bincount(
+            compiled.coherence_location,
+            weights=2 * np.real(compiled.coherence_weights * self.coherence_ratio),
+            minlength=n_locations,
+        )
+        multiplicative = self.v0 * _tail_weights(ratio_mass, null)[0, 2]
+        #: Mean of each model over the samples' distribution.
+        self.expected = np.array([additive, multiplicative]) / total
+
+    def controls(self, samples: _Samples) -> np.ndarray:
+        """The two models' values for each sample, shape ``(n_samples, 2)``."""
+        controls = np.zeros((len(samples.actions), 2))
+        for s, (actions, phase) in enumerate(zip(samples.actions, samples.phase)):
+            ratio = 1.0 + 0j
+            for index, swapped in actions:
+                if index >= 0:
+                    ratio *= self.fault_ratio[index]
+                else:
+                    r = self.coherence_ratio[-1 - index]
+                    ratio *= np.conj(r) if swapped else r
+            controls[s, 1] = np.real(phase * self.v0 * ratio)
+            if all(index >= 0 for index, _ in actions):
+                members = [index for index, _ in actions]
+                controls[s, 0] = self.v0 + self.delta[members].sum()
+        return controls
+
+
+def _regress(values: np.ndarray, controls: np.ndarray, expected: np.ndarray):
+    """
+    Mean of ``values`` corrected by controls of known means ``expected``,
+    ``mean(values - controls @ beta) + expected @ beta`` with ``beta`` the
+    least-squares fit, as ``(estimate, residual variance, beta)``.
+    """
+    usable = controls.std(axis=0) > 0
+    beta = np.zeros(controls.shape[1])
+    if usable.any() and len(values) > usable.sum() + 2:
+        centered = controls[:, usable] - controls[:, usable].mean(axis=0)
+        beta[usable] = np.linalg.lstsq(centered, values - values.mean(), rcond=None)[0]
+    residual = values - controls @ beta
+    dof = max(len(values) - 1 - int(usable.sum()), 1)
+    variance = float(((residual - residual.mean()) ** 2).sum() / dof)
+    return float(residual.mean() + expected @ beta), variance, beta
 
 
 def _leave_one_out_products(values: np.ndarray) -> np.ndarray:
@@ -258,200 +568,205 @@ def _tail_weights(mass: np.ndarray, null: np.ndarray) -> np.ndarray:
     return tails
 
 
-def _two_or_more(active: np.ndarray, null: np.ndarray) -> np.ndarray:
+@dataclass
+class _Samples:
     """
-    Sum over the configurations with at least two acting locations of
-    ``prod_l (null_l or active[l])``, for ``active`` of shape ``(L, ...)``
-    with signed or complex entries: the recursion of :func:`_tail_weights`.
-    """
-    shape = active.shape[1:]
-    t0 = np.ones(shape, complex)
-    t1, t2 = np.zeros(shape, complex), np.zeros(shape, complex)
-    for l in range(len(null) - 1, -1, -1):
-        a, q = active[l], null[l]
-        t0, t1, t2 = (a + q) * t0, a * t0 + q * t1, a * t1 + q * t2
-    return t2
+    Configurations sampled from the ``k >= 2`` stratum.
 
-
-# -- The k = 1 stratum ----------------------------------------------------------------
-
-
-class _OrderOne:
-    """
-    The entries of the ``k = 1`` stratum: each fault and each coherence (both
-    orientations, as ``2 Re``), with its weight (its own times the no-fault
-    probability of every other location), and each fault's observable signs.
+    ``ket`` and ``bra`` are their rotation sign patterns and ``observable``
+    the observable sign flips of their faults. A sample with a coherence
+    (``coherent``) has a complex ``phase`` and its Paulis in ``operators``:
+    ``(ket Paulis, bra Paulis)`` in circuit order, faults included.
+    ``actions`` lists, for every sample, what acted, in circuit order, as
+    ``(index, swapped)``: a fault's index, or ``-1 - c`` for coherence ``c``.
     """
 
-    def __init__(self, compiled: CompiledNoise, leave_one_out: np.ndarray, dressed):
-        self.compiled = compiled
-        faults = compiled.fault_probs * leave_one_out[compiled.fault_location]
-        coherences = (
-            2
-            * np.abs(compiled.coherence_weights)
-            * leave_one_out[compiled.coherence_location]
+    ket: np.ndarray
+    bra: np.ndarray
+    observable: np.ndarray
+    coherent: np.ndarray
+    phase: np.ndarray
+    operators: dict[int, tuple[list[str], list[str]]]
+    actions: list = field(default_factory=list)
+
+    def extended(self, other: _Samples) -> _Samples:
+        """These samples followed by ``other``'s."""
+        offset = len(self.coherent)
+        return _Samples(
+            ket=np.vstack([self.ket, other.ket]),
+            bra=np.vstack([self.bra, other.bra]),
+            observable=np.vstack([self.observable, other.observable]),
+            coherent=np.concatenate([self.coherent, other.coherent]),
+            phase=np.concatenate([self.phase, other.phase]),
+            operators={
+                **self.operators,
+                **{s + offset: ops for s, ops in other.operators.items()},
+            },
+            actions=self.actions + other.actions,
         )
-        sizes = (len(faults), len(coherences))
-        self.kind = np.repeat([0, 1], sizes)
-        self.index = np.concatenate([np.arange(s) for s in sizes]).astype(int)
-        self.weight = np.concatenate([faults, coherences])
-        # Observable sign of each fault on each term; the constant keeps +1.
-        flips = compiled.observable_flips([p for p, _ in dressed])
-        self.signs = np.ones((len(faults), len(dressed) + 1))
-        self.signs[:, :-1] = 1.0 - 2.0 * flips
-        self.forward = {}  # coherence -> its job in the (A, B) orientation
 
-    def jobs(self, i: int, jobs: _Jobs):
-        """``[(job, coefficient)]`` whose sum is entry ``i``'s value vector."""
-        compiled = self.compiled
-        kind, k = self.kind[i], self.index[i]
-        if kind == 0:
-            pauli = compiled.fault_paulis[k]
-            return [(jobs.add_diagonal(compiled.flips[k], (pauli,)), 1.0)]
-        # Weighted by 2 |chi|: the value is Re(phase T), the mean of the
-        # job and its conjugate with phases conjugate to each other.
-        phase = compiled.coherence_weights[k] / abs(compiled.coherence_weights[k])
-        forward = jobs.add(
-            compiled.ket_flips[k],
-            compiled.bra_flips[k],
-            (compiled.coherence_ket[k],),
-            (compiled.coherence_bra[k],),
+    @classmethod
+    def empty(cls, n_rotations: int, n_terms: int) -> _Samples:
+        return cls(
+            ket=np.zeros((0, n_rotations), dtype=bool),
+            bra=np.zeros((0, n_rotations), dtype=bool),
+            observable=np.zeros((0, n_terms), dtype=bool),
+            coherent=np.zeros(0, dtype=bool),
+            phase=np.ones(0, dtype=complex),
+            operators={},
         )
-        backward = jobs.add(
-            compiled.bra_flips[k],
-            compiled.ket_flips[k],
-            (compiled.coherence_bra[k],),
-            (compiled.coherence_ket[k],),
+
+
+def _sample_two_or_more(compiled, observable_flips, tails, n_samples, rng) -> _Samples:
+    """
+    Sample configurations conditioned on at least two locations doing
+    something.
+
+    Locations are visited in order; each one acts with its weight
+    conditioned on the actions still needed being reachable from the
+    locations left, so every sample is accepted. An acting location picks
+    one of its faults by probability or one of its coherences by ``2 |chi|``,
+    in either orientation with equal odds.
+    """
+    n_locations = len(compiled.location_probs)
+    fault_starts = np.searchsorted(compiled.fault_location, np.arange(n_locations + 1))
+    coherence_starts = np.searchsorted(
+        compiled.coherence_location, np.arange(n_locations + 1)
+    )
+    coherence_mass = 2 * np.abs(compiled.coherence_weights)
+    unit_phase = np.divide(
+        compiled.coherence_weights,
+        np.abs(compiled.coherence_weights),
+        out=np.ones_like(compiled.coherence_weights),
+        where=coherence_mass > 0,
+    )
+    mass = compiled.location_probs + compiled.coherence_mass
+
+    samples = _Samples.empty(compiled.flips.shape[1], observable_flips.shape[1])
+    samples.ket = np.zeros((n_samples, compiled.flips.shape[1]), dtype=bool)
+    samples.bra = samples.ket.copy()
+    samples.observable = np.zeros((n_samples, observable_flips.shape[1]), dtype=bool)
+    samples.coherent = np.zeros(n_samples, dtype=bool)
+    samples.phase = np.ones(n_samples, dtype=complex)
+    counts = np.zeros(n_samples, dtype=int)
+    log = []  # per acting location: (samples, fault index or -1 - coherence, swapped)
+
+    for l in range(n_locations):
+        if mass[l] == 0:
+            continue
+        needed = np.maximum(2 - counts, 0)
+        reachable_after = tails[l + 1, np.maximum(needed - 1, 0)]
+        reachable_now = tails[l, needed]
+        conditional = np.divide(
+            mass[l] * reachable_after,
+            reachable_now,
+            out=np.zeros(n_samples),
+            where=reachable_now > 0,
         )
-        self.forward[int(k)] = forward
-        return [(forward, phase / 2), (backward, np.conj(phase) / 2)]
+        hits = np.flatnonzero(rng.random(n_samples) < conditional)
+        if hits.size == 0:
+            continue
 
+        faults = np.arange(fault_starts[l], fault_starts[l + 1])
+        coherences = np.arange(coherence_starts[l], coherence_starts[l + 1])
+        options = np.concatenate(
+            [compiled.fault_probs[faults], coherence_mass[coherences]]
+        )
+        cumulative = np.cumsum(options)
+        choice = np.searchsorted(
+            cumulative, rng.random(hits.size) * cumulative[-1], side="right"
+        )
+        choice = np.minimum(choice, len(options) - 1)
+        is_fault = choice < len(faults)
+        swapped = rng.random(hits.size) < 0.5
 
-# -- Jobs: what the MPS evaluates --------------------------------------------------------
+        fault_hits, fault = hits[is_fault], faults[choice[is_fault]]
+        samples.ket[fault_hits] ^= compiled.flips[fault]
+        samples.bra[fault_hits] ^= compiled.flips[fault]
+        samples.observable[fault_hits] ^= observable_flips[fault]
 
+        coherence_hits = hits[~is_fault]
+        coherence = coherences[choice[~is_fault] - len(faults)]
+        swap = swapped[~is_fault, None]
+        samples.ket[coherence_hits] ^= np.where(
+            swap, compiled.bra_flips[coherence], compiled.ket_flips[coherence]
+        )
+        samples.bra[coherence_hits] ^= np.where(
+            swap, compiled.ket_flips[coherence], compiled.bra_flips[coherence]
+        )
+        phase = unit_phase[coherence]
+        samples.phase[coherence_hits] *= np.where(swap[:, 0], phase.conj(), phase)
+        samples.coherent[coherence_hits] = True
 
-class _Jobs:
-    """
-    Every expectation value and transition amplitude the estimate needs, each
-    as ``(ket pattern, bra pattern, ket Paulis, bra Paulis)`` with the Paulis
-    in circuit order, deduplicated, and valued as the vector of
-    ``<phi_bra| B^dag O_t A |phi_ket>`` over the observable terms and the
-    constant (normalized by the states' norms).
-    """
+        index = np.empty(hits.size, dtype=int)
+        index[is_fault] = fault
+        index[~is_fault] = -1 - coherence
+        log.append((hits, index, swapped))
+        counts[hits] += 1
 
-    def __init__(self, compiled: CompiledNoise, dressed):
-        self.compiled = compiled
-        n = compiled.nqubits
-        self.observables = [stim.PauliString(p) * int(s) for p, s in dressed]
-        self.observables.append(stim.PauliString(n))
-        self.keys: dict = {}
-        self.specs: list = []
-        self._strings: dict = {}
-
-    def add(self, ket, bra, ket_paulis, bra_paulis) -> int:
-        ket, bra = np.asarray(ket, bool), np.asarray(bra, bool)
-        key = (ket.tobytes(), bra.tobytes(), tuple(ket_paulis), tuple(bra_paulis))
-        if key not in self.keys:
-            self.keys[key] = len(self.specs)
-            self.specs.append(key)
-        return self.keys[key]
-
-    def add_diagonal(self, pattern, paulis) -> int:
-        return self.add(pattern, pattern, paulis, paulis)
-
-    def _product(self, paulis) -> stim.PauliString:
-        if paulis not in self._strings:
-            product = stim.PauliString(self.compiled.nqubits)
-            for pauli in paulis:
-                product = stim.PauliString(pauli) * product
-            self._strings[paulis] = product
-        return self._strings[paulis]
-
-    def _labels(self, ket_paulis, bra_paulis):
-        """Label and phase of ``B^dag O_t A`` for every term."""
-        a = self._product(ket_paulis)
-        b_dagger = self._product(bra_paulis).copy()
-        b_dagger.sign = complex(b_dagger.sign).conjugate()
-        labels, phases = [], []
-        for observable in self.observables:
-            product = b_dagger * observable * a
-            labels.append(str(product).lstrip("+-i").replace("_", "I"))
-            phases.append(complex(product.sign))
-        return labels, np.array(phases)
-
-    def evaluate(self, n_workers: int = 1):
-        """
-        ``(values, fidelities, n_transitions)``: ``values[job]`` the vector of
-        each job, and the fidelities of the states measured as expectation
-        values.
-        """
-        n_rotations = len(self.compiled.generators)
-        values = np.zeros((len(self.specs), len(self.observables)), complex)
-        same, different = {}, {}
-        for job, (ket, bra, kp, bp) in enumerate(self.specs):
-            if ket == bra:
-                same.setdefault(ket, []).append(job)
+    coherent = set(np.flatnonzero(samples.coherent).tolist())
+    samples.actions = [[] for _ in range(n_samples)]
+    for hits, index, swapped in log:
+        for s, i, swap in zip(hits.tolist(), index.tolist(), swapped.tolist()):
+            samples.actions[s].append((i, swap and i < 0))
+            if s not in coherent:
+                continue
+            kets, bras = samples.operators.setdefault(s, ([], []))
+            if i >= 0:
+                kets.append(compiled.fault_paulis[i])
+                bras.append(compiled.fault_paulis[i])
             else:
-                # A transition and its conjugate share one evaluation.
-                canonical, conjugate = min(
-                    ((ket, bra, kp, bp), False), ((bra, ket, bp, kp), True)
+                ket, bra = (
+                    compiled.coherence_ket[-1 - i],
+                    compiled.coherence_bra[-1 - i],
                 )
-                different.setdefault(canonical, []).append((job, conjugate))
-
-        hsmpo = self.compiled.hsmpo
-        args = (
-            hsmpo.tn_engine,
-            hsmpo.initial_mps(),
-            list(self.compiled.generators),
-            np.asarray(self.compiled.angles),
-            hsmpo.max_bond_dimension,
-        )
-
-        def pattern(key):
-            return np.frombuffer(key, dtype=bool, count=n_rotations)
-
-        # Expectation values: one state per pattern, every label it needs.
-        rows, layouts = [], []
-        for key in sorted(same):
-            needed, layout = {}, []
-            for job in same[key]:
-                labels, phases = self._labels(*self.specs[job][2:])
-                slots = [needed.setdefault(label, len(needed)) for label in labels]
-                layout.append((job, slots, phases))
-            rows.append((pattern(key), list(needed)))
-            layouts.append(layout)
-        results = _run(_evaluate_patterns, args, rows, n_workers)
-        for (expvals, _), layout in zip(results, layouts):
-            for job, slots, phases in layout:
-                values[job] = phases * expvals[slots]
-        fidelities = np.array([fidelity for _, fidelity in results])
-
-        # Transitions, in lexicographic order of their (ket, bra) patterns.
-        canonicals = sorted(different)
-        transitions = []
-        for ket, bra, kp, bp in canonicals:
-            labels, phases = self._labels(kp, bp)
-            transitions.append((pattern(ket), pattern(bra), labels, phases))
-        amplitudes = _run(_evaluate_transitions, args, transitions, n_workers)
-        for canonical, amplitude in zip(canonicals, amplitudes):
-            for job, conjugate in different[canonical]:
-                values[job] = np.conj(amplitude) if conjugate else amplitude
-        return values, fidelities, len(canonicals)
+                kets.append(bra if swap else ket)
+                bras.append(ket if swap else bra)
+    return samples
 
 
-def _run(function, args, items, n_workers):
-    """``function(*args, block)`` over contiguous blocks of ``items``, concatenated."""
-    if not items:
-        return []
-    n_workers = max(1, min(int(n_workers), len(items)))
+def _pattern_values(compiled, patterns, dressed, n_workers: int = 1):
+    """
+    Each observable term's dressed expectation value for each rotation sign
+    pattern, as ``(values, fidelities)`` with ``values`` shaped
+    ``(len(patterns), len(dressed))``, and fidelities one per distinct pattern.
+
+    Distinct patterns are sorted lexicographically and split into
+    ``n_workers`` contiguous blocks, each evaluated by
+    :func:`_evaluate_patterns` in its own process (in this one if
+    ``n_workers == 1``).
+    """
+    hsmpo = compiled.hsmpo
+    n_rotations = len(compiled.generators)
+    if n_rotations == 0:
+        unique = np.zeros((1, 0), dtype=bool)
+        inverse = np.zeros(len(patterns), dtype=int)
+    else:
+        unique, inverse = np.unique(patterns, axis=0, return_inverse=True)
+        inverse = inverse.reshape(-1)
+
+    args = (
+        hsmpo.tn_engine,
+        hsmpo.initial_mps(),
+        list(compiled.generators),
+        np.asarray(compiled.angles),
+        hsmpo.max_bond_dimension,
+        [pauli for pauli, _ in dressed],
+        np.array([sign for _, sign in dressed], dtype=float),
+    )
+    n_workers = max(1, min(int(n_workers), len(unique)))
     if n_workers == 1:
-        return function(*args, items)
-    blocks = np.array_split(np.arange(len(items)), n_workers)
-    with ProcessPoolExecutor(max_workers=n_workers) as pool:
-        results = pool.map(
-            function, *zip(*[(*args, [items[i] for i in b]) for b in blocks])
-        )
-        return [r for block in results for r in block]
+        values, fidelities = _evaluate_patterns(*args, unique)
+    else:
+        blocks = np.array_split(unique, n_workers)
+        context = hsmpo.tn_engine.worker_context()
+        with ProcessPoolExecutor(max_workers=n_workers, mp_context=context) as pool:
+            results = list(
+                pool.map(_evaluate_patterns, *zip(*[(*args, b) for b in blocks]))
+            )
+        values = np.concatenate([v for v, _ in results])
+        fidelities = np.concatenate([f for _, f in results])
+    return values[inverse], fidelities
 
 
 class _Chain:
@@ -468,7 +783,7 @@ class _Chain:
         self.engine, self.generators, self.angles = engine, generators, angles
         self.max_bond = max_bond
         self.operators = {} if operators is None else operators
-        self.checkpoints = [engine.working_state(initial_mps)]
+        self.checkpoints = [initial_mps]
         self.current = None
 
     def _rotation(self, j: int, flipped: bool):
@@ -479,13 +794,14 @@ class _Chain:
             )
         return self.operators[j, flipped]
 
-    def _evolve(self, state, pattern, start: int):
+    def _evolve(self, state, pattern, start: int, record: bool):
         for j in range(start, len(self.generators)):
             state = self.engine.copy_state(state)
             self.engine.apply_rotation(
                 state, self._rotation(j, bool(pattern[j])), self.max_bond
             )
-            self.checkpoints.append(state)
+            if record:
+                self.checkpoints.append(state)
         return state
 
     def state(self, pattern):
@@ -495,7 +811,7 @@ class _Chain:
         start = 0 if self.current is None else _first_difference(pattern, self.current)
         del self.checkpoints[start + 1 :]
         self.current = np.array(pattern, dtype=bool)
-        return self._evolve(self.checkpoints[-1], pattern, start)
+        return self._evolve(self.checkpoints[-1], pattern, start, record=True)
 
     def follow(self, pattern, other: _Chain):
         """
@@ -522,319 +838,98 @@ class _Chain:
             del self.checkpoints[own + 1 :]
             start = own
         self.current = np.array(pattern, dtype=bool)
-        return self._evolve(self.checkpoints[-1], pattern, start)
+        return self._evolve(self.checkpoints[-1], pattern, start, record=True)
 
 
 def _first_difference(a, b) -> int:
     return int(np.argmax(np.asarray(a) != np.asarray(b)))
 
 
-def _evaluate_patterns(engine, initial_mps, generators, angles, max_bond, rows):
+def _evaluate_patterns(
+    engine, initial_mps, generators, angles, max_bond, paulis, signs, patterns
+):
     """
-    ``[(expectation values of the labels, fidelity)]`` for each sorted
-    ``(pattern, labels)``, along one :class:`_Chain`.
+    Evaluate sorted, distinct sign ``patterns`` along one :class:`_Chain`.
     """
     chain = _Chain(engine, initial_mps, generators, angles, max_bond)
-    out = []
-    for pattern, labels in rows:
+    values = np.zeros((len(patterns), len(paulis)))
+    fidelities = np.zeros(len(patterns))
+    for row, pattern in enumerate(patterns):
         state = chain.state(pattern)
-        expvals = np.real(
-            np.asarray(engine.pauli_expvals(state, labels), dtype=complex)
-        )
-        out.append((expvals, float(np.real(engine.squared_norm(state)))))
-    return out
+        if paulis:
+            expvals = engine.pauli_expvals(state, paulis)
+            values[row] = np.real(np.asarray(expvals, dtype=complex)) * signs
+        fidelities[row] = engine.squared_norm(state)
+    return values, fidelities
 
 
-def _evaluate_transitions(engine, initial_mps, generators, angles, max_bond, jobs):
+def _transition_values(compiled, jobs, dressed, coefficients, constant):
     """
-    Phase times ``<phi_bra| P |phi_ket>`` per label of each job, for jobs
-    sorted by ket then bra pattern: kets along one :class:`_Chain`, bras
-    along another that restarts from whichever of the previous bra and the
+    ``<phi_bra| B^dag O A |phi_ket>`` for each job ``(ket pattern, bra
+    pattern, ket Paulis, bra Paulis)``, with ``A`` and ``B`` the products of
+    the Paulis in circuit order and ``O`` the dressed observable, its
+    constant included.
+
+    Jobs are visited in lexicographic order of their ket patterns, then of
+    their bra patterns, the kets along one :class:`_Chain` and the bras along
+    another, which restarts from whichever of the previous bra and the
     current ket shares the longer prefix.
     """
-    ket_chain = _Chain(engine, initial_mps, generators, angles, max_bond)
-    bra_chain = _Chain(
-        engine, initial_mps, generators, angles, max_bond, operators=ket_chain.operators
+    values = np.zeros(len(jobs), dtype=complex)
+    if not jobs:
+        return values
+    hsmpo = compiled.hsmpo
+    engine = hsmpo.tn_engine
+    n = compiled.nqubits
+    observable_codes = pauli_codes([pauli for pauli, _ in dressed] + ["I" * n])
+    observable_signs = np.array([sign for _, sign in dressed] + [1], dtype=float)
+    weights = np.append(coefficients, constant).astype(complex)
+
+    args = (
+        engine,
+        hsmpo.initial_mps(),
+        list(compiled.generators),
+        np.asarray(compiled.angles),
+        hsmpo.max_bond_dimension,
     )
-    out = []
-    for ket, bra, labels, phases in jobs:
-        ket_state = ket_chain.state(ket)
-        bra_state = bra_chain.follow(bra, ket_chain)
+    ket_chain = _Chain(*args)
+    bra_chain = _Chain(*args, operators=ket_chain.operators)
+    kets = np.array([job[0] for job in jobs], dtype=bool).reshape(len(jobs), -1)
+    bras = np.array([job[1] for job in jobs], dtype=bool).reshape(len(jobs), -1)
+    if kets.shape[1]:
+        order = np.lexsort(np.vstack([bras.T[::-1], kets.T[::-1]]))
+    else:
+        order = np.arange(len(jobs))
+    for k in order:
+        ket_pattern, bra_pattern, ket_paulis, bra_paulis = jobs[k]
+        ket_state = ket_chain.state(ket_pattern)
+        bra_state = bra_chain.follow(bra_pattern, ket_chain)
+
+        # a = K_k ... K_1 and b = B_k ... B_1, then b^dag O a for every O.
+        a, a_phase = _ordered_product(ket_paulis, n)
+        b, b_phase = _ordered_product(bra_paulis, n)
+        inner, inner_phase = multiply_codes(observable_codes, a)
+        outer, outer_phase = multiply_codes(b, inner)
+        phases = (
+            observable_signs
+            * POWERS_OF_I[(a_phase - b_phase + inner_phase + outer_phase) % 4]
+        )
+        labels = pauli_labels(outer)
         amplitudes = np.asarray(
             engine.pauli_transitions(bra_state, ket_state, labels), dtype=complex
         )
-        out.append(phases * amplitudes)
-    return out
+        values[k] = np.sum(weights * phases * amplitudes)
+    return values
 
 
-# -- Rotation order ---------------------------------------------------------------------
-
-
-def _sweep_ordered(compiled: CompiledNoise) -> CompiledNoise:
+def _ordered_product(paulis, n: int):
     """
-    The same noisy circuit with its rotations reordered for the MPS kernels.
-
-    Every pattern is a product of rotations with fixed signs, so rotations
-    that commute can swap places as long as the columns of every flip matrix
-    move with them. Each run of consecutive, pairwise commuting rotations,
-    such as a layer of couplings, is put in snake order: its one-site
-    rotations first, which leave the orthogonality center alone, then the
-    wider ones by position, starting from the end nearer to where the
-    previous run left the center. The center then steps from one window to
-    the next instead of crossing the chain at every layer.
+    ``P_k ... P_2 P_1`` of the Paulis in the order given, each new one on the
+    left, as ``(codes, phase)`` with the phase a power of ``i``. The adjoint
+    of the product has the same codes and the opposite phase.
     """
-    generators = compiled.generators
-    if len(generators) < 2:
-        return compiled
-    anticommuting = anticommutation(generators, generators, compiled.nqubits)
-    windows = []
-    for generator in generators:
-        support = [q for q, p in enumerate(generator) if p != "I"]
-        windows.append((support[0], support[-1]) if support else (0, 0))
-
-    order, run, center = [], [], 0.0
-
-    def flush():
-        nonlocal center
-        single = [j for j in run if windows[j][0] == windows[j][1]]
-        wide = sorted(
-            (j for j in run if windows[j][0] < windows[j][1]),
-            key=lambda j: windows[j],
-        )
-        if wide:
-            low, high = windows[wide[0]][0], windows[wide[-1]][1]
-            if abs(center - high) < abs(center - low):
-                wide.reverse()
-            center = sum(windows[wide[-1]]) / 2
-        order.extend(single + wide)
-
-    for j in range(len(generators)):
-        if run and anticommuting[j, run].any():
-            flush()
-            run = []
-        run.append(j)
-    flush()
-
-    order = np.array(order)
-    if np.array_equal(order, np.arange(len(order))):
-        return compiled
-    return compiled.reordered(order)
-
-
-# -- Sampling k >= 2 ------------------------------------------------------------------
-
-
-@dataclass
-class _Samples:
-    """
-    Configurations sampled from the ``k >= 2`` stratum: per sample, its
-    actions in location order, each ``(kind, index, swapped)`` with kind 0 a
-    fault and 1 a coherence (``swapped`` exchanging ket and bra), and the
-    product of the unit phases of its coherences.
-    """
-
-    actions: list[list[tuple[int, int, bool]]]
-    phase: np.ndarray
-
-
-def _sample_two_or_more(compiled, tails, n_samples, rng) -> _Samples:
-    """
-    Sample configurations conditioned on at least two locations doing
-    something.
-
-    Locations are visited in order; each one acts with its weight
-    conditioned on the actions still needed being reachable from the
-    locations left, so every sample is accepted. An acting location picks
-    one of its faults by probability or one of its coherences by
-    ``2 |chi|``, in either orientation with equal odds.
-    """
-    n_locations = len(compiled.location_probs)
-
-    def starts(locations):
-        return np.searchsorted(locations, np.arange(n_locations + 1))
-
-    fault_starts = starts(compiled.fault_location)
-    coherence_starts = starts(compiled.coherence_location)
-    coherence_mass = 2 * np.abs(compiled.coherence_weights)
-    unit_phase = np.divide(
-        compiled.coherence_weights,
-        np.abs(compiled.coherence_weights),
-        out=np.ones_like(compiled.coherence_weights),
-        where=coherence_mass > 0,
-    )
-    mass = compiled.location_probs + compiled.coherence_mass
-
-    actions = [[] for _ in range(n_samples)]
-    phase = np.ones(n_samples, dtype=complex)
-    counts = np.zeros(n_samples, dtype=int)
-
-    for l in range(n_locations):
-        if mass[l] == 0:
-            continue
-        needed = np.maximum(2 - counts, 0)
-        reachable_after = tails[l + 1, np.maximum(needed - 1, 0)]
-        reachable_now = tails[l, needed]
-        conditional = np.divide(
-            mass[l] * reachable_after,
-            reachable_now,
-            out=np.zeros(n_samples),
-            where=reachable_now > 0,
-        )
-        hits = np.flatnonzero(rng.random(n_samples) < conditional)
-        if hits.size == 0:
-            continue
-
-        faults = np.arange(fault_starts[l], fault_starts[l + 1])
-        coherences = np.arange(coherence_starts[l], coherence_starts[l + 1])
-        options = np.concatenate(
-            [compiled.fault_probs[faults], coherence_mass[coherences]]
-        )
-        kinds = np.repeat([0, 1], [len(faults), len(coherences)])
-        indices = np.concatenate([faults, coherences]).astype(int)
-        cumulative = np.cumsum(options)
-        choice = np.searchsorted(
-            cumulative, rng.random(hits.size) * cumulative[-1], side="right"
-        )
-        choice = np.minimum(choice, len(options) - 1)
-        swapped = rng.random(hits.size) < 0.5
-        for s, c, swap in zip(hits.tolist(), choice.tolist(), swapped.tolist()):
-            kind, index = int(kinds[c]), int(indices[c])
-            actions[s].append((kind, index, swap if kind == 1 else False))
-            if kind == 1:
-                phase[s] *= np.conj(unit_phase[index]) if swap else unit_phase[index]
-        counts[hits] += 1
-    return _Samples(actions=actions, phase=phase)
-
-
-def _expand(compiled: CompiledNoise, actions, jobs: _Jobs):
-    """``[(job, 1.0)]``: the job whose value vector is a configuration's."""
-    n_rotations = len(compiled.generators)
-    ket, bra = np.zeros(n_rotations, bool), np.zeros(n_rotations, bool)
-    ket_paulis, bra_paulis = [], []
-    for kind, index, swapped in actions:
-        if kind == 0:
-            ket_flips = bra_flips = compiled.flips[index]
-            ket_pauli = bra_pauli = compiled.fault_paulis[index]
-        else:
-            ket_flips = compiled.ket_flips[index]
-            bra_flips = compiled.bra_flips[index]
-            ket_pauli = compiled.coherence_ket[index]
-            bra_pauli = compiled.coherence_bra[index]
-            if swapped:
-                ket_flips, bra_flips = bra_flips, ket_flips
-                ket_pauli, bra_pauli = bra_pauli, ket_pauli
-        ket, bra = ket ^ ket_flips, bra ^ bra_flips
-        ket_paulis.append(ket_pauli)
-        bra_paulis.append(bra_pauli)
-    return [(jobs.add(ket, bra, tuple(ket_paulis), tuple(bra_paulis)), 1.0)]
-
-
-# -- Control variates -----------------------------------------------------------------
-
-
-class _Models:
-    """
-    Two models of a configuration's value vector built from ``k = 1`` values,
-    each with its exact sum over the ``k >= 2`` stratum.
-
-    - Additive, on faults only: ``prod_i s_i (v0 + sum_i (g_i - v0))`` per
-      term, ``s_i`` a fault's observable sign and ``g_i`` its unsigned value;
-      zero on a configuration with a coherence.
-    - Multiplicative: ``v0 prod_a r_a`` per term over the configuration's
-      actions, ``r_a`` the action's own ``k = 1`` value over the noiseless
-      one (conjugated for a swapped coherence). Its sum factorizes over
-      locations. It is exact when the actions act independently, as Pauli
-      faults that only flip the observable's sign do, at any number of them.
-      Terms whose noiseless value is below ``_PRODUCT_FLOOR`` are left out.
-    """
-
-    def __init__(self, compiled, items: _OrderOne, vectors, values, v0, null, weights):
-        self.compiled, self.null, self.weights, self.v0 = compiled, null, weights, v0
-        self.signs = items.signs
-        self.active = np.abs(v0) >= _PRODUCT_FLOOR
-        safe = np.where(self.active, v0, 1.0)
-
-        n_terms = len(v0)
-        self.fault_values = items.signs * v0
-        coherence_values = np.zeros((len(compiled.coherence_weights), n_terms), complex)
-        for i, vector in vectors.items():
-            kind, k = items.kind[i], items.index[i]
-            if kind == 0:
-                self.fault_values[k] = np.real(vector)
-            else:
-                coherence_values[k] = values[items.forward[int(k)]]
-        self.fault_ratio = np.where(self.active, self.fault_values / safe, 0.0)
-        self.coherence_ratio = np.where(self.active, coherence_values / safe, 0.0)
-
-    def sample(self, actions, phase) -> np.ndarray:
-        """``(additive, multiplicative)`` model values of one configuration."""
-        additive = 0.0
-        if all(kind == 0 for kind, _, _ in actions):
-            members = [index for _, index, _ in actions]
-            sign = np.prod(self.signs[members], axis=0)
-            unsigned = self.fault_values[members] * self.signs[members]
-            vector = sign * (self.v0 + (unsigned - self.v0).sum(axis=0))
-            additive = float(np.real(vector @ self.weights))
-        ratio = np.ones(len(self.v0), complex)
-        for kind, index, swapped in actions:
-            if kind == 0:
-                ratio = ratio * self.fault_ratio[index]
-            else:
-                r = self.coherence_ratio[index]
-                ratio = ratio * (np.conj(r) if swapped else r)
-        vector = np.where(self.active, self.v0 * ratio, 0.0)
-        return np.array([additive, float(np.real(phase * (vector @ self.weights)))])
-
-    def stratum_sums(self) -> np.ndarray:
-        """Exact sums of the two models over the ``k >= 2`` configurations."""
-        compiled, null = self.compiled, self.null
-        n_locations, n_terms = len(null), len(self.v0)
-        probs, location = compiled.fault_probs, compiled.fault_location
-
-        # Additive: locations are independent, so with
-        # A_l = null_l + sum_{i at l} p_i s_i the sign sums factorize.
-        deltas = self.fault_values * self.signs - self.v0
-        null_loo = _leave_one_out_products(null)
-        no_fault = float(np.prod(null))
-        additive = np.zeros(n_terms)
-        for t in range(n_terms):
-            signed = probs * self.signs[:, t]
-            active = np.bincount(location, weights=signed, minlength=n_locations)
-            two = float(np.prod(null + active)) - no_fault - active @ null_loo
-            active_loo = _leave_one_out_products(null + active)
-            member = signed * (active_loo - null_loo)[location]
-            additive[t] = self.v0[t] * two + deltas[:, t] @ member
-
-        # Multiplicative: each location contributes null + sum of weight x ratio.
-        active = np.zeros((n_locations, n_terms), complex)
-        np.add.at(active, location, probs[:, None] * self.fault_ratio)
-        np.add.at(
-            active,
-            compiled.coherence_location,
-            2 * np.real(compiled.coherence_weights[:, None] * self.coherence_ratio),
-        )
-        multiplicative = np.where(self.active, self.v0 * _two_or_more(active, null), 0)
-        return np.array(
-            [
-                float(np.real(additive @ self.weights)),
-                float(np.real(multiplicative @ self.weights)),
-            ]
-        )
-
-
-def _regress(values: np.ndarray, controls: np.ndarray, expected: np.ndarray):
-    """
-    Mean of ``values`` corrected by controls of known means ``expected``:
-    ``mean(values - controls @ beta) + expected @ beta``, with ``beta`` the
-    least-squares fit. Returns ``(estimate, residual variance, beta)``.
-    """
-    n = len(values)
-    usable = controls.std(axis=0) > 0
-    beta = np.zeros(controls.shape[1])
-    if usable.any() and n > usable.sum() + 2:
-        centered = controls[:, usable] - controls[:, usable].mean(axis=0)
-        beta[usable] = np.linalg.lstsq(centered, values - values.mean(), rcond=None)[0]
-    residual = values - controls @ beta
-    dof = max(n - 1 - int(usable.sum()), 1)
-    variance = float(((residual - residual.mean()) ** 2).sum() / dof)
-    return float(residual.mean() + expected @ beta), variance, beta
+    codes, phase = np.zeros(n, dtype=np.int8), 0
+    for pauli in paulis:
+        codes, step = multiply_codes(pauli_codes(pauli), codes)
+        phase += int(step)
+    return codes, phase % 4

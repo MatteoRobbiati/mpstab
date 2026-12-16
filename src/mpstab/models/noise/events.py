@@ -13,7 +13,7 @@ from itertools import product
 
 import numpy as np
 
-from mpstab.pauli import PAULI_MATRICES, validate_pauli_string
+from mpstab.pauli import PAULI_LABELS, PAULI_MATRICES, validate_pauli_string
 
 
 @dataclass(frozen=True)
@@ -208,7 +208,7 @@ class KrausChannel(NoiseEvent):
         magnitude are left out. It is Hermitian, and its diagonal sums to 1.
         """
         k = len(self.qubits)
-        labels = ["".join(p) for p in product("IXYZ", repeat=k)]
+        labels = ["".join(p) for p in product(PAULI_LABELS, repeat=k)]
         matrices = []
         for label in labels:
             matrix = np.array([[1.0]], dtype=complex)

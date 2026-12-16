@@ -5,17 +5,27 @@ from typing import Union
 
 import numpy as np
 
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
+from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines.tensor_networks._core.linalg import NUMPY
 from mpstab.hamiltonians import Observable, pauli_terms
+
+#: DMRG's default bond-dimension schedule, one cap per sweep.
+DMRG_BOND_DIMS = (10, 20, 50, 100, 200)
+#: DMRG's default SVD truncation cutoff.
+DMRG_CUTOFF = 1e-9
+#: DMRG's default energy convergence tolerance.
+DMRG_TOLERANCE = 1e-6
+#: DMRG's default maximum number of sweeps.
+DMRG_MAX_SWEEPS = 10
 
 
 def minimize_expectation_dmrg(
     hsmpo,
     observables: Observable,
     bond_dims: Union[int, list] = None,
-    cutoff: float = 1e-9,
-    tol: float = 1e-6,
-    max_sweeps: int = 10,
+    cutoff: float = DMRG_CUTOFF,
+    tol: float = DMRG_TOLERANCE,
+    max_sweeps: int = DMRG_MAX_SWEEPS,
     verbosity: int = 1,
 ):
     """
@@ -33,7 +43,7 @@ def minimize_expectation_dmrg(
         observables: the Hamiltonian, in any format
             :func:`~mpstab.hamiltonians.pauli_terms` accepts.
         bond_dims: max bond dimension per sweep, or one value for all. Defaults to
-            a gradual ``[10, 20, 50, 100, 200]`` growth.
+            the gradual growth of :data:`DMRG_BOND_DIMS`.
         cutoff: SVD truncation cutoff.
         tol: energy convergence tolerance.
         max_sweeps: maximum number of sweeps.
@@ -51,7 +61,7 @@ def minimize_expectation_dmrg(
     constant += terms.pop("I" * hsmpo.nqubits, 0.0)
 
     if bond_dims is None:
-        bond_dims = [10, 20, 50, 100, 200]
+        bond_dims = list(DMRG_BOND_DIMS)
     elif isinstance(bond_dims, int):
         bond_dims = [bond_dims]
 
@@ -76,7 +86,7 @@ def minimize_expectation_dmrg(
         verbosity=verbosity,
     )
     energy_history = [e + constant for e in result["energy_history"]]
-    hsmpo.original_circuit_mps = result["state"]
+    hsmpo._replace_state(result["state"])
 
     return {
         "ground_state": result["state"],
@@ -109,12 +119,15 @@ def adjoint_kernel(
     ``psi_j``; the backward pass applies the inverse rotations to the
     costate and takes one transition amplitude per rotation in ``sites``.
 
-    Everything runs on the windowed kernels of :mod:`._mps_kernels`, on plain
+    Everything runs on the windowed kernels of :mod:`._core.kernels`, on plain
     lists of site arrays: a checkpoint is a shallow copy of the list, since the
     kernels replace arrays rather than write into them.
 
     Args:
-        engine: a :class:`~mpstab.engines.QuimbEngine` on the numpy backend.
+        engine: a tensor-network engine with a site view, state import and
+            Pauli sums (:attr:`~mpstab.engines.TensorNetworkEngine.has_site_view`,
+            :attr:`~mpstab.engines.TensorNetworkEngine.has_pauli_sum`); the
+            kernels run on its arrays (:attr:`~mpstab.engines.TensorNetworkEngine.linalg`).
         initial_state: the initial MPS, left untouched.
         generators, angles: the chain, ``exp(-i angle/2 generator)`` in order.
         sites: increasing indices of the rotations to differentiate.
@@ -129,27 +142,32 @@ def adjoint_kernel(
         the state and of the costate.
     """
     cutoff = engine.truncation_cutoff
+    linalg = engine.linalg
     arrays, center = engine.site_arrays(initial_state)
     checkpoints = [(list(arrays), center)]
     for generator, angle in zip(generators, angles):
         center = kernels.pauli_rotation(
-            arrays, center, generator, angle, max_bond, cutoff
+            arrays, center, generator, angle, max_bond, cutoff, linalg
         )
         checkpoints.append((list(arrays), center))
-    norm = kernels.squared_norm(arrays, center)
+    norm = kernels.squared_norm(arrays, center, linalg)
     value = (
         float(
-            np.real(np.dot(weights, _expectations(list(arrays), center, observables)))
+            np.real(
+                np.dot(
+                    weights, _expectations(list(arrays), center, observables, linalg)
+                )
+            )
         )
         / norm
     )
 
     costate, costate_center = engine.site_arrays(
         engine.apply_pauli_sum(
-            engine.state_from_arrays(arrays), observables, weights, costate_bond
+            engine.state_from_sites(arrays, center), observables, weights, costate_bond
         )
     )
-    initial = kernels.squared_norm(costate, costate_center)
+    initial = kernels.squared_norm(costate, costate_center, linalg)
     derivatives = np.zeros(len(generators))
     wanted = set(sites)
     n_rotations = len(generators)
@@ -162,18 +180,23 @@ def adjoint_kernel(
                 -angles[j + 1],
                 costate_bond,
                 cutoff,
+                linalg,
             )
             n_rotations += 1
         if j in wanted:
             amplitude = kernels.pauli_transitions(
-                costate, checkpoints[j + 1][0], [generators[j]]
+                costate, checkpoints[j + 1][0], [generators[j]], linalg
             )[0]
             derivatives[j] = amplitude.imag / norm
-    kept = kernels.squared_norm(costate, costate_center) / initial if initial else 1.0
+    kept = (
+        kernels.squared_norm(costate, costate_center, linalg) / initial
+        if initial
+        else 1.0
+    )
     return value, derivatives, n_rotations, [norm, kept]
 
 
-def _expectations(arrays, center, paulis):
+def _expectations(arrays, center, paulis, linalg=NUMPY):
     """
     Unnormalized ``<psi|P|psi>`` for each string, visiting them in order of
     their first non-identity site so the center sweeps the chain once.
@@ -186,6 +209,6 @@ def _expectations(arrays, center, paulis):
     ):
         window = windows[k]
         if window is not None and not window[0] <= center <= window[1]:
-            center = kernels.move_center(arrays, center, window[0])
-        values[k] = kernels.pauli_expectation(arrays, center, paulis[k])
+            center = kernels.move_center(arrays, center, window[0], linalg)
+        values[k] = kernels.pauli_expectation(arrays, center, paulis[k], linalg)
     return values

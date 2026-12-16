@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 import numpy as np
-import stim
 
 from mpstab.qpu.measurement.abstract import (
     ExpectationResult,
@@ -19,7 +18,7 @@ from mpstab.qpu.measurement.abstract import (
     weighted_mean_and_variance,
 )
 from mpstab.qpu.measurement.pauli_expansion import (
-    fold_pool_through_tableau,
+    fold_pool_through_residual,
     fold_truncation_l2,
     pool_pauli_terms,
     sample_pauli_strings,
@@ -218,15 +217,14 @@ class PauliSampling(MeasurementMethod):
         Two truncations are reported, of different origin. ``truncation_l1`` /
         ``truncation_l2`` count the Pauli strings of each folded MPO that
         ``n_string_samples`` left out. ``bond_truncation_l2`` is the bias of
-        folding at a finite bond dimension, estimated from each folded MPO's
-        norm (see
+        truncating the fold (bond cap or SVD cutoff), estimated from each
+        folded MPO's norm (see
         :func:`~mpstab.qpu.measurement.pauli_expansion.fold_fidelity`) as in the
         ``"shadows"`` method: the string truncation is measured against the
         already truncated MPO, so it cannot see it. ``antihermitian_l2`` is the
         size of the anti-Hermitian part that truncation leaves in the pooled
         coefficients, projected out by :func:`_real_coefficients`.
         """
-        truncated = max_bond_dimension is not None
         rng = np.random.default_rng(seed)
         ensembles, diagnostics = [], []
         bond_truncation_l2 = 0.0
@@ -235,10 +233,10 @@ class PauliSampling(MeasurementMethod):
                 pauli, cut_index, max_bond_dimension
             )
             operator = model.tn_engine.operator_site_arrays(operator)
-            if truncated:
-                bond_truncation_l2 += fold_truncation_l2(
-                    coefficient, operator, model.nqubits
-                )
+            # Measured whatever the bond cap: the SVD cutoff truncates too.
+            bond_truncation_l2 += fold_truncation_l2(
+                coefficient, operator, model.nqubits
+            )
             ensemble = sample_pauli_strings(
                 operator,
                 n_samples=self.n_string_samples,
@@ -249,12 +247,17 @@ class PauliSampling(MeasurementMethod):
             diagnostics.append((abs(coefficient), l1, l2, ensemble.retained_weight))
 
         pooled = pool_pauli_terms(ensembles)
-        if resynthesis.residual_tableau != stim.Tableau(model.nqubits):
-            pooled = fold_pool_through_tableau(pooled, resynthesis.residual_tableau)
+        if not model.stab_engine.is_identity(resynthesis.residual_circuit):
+            pooled = fold_pool_through_residual(
+                pooled, resynthesis.residual_circuit, model.stab_engine
+            )
 
         truncation_l1, truncation_l2, retained_weight = _aggregate_truncation(
             diagnostics
         )
+        # A fold that lost weight beyond rounding, by bond cap or SVD cutoff,
+        # is not Hermitian: project, do not raise.
+        truncated = max_bond_dimension is not None or bond_truncation_l2 > 0.0
         grouping = build_measurement_plan(
             _real_coefficients(pooled, check=not truncated)
         )
@@ -357,9 +360,9 @@ def _real_coefficients(pooled: dict, check: bool = True, tolerance: float = 1e-8
     tableau folding, or a non-Hermitian input observable) that silently dropping
     it would hide.
 
-    A tail truncated to a finite bond dimension is not Hermitian (the
-    intermediate ``R^dag O`` is not, and Pauli-structured operators have
-    degenerate singular values, so a compression picks an arbitrary subspace).
+    A truncated tail (bond cap or SVD cutoff) need not be Hermitian:
+    Pauli-structured operators have degenerate singular values, so a
+    compression can pick an arbitrary subspace of them.
     There, pass ``check=False``: the real part is exactly the projection
     ``(O + O^dag) / 2``, the closest Hermitian operator, and the size of what is
     dropped is :func:`_antihermitian_norm`.

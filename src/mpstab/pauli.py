@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from functools import reduce
 
 import numpy as np
-import stim
+from scipy import sparse
 
 #: Pauli labels, in the order used as the physical index of Pauli-basis tensors.
 PAULI_LABELS = "IXYZ"
@@ -26,6 +26,10 @@ PAULI_MATRICES = {
 
 #: The same matrices stacked in :data:`PAULI_LABELS` order, shape ``(4, 2, 2)``.
 PAULI_ARRAY = np.stack([PAULI_MATRICES[label] for label in PAULI_LABELS])
+
+#: ``i**k`` for ``k = 0, 1, 2, 3``: a phase given as a power of ``i``, as
+#: :func:`multiply_codes` returns it, indexes this array.
+POWERS_OF_I = np.array([1, 1j, -1, -1j])
 
 
 def pauli_matrix(pauli: str) -> np.ndarray:
@@ -73,33 +77,113 @@ def weight(pauli: str) -> int:
     return sum(label != "I" for label in pauli)
 
 
-def from_stim(pauli: stim.PauliString) -> tuple[str, int]:
-    """Split a ``stim.PauliString`` into an unsigned label and its ``+/-1`` sign."""
-    text = str(pauli)
-    sign = -1 if text.startswith("-") else 1
-    return text.lstrip("+-").replace("_", "I"), sign
-
-
-def conjugate(
-    pauli: str, tableau: stim.Tableau, sign: float = 1.0
-) -> tuple[str, float]:
+def _product_tables():
     """
-    Conjugate a Pauli string by a Clifford tableau: ``U P U^dag``.
+    Single-site Pauli products ``a . b = i**phase[a, b] * label[a, b]``, on
+    the codes of :data:`PAULI_LABELS` (``I=0, X=1, Y=2, Z=3``).
+    """
+    labels = np.zeros((4, 4), dtype=np.int8)
+    phases = np.zeros((4, 4), dtype=np.int8)
+    for a, left in enumerate(PAULI_ARRAY):
+        for b, right in enumerate(PAULI_ARRAY):
+            product = left @ right
+            for c, candidate in enumerate(PAULI_ARRAY):
+                overlap = np.trace(candidate.conj().T @ product) / 2
+                if abs(overlap) > 0.5:
+                    labels[a, b] = c
+                    phases[a, b] = int(round(np.angle(overlap) / (np.pi / 2))) % 4
+    return labels, phases
 
-    Args:
-        pauli: the Pauli string to conjugate.
-        tableau: the Clifford ``U``. Pass ``tableau.inverse()`` to get
-            ``U^dag P U`` instead, which is what folding an operator applied
-            *after* the state into the observable needs.
-        sign: prefactor carried on the input Pauli.
+
+#: Pauli codes and phases (powers of ``i``) of every single-site product.
+_PRODUCT_LABELS, _PRODUCT_PHASES = _product_tables()
+
+#: :data:`PAULI_LABELS` as ASCII bytes, indexed by code.
+_LABEL_BYTES = np.frombuffer(PAULI_LABELS.encode("ascii"), dtype=np.uint8)
+
+
+#: Byte value -> Pauli code, for :func:`pauli_codes`; ``-1`` marks a byte
+#: that is not a Pauli label.
+_CODE_OF_BYTE = np.full(256, -1, dtype=np.int8)
+for _code, _label in enumerate(PAULI_LABELS):
+    _CODE_OF_BYTE[ord(_label)] = _code
+
+
+def pauli_codes(paulis: Sequence[str] | str) -> np.ndarray:
+    """
+    Pauli strings as integer codes (``I=0, X=1, Y=2, Z=3``): shape ``(n,)``
+    for one string, ``(m, n)`` for a sequence of ``m`` strings (``(0, 0)``
+    for none).
+
+    Raises:
+        ValueError: on characters outside ``IXYZ``, or strings of different
+            lengths.
+    """
+    if isinstance(paulis, str):
+        codes = _CODE_OF_BYTE[np.frombuffer(paulis.encode(), dtype=np.uint8)]
+        if (codes < 0).any():
+            validate_pauli_string(paulis)  # raises, naming the bad characters
+        return codes
+    rows = [pauli_codes(p) for p in paulis]
+    if not rows:
+        return np.zeros((0, 0), dtype=np.int8)
+    if len({row.size for row in rows}) > 1:
+        raise ValueError(
+            f"Pauli strings of different lengths: {sorted({r.size for r in rows})}."
+        )
+    return np.stack(rows)
+
+
+def pauli_labels(codes: np.ndarray) -> list[str]:
+    """Inverse of :func:`pauli_codes` for a ``(m, n)`` array: ``m`` strings."""
+    codes = np.asarray(codes)
+    if codes.ndim != 2:
+        raise ValueError(f"Expected a (strings, sites) array, got {codes.shape}.")
+    return [row.tobytes().decode("ascii") for row in _LABEL_BYTES[codes]]
+
+
+def multiply_codes(left: np.ndarray, right: np.ndarray):
+    """
+    Site-wise product of Pauli strings given as codes, broadcasting over
+    leading axes: ``left . right = i**phase * result``.
 
     Returns:
-        ``(pauli, sign)`` for the conjugated operator.
+        ``(result, phase)``: the product's codes, and its phase as a power of
+        ``i`` modulo 4, one per string.
     """
-    padded = pauli.ljust(len(tableau), "I")
-    image = tableau(stim.PauliString(padded))
-    label, image_sign = from_stim(image)
-    return label, sign * image_sign
+    if np.shape(left)[-1:] != np.shape(right)[-1:]:
+        raise ValueError(
+            f"Pauli strings of different lengths: {np.shape(left)[-1]} and "
+            f"{np.shape(right)[-1]}."
+        )
+    left, right = np.broadcast_arrays(left, right)
+    result = _PRODUCT_LABELS[left, right]
+    phase = _PRODUCT_PHASES[left, right].sum(axis=-1, dtype=np.int64) % 4
+    return result, phase
+
+
+def pauli_product(*paulis: str) -> tuple[str, complex]:
+    """
+    ``P_1 . P_2 . ... . P_k`` of equal-length Pauli strings, left to right.
+
+    Returns:
+        ``(pauli, phase)``, the product being ``phase * pauli`` with ``phase``
+        one of ``1, 1j, -1, -1j``.
+
+    Example::
+
+        from mpstab.pauli import pauli_product
+
+        print(pauli_product("XI", "YZ"))
+        # ('ZZ', 1j)
+    """
+    if not paulis:
+        raise ValueError("pauli_product needs at least one Pauli string.")
+    codes, phase = pauli_codes(paulis[0]), 0
+    for pauli in paulis[1:]:
+        codes, step = multiply_codes(codes, pauli_codes(pauli))
+        phase += int(step)
+    return pauli_labels(codes[None])[0], 1j ** (phase % 4)
 
 
 def anticommutation(left: Sequence[str], right: Sequence[str], nqubits: int):
@@ -162,8 +246,8 @@ def pauli_light_cone(
     """
     x, z = _symplectic(generators, nqubits)
     observable_x, observable_z = _symplectic(observables, nqubits)
-    kept = np.zeros(len(x), dtype=bool)
-    for stop in range(len(x), 0, -_LIGHT_CONE_BLOCK):
+    kept = np.zeros(x.shape[0], dtype=bool)
+    for stop in range(x.shape[0], 0, -_LIGHT_CONE_BLOCK):
         start = max(0, stop - _LIGHT_CONE_BLOCK)
         block_x, block_z = x[start:stop], z[start:stop]
         # Whether each rotation in the block reaches past it on its own...
@@ -180,21 +264,35 @@ def pauli_light_cone(
     return np.flatnonzero(kept)
 
 
+#: Below this fraction of non-identity letters, and from this many qubits on,
+#: :func:`_symplectic` returns sparse matrices.
+_SPARSE_DENSITY = 0.05
+_SPARSE_MIN_QUBITS = 64
+
+
 def _symplectic(paulis: Sequence[str], nqubits: int):
     """
     The ``(x, z)`` bit matrices of some Pauli strings, as floats so their
-    products run through BLAS; counts up to ``2**53`` are exact.
+    products run through BLAS; counts up to ``2**53`` are exact. Mostly-identity
+    strings on many qubits give sparse CSR matrices instead.
     """
-    labels = np.array([list(p) for p in paulis], dtype="<U1").reshape(-1, nqubits)
-    x = np.isin(labels, ("X", "Y")).astype(np.float64)
-    z = np.isin(labels, ("Z", "Y")).astype(np.float64)
-    return x, z
+    codes = np.frombuffer("".join(paulis).encode("ascii"), dtype=np.uint8)
+    codes = codes.reshape(-1, nqubits)
+    x = (codes == ord("X")) | (codes == ord("Y"))
+    z = (codes == ord("Z")) | (codes == ord("Y"))
+    if nqubits >= _SPARSE_MIN_QUBITS and x.size and (x | z).mean() < _SPARSE_DENSITY:
+        return sparse.csr_matrix(x, dtype=np.float64), sparse.csr_matrix(
+            z, dtype=np.float64
+        )
+    return x.astype(np.float64), z.astype(np.float64)
 
 
 def _anticommuting(left_x, left_z, right_x, right_z) -> np.ndarray:
-    """Anticommutation matrix from symplectic bit matrices."""
+    """Anticommutation matrix from symplectic bit matrices, dense or sparse."""
     # Some BLAS builds (Apple Accelerate) raise spurious floating-point flags
     # on these 0/1 products; the integer-valued results are exact regardless.
     with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
         products = left_x @ right_z.T + left_z @ right_x.T
+    if sparse.issparse(products):
+        products = products.toarray()
     return (products % 2).astype(bool)

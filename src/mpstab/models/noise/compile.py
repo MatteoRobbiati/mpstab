@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Sequence
 import numpy as np
 from qibo import gates
 
-from mpstab.evolutors.utils import gate_angle, gate_generator
+from mpstab.gates import gate_angle, gate_generator
 from mpstab.models.noise.events import (
     CoherentRotation,
     KrausChannel,
@@ -41,10 +41,6 @@ from mpstab.pauli import (
 
 if TYPE_CHECKING:
     from mpstab.evolutors.hsmpo import HSMPO
-
-
-def _empty_flips(n_rotations: int) -> np.ndarray:
-    return np.zeros((0, n_rotations), dtype=bool)
 
 
 @dataclass
@@ -70,8 +66,8 @@ class CompiledNoise:
         fault_probs: probability of each fault, shape ``(F,)``.
         fault_location: location index of each fault, shape ``(F,)``,
             nondecreasing.
-        location_probs: probability that each location acts at all, by a
-            fault, shape ``(L,)``.
+        location_probs: probability that each location faults at all, shape
+            ``(L,)``.
         flips: boolean ``(F, R)`` matrix, ``True`` where a fault flips the sign
             of a rotation's angle.
         coherence_ket: dressed Pauli ``A'`` of each coherence, unsigned, length
@@ -85,7 +81,22 @@ class CompiledNoise:
         ket_flips: boolean ``(C, R)`` matrix: the rotations ``A'`` flips.
         bra_flips: boolean ``(C, R)`` matrix: the rotations ``B'`` flips.
         location_position: rotations applied before each location, shape
-            ``(L,)``, nondecreasing; ``None`` once the chain is reordered.
+            ``(L,)``, nondecreasing.
+        location_event: index, in the events given to :func:`compile_noise`,
+            of the event each location comes from, shape ``(L,)``.
+        rotation_source: where each rotation comes from, shape ``(R,)``: the
+            index of its gate in ``ansatz.circuit.queue``, or ``-1 - e`` for
+            the coherent-rotation event ``e``.
+        rotation_sign: sign the Clifford frame puts on each rotation's angle,
+            shape ``(R,)``: ``angles = rotation_sign * gate angle``.
+        fault_labels: each fault's Pauli on its event's qubits, as the event
+            names it: a key of ``PauliChannel.probs``, or the ``A`` of a
+            diagonal entry ``KrausChannel.chi[A, A]``; length ``F``.
+        coherence_labels: each coherence's ``(A, B)`` on its event's qubits,
+            the key of ``KrausChannel.chi``; length ``C``.
+        coherence_signs: product of the dressing signs of ``A'`` and ``B'``,
+            so that ``coherence_weights = coherence_signs * chi[A, B]``,
+            shape ``(C,)``.
     """
 
     hsmpo: HSMPO
@@ -103,12 +114,19 @@ class CompiledNoise:
     ket_flips: np.ndarray | None = None
     bra_flips: np.ndarray | None = None
     location_position: np.ndarray | None = None
+    location_event: np.ndarray | None = None
+    rotation_source: np.ndarray | None = None
+    rotation_sign: np.ndarray | None = None
+    fault_labels: list[str] = field(default_factory=list)
+    coherence_labels: list[tuple[str, str]] = field(default_factory=list)
+    coherence_signs: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
     def __post_init__(self):
+        empty = np.zeros((0, len(self.generators)), dtype=bool)
         if self.ket_flips is None:
-            self.ket_flips = _empty_flips(len(self.generators))
+            self.ket_flips = empty
         if self.bra_flips is None:
-            self.bra_flips = _empty_flips(len(self.generators))
+            self.bra_flips = empty
 
     @property
     def nqubits(self) -> int:
@@ -170,12 +188,12 @@ class CompiledNoise:
         expectation value unchanged, so it is folded into its location's
         no-fault probability, and locations left with nothing are dropped.
 
-        A location with coherences is dropped whole when all its
-        Paulis pass the same test: the channel then commutes through to the
-        observable, where trace preservation makes it the identity. Otherwise
-        its Paulis spread the observable, so they join the light cone, which
-        may keep more rotations and locations; this is repeated until nothing
-        changes. Every step is exact for this observable.
+        A location with coherences is dropped whole when all its Paulis pass
+        the same test: the channel then commutes through to the observable,
+        where trace preservation makes it the identity. Otherwise its Paulis
+        spread the observable, so they join the light cone, which may keep
+        more rotations and locations; this is repeated until nothing changes.
+        Every step is exact for this observable.
 
         Args:
             dressed_paulis: dressed observable terms, from
@@ -194,14 +212,90 @@ class CompiledNoise:
             ).any(axis=1)
             coherent = np.zeros(0, dtype=bool)
 
+        return self._subset(kept, relevant, coherent)
+
+    def fold_observable_faults(
+        self, dressed_paulis: Sequence[str]
+    ) -> tuple[CompiledNoise, np.ndarray]:
+        """
+        Integrate out the locations whose faults only flip observable signs.
+
+        A fault that flips no rotation, and commutes with the Paulis of every
+        later coherence, moves unchanged to the observable, where it multiplies
+        each term it anticommutes with by ``-1``. A location all of whose faults
+        are of this kind, and which has no coherences, therefore multiplies
+        term ``t`` by ``1 - 2 q_t``, with ``q_t`` the summed probability of its
+        faults anticommuting with it, whatever the other locations do. Those
+        locations are removed and their factors returned, to multiply the
+        coefficients with, as :meth:`~mpstab.models.noise.NoiseModel.readout_maps`
+        does for readout errors. A location mixing such faults with others is
+        left as it is. This is exact.
+
+        Args:
+            dressed_paulis: dressed observable terms, from
+                :meth:`dress_observable`.
+
+        Returns:
+            ``(compiled, factors)``: a new :class:`CompiledNoise` without those
+            locations, and the product of their factors for each term, shape
+            ``(len(dressed_paulis),)``.
+
+        Example::
+
+            from qibo import Circuit, gates
+            from mpstab import HSMPO
+            from mpstab.models.noise.compile import compile_noise
+            from mpstab.models.noise.events import PauliChannel
+
+            circuit = Circuit(1)
+            circuit.add(gates.RY(0, theta=0.4))
+            # After the last rotation, a bit flip only flips the sign of Z.
+            events = [PauliChannel(after_gate=0, qubits=(0,), probs={"X": 0.1})]
+            compiled = compile_noise(HSMPO(circuit), events)
+            dressed = [pauli for pauli, _ in compiled.dress_observables(["Z"])]
+            folded, factors = compiled.fold_observable_faults(dressed)
+            print(len(folded.fault_probs), factors)  # 0 [0.8]
+        """
+        dressed_paulis = list(dressed_paulis)
+        n_locations = len(self.location_probs)
+        movable = ~self.flips.any(axis=1)
+        if len(self.coherence_weights):
+            later = self.coherence_location[None, :] > self.fault_location[:, None]
+            crossed = anticommutation(
+                self.fault_paulis, self.coherence_ket, self.nqubits
+            ) | anticommutation(self.fault_paulis, self.coherence_bra, self.nqubits)
+            movable &= ~(crossed & later).any(axis=1)
+
+        blocked = np.zeros(n_locations, dtype=bool)
+        blocked[self.fault_location[~movable]] = True
+        blocked[self.coherence_location] = True
+        folded = ~blocked[self.fault_location]
+
+        anticommuting = np.zeros((n_locations, len(dressed_paulis)))
+        np.add.at(
+            anticommuting,
+            self.fault_location[folded],
+            self.fault_probs[folded, None]
+            * self.observable_flips(dressed_paulis)[folded],
+        )
+        factors = np.prod(1.0 - 2.0 * anticommuting[~blocked], axis=0)
+        reduced = self._subset(
+            np.arange(len(self.generators)),
+            ~folded,
+            np.ones(len(self.coherence_weights), dtype=bool),
+        )
+        return reduced, factors
+
+    def _subset(self, kept, relevant, coherent) -> CompiledNoise:
+        """
+        The rotations ``kept`` (indices), the faults and coherences marked in
+        the masks ``relevant`` and ``coherent``, and the locations they leave.
+        """
         old_locations = np.union1d(
             self.fault_location[relevant], self.coherence_location[coherent]
-        ).astype(int)
+        )
         location = np.searchsorted(old_locations, self.fault_location[relevant])
         probs = self.fault_probs[relevant]
-        location_probs = np.bincount(
-            location, weights=probs, minlength=len(old_locations)
-        )
         return replace(
             self,
             generators=[self.generators[j] for j in kept],
@@ -209,7 +303,9 @@ class CompiledNoise:
             fault_paulis=[p for p, r in zip(self.fault_paulis, relevant) if r],
             fault_probs=probs,
             fault_location=location,
-            location_probs=location_probs,
+            location_probs=np.bincount(
+                location, weights=probs, minlength=len(old_locations)
+            ),
             flips=self.flips[relevant][:, kept],
             coherence_ket=[p for p, c in zip(self.coherence_ket, coherent) if c],
             coherence_bra=[p for p, c in zip(self.coherence_bra, coherent) if c],
@@ -224,22 +320,22 @@ class CompiledNoise:
                 if self.location_position is None
                 else np.searchsorted(kept, self.location_position[old_locations])
             ),
-        )
-
-    def reordered(self, order: np.ndarray) -> CompiledNoise:
-        """
-        The same circuit with its rotations in ``order``, valid when only the
-        product of each sign pattern's rotations matters and ``order`` only
-        swaps commuting rotations. ``location_position`` no longer applies.
-        """
-        return replace(
-            self,
-            generators=[self.generators[j] for j in order],
-            angles=self.angles[order],
-            flips=self.flips[:, order],
-            ket_flips=self.ket_flips[:, order],
-            bra_flips=self.bra_flips[:, order],
-            location_position=None,
+            location_event=(
+                None
+                if self.location_event is None
+                else self.location_event[old_locations]
+            ),
+            rotation_source=(
+                None if self.rotation_source is None else self.rotation_source[kept]
+            ),
+            rotation_sign=(
+                None if self.rotation_sign is None else self.rotation_sign[kept]
+            ),
+            fault_labels=[label for label, r in zip(self.fault_labels, relevant) if r],
+            coherence_labels=[
+                labels for labels, c in zip(self.coherence_labels, coherent) if c
+            ],
+            coherence_signs=self.coherence_signs[coherent],
         )
 
     def _causal_cone(self, dressed_paulis: list[str]):
@@ -250,7 +346,7 @@ class CompiledNoise:
         - a rotation is kept if it anticommutes with ``S``, and joins it;
         - a fault is relevant if it anticommutes with ``S``;
         - a location with coherences is active if any of its Paulis does, and
-          then their Paulis join ``S``, as ``B O A`` spreads ``O``.
+          then its coherences' Paulis join ``S``, as ``B O A`` spreads ``O``.
 
         Returns ``(kept rotations, relevant faults, coherences of active
         locations)`` as an index array and two boolean masks.
@@ -370,7 +466,7 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
     queue = hsmpo.ansatz.circuit.queue
 
     by_gate = defaultdict(list)
-    for event in events:
+    for event_index, event in enumerate(events):
         if not isinstance(event, (PauliChannel, CoherentRotation, KrausChannel)):
             raise NotImplementedError(
                 f"{type(event).__name__} is not supported: compile_noise handles "
@@ -383,14 +479,14 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
             )
         if isinstance(event, CoherentRotation):
             validate_pauli_string(event.generator, nqubits)
-        by_gate[event.after_gate].append(event)
+        by_gate[event.after_gate].append((event_index, event))
 
     # Everything to dress, as (pauli, number of Clifford gates before it).
     to_dress, breakpoints = [], []
-    rotations = []  # (index into to_dress, angle), in chain order
-    faults = []  # (index into to_dress, probability, location, chain position)
-    coherences = []  # (ket index, bra index, weight, location, chain position)
-    location_probs, location_position = [], []
+    rotations = []  # (index into to_dress, angle, source), in chain order
+    faults = []  # (index into to_dress, probability, location, position, label)
+    coherences = []  # (ket index, bra index, weight, location, position, labels)
+    location_probs, location_position, location_event = [], [], []
     magic_gates = []
     n_cliffords = 0
 
@@ -400,32 +496,43 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
         return len(to_dress) - 1
 
     def add_events(index: int):
-        for event in by_gate.get(index, ()):
+        for event_index, event in by_gate.get(index, ()):
             if isinstance(event, CoherentRotation):
-                rotations.append((dress(event.generator), event.angle))
+                rotations.append(
+                    (dress(event.generator), event.angle, -1 - event_index)
+                )
                 continue
             if isinstance(event, KrausChannel):
                 terms, pairs = _kraus_terms(event, nqubits)
             else:
-                terms, pairs = event.full_width_terms(nqubits), []
-            terms = [(p, prob) for p, prob in terms if prob > 0]
+                terms = [
+                    (pauli, prob, label)
+                    for (pauli, prob), label in zip(
+                        event.full_width_terms(nqubits), event.probs
+                    )
+                ]
+                pairs = []
+            terms = [term for term in terms if term[1] > 0]
             if not terms and not pairs:
                 continue
             location = len(location_probs)
-            for pauli, prob in terms:
-                faults.append((dress(pauli), prob, location, len(rotations)))
-            for a, b, weight in pairs:
+            for pauli, prob, label in terms:
+                faults.append((dress(pauli), prob, location, len(rotations), label))
+            for a, b, weight, labels in pairs:
                 coherences.append(
-                    (dress(a), dress(b), weight, location, len(rotations))
+                    (dress(a), dress(b), weight, location, len(rotations), labels)
                 )
-            location_probs.append(sum(prob for _, prob in terms))
+            location_probs.append(sum(prob for _, prob, _ in terms))
             location_position.append(len(rotations))
+            location_event.append(event_index)
 
     add_events(-1)
     for index, gate in enumerate(queue):
         if not gate.clifford and not isinstance(gate, gates.M):
             magic_gates.append(gate)
-            rotations.append((dress(gate_generator(gate, nqubits)), gate_angle(gate)))
+            rotations.append(
+                (dress(gate_generator(gate, nqubits)), gate_angle(gate), index)
+            )
         else:
             n_cliffords += 1
         add_events(index)
@@ -444,16 +551,15 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
     dressed = hsmpo.stab_engine.backpropagate_at(
         to_dress, breakpoints, hsmpo.clifford_circuit
     )
-    generators = [dressed[i][0] for i, _ in rotations]
-    angles = [dressed[i][1] * angle for i, angle in rotations]
-    fault_paulis = [dressed[i][0] for i, _, _, _ in faults]
-    fault_position = [position for _, _, _, position in faults]
-    kets = [dressed[k][0] for k, _, _, _, _ in coherences]
-    bras = [dressed[b][0] for _, b, _, _, _ in coherences]
-    weights = [
-        weight * dressed[k][1] * dressed[b][1] for k, b, weight, _, _ in coherences
-    ]
-    coherence_position = [position for _, _, _, _, position in coherences]
+    generators = [dressed[i][0] for i, _, _ in rotations]
+    angles = [dressed[i][1] * angle for i, angle, _ in rotations]
+    fault_paulis = [dressed[fault[0]][0] for fault in faults]
+    fault_position = [fault[3] for fault in faults]
+    kets = [dressed[coherence[0]][0] for coherence in coherences]
+    bras = [dressed[coherence[1]][0] for coherence in coherences]
+    signs = [dressed[k][1] * dressed[b][1] for k, b, *_ in coherences]
+    weights = [sign * c[2] for sign, c in zip(signs, coherences)]
+    coherence_position = [coherence[4] for coherence in coherences]
 
     def later_flips(paulis, positions):
         flips = anticommutation(paulis, generators, nqubits)
@@ -467,50 +573,50 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
         generators=generators,
         angles=np.array(angles, dtype=float),
         fault_paulis=fault_paulis,
-        fault_probs=np.array([prob for _, prob, _, _ in faults], dtype=float),
-        fault_location=np.array([loc for _, _, loc, _ in faults], dtype=int),
+        fault_probs=np.array([fault[1] for fault in faults], dtype=float),
+        fault_location=np.array([fault[2] for fault in faults], dtype=int),
         location_probs=np.array(location_probs, dtype=float),
         flips=later_flips(fault_paulis, fault_position),
         coherence_ket=kets,
         coherence_bra=bras,
         coherence_weights=np.array(weights, dtype=complex),
-        coherence_location=np.array([loc for _, _, _, loc, _ in coherences], dtype=int),
+        coherence_location=np.array([c[3] for c in coherences], dtype=int),
         ket_flips=later_flips(kets, coherence_position),
         bra_flips=later_flips(bras, coherence_position),
         location_position=np.array(location_position, dtype=int),
+        location_event=np.array(location_event, dtype=int),
+        rotation_source=np.array([source for _, _, source in rotations], dtype=int),
+        rotation_sign=np.array([dressed[i][1] for i, _, _ in rotations], dtype=float),
+        fault_labels=[fault[4] for fault in faults],
+        coherence_labels=[coherence[5] for coherence in coherences],
+        coherence_signs=np.array(signs, dtype=float),
     )
-
-
-def _full_label(qubits: Sequence[int], label: str, nqubits: int) -> str:
-    """``label`` on ``qubits`` as a full-width Pauli string."""
-    labels = ["I"] * nqubits
-    for qubit, pauli in zip(qubits, label):
-        labels[qubit] = pauli
-    return "".join(labels)
 
 
 def _kraus_terms(event: KrausChannel, nqubits: int):
     """
-    A Kraus channel as full-width ``[(pauli, probability)]`` for the diagonal
-    of its process matrix and ``[(A, B, chi[A, B])]`` for each pair of
-    distinct Paulis with a nonzero off-diagonal entry, ``A`` before ``B``.
+    A Kraus channel as full-width ``[(pauli, probability, A)]`` for the
+    diagonal of its process matrix and ``[(A, B, chi[A, B], (a, b))]`` for each
+    pair of distinct Paulis with a nonzero off-diagonal entry, ``A`` before
+    ``B``; the lower-case labels are the event's own, on its qubits.
     """
     if max(event.qubits, default=-1) >= nqubits:
         raise ValueError(
             f"KrausChannel acts on qubits {event.qubits}, outside a "
             f"{nqubits}-qubit circuit."
         )
+
+    def full(label: str) -> str:
+        labels = ["I"] * nqubits
+        for qubit, pauli in zip(event.qubits, label):
+            labels[qubit] = pauli
+        return "".join(labels)
+
     terms, pairs = [], []
     for (a, b), value in event.chi.items():
         if a == b:
             if set(a) != {"I"}:
-                terms.append((_full_label(event.qubits, a, nqubits), float(value.real)))
+                terms.append((full(a), float(value.real), a))
         elif a < b:
-            pairs.append(
-                (
-                    _full_label(event.qubits, a, nqubits),
-                    _full_label(event.qubits, b, nqubits),
-                    complex(value),
-                )
-            )
+            pairs.append((full(a), full(b), complex(value), (a, b)))
     return terms, pairs

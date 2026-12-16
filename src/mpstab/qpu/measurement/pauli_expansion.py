@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from mpstab.pauli import PAULI_ARRAY, PAULI_LABELS, conjugate
+from mpstab.pauli import PAULI_ARRAY, PAULI_LABELS
 
 
 def operator_inner(left_sites, right_sites) -> complex:
@@ -69,6 +69,10 @@ def mpo_to_pauli_mps(mpo) -> list:
     ]
 
 
+# Relative size below which a weight is floating-point noise, not signal.
+_WEIGHT_ROUNDOFF = 1e-12
+
+
 def fold_fidelity(mpo, nqubits: int) -> float:
     """
     ``||O||_F**2 / 2**n`` of a folded tail MPO: 1 for an exact fold of a Pauli
@@ -80,12 +84,19 @@ def fold_fidelity(mpo, nqubits: int) -> float:
 
 def fold_truncation_l2(coefficient, mpo, nqubits: int) -> float:
     """
-    ``|c| sqrt(1 - fold_fidelity)``: a term's share of the bias of folding its
-    tail at a finite bond dimension, from the norm the fold lost.
+    ``|c| sqrt(1 - fold_fidelity)``: a term's share of the bias of truncating
+    its tail fold (bond cap or SVD cutoff), from the norm the fold lost.
+
+    A lost share ``1 - fold_fidelity`` at or below :data:`_WEIGHT_ROUNDOFF`
+    (``1e-12``, the floor :func:`truncation_error_estimate` uses) is rounding
+    drift, not truncation, and reads as 0: an exact fold drifts by ~1e-14,
+    which the square root would turn into a spurious ~1e-7. The price is a
+    resolution of ``|c| * 1e-6`` per term.
     """
-    return abs(coefficient) * float(
-        np.sqrt(max(0.0, 1.0 - fold_fidelity(mpo, nqubits)))
-    )
+    lost = 1.0 - fold_fidelity(mpo, nqubits)
+    if lost <= _WEIGHT_ROUNDOFF:
+        return 0.0
+    return abs(coefficient) * float(np.sqrt(lost))
 
 
 def shadow_variance_from_mpo(mpo) -> float:
@@ -233,10 +244,6 @@ def sample_pauli_strings(mpo, n_samples: int, seed=None) -> PauliEnsemble:
     return _ensemble(tensors, tuple(sorted(drawn)), total_weight)
 
 
-# Relative size below which a weight is floating-point noise, not signal.
-_WEIGHT_ROUNDOFF = 1e-12
-
-
 def truncation_error_estimate(ensemble: PauliEnsemble):
     """
     Estimate the systematic error from the Pauli strings ``ensemble`` left out.
@@ -295,9 +302,10 @@ def pool_pauli_terms(terms) -> dict:
     return pooled
 
 
-def fold_pool_through_tableau(pool: dict, residual_tableau) -> dict:
+def fold_pool_through_residual(pool: dict, residual, stab_engine) -> dict:
     """
-    Conjugate every pooled ``{pauli: coefficient}`` entry through ``residual_tableau``.
+    Conjugate every pooled ``{pauli: coefficient}`` entry through the Clifford
+    residual.
 
     A device running a resynthesised head prepares ``U(head)|psi_0>``, not the
     exact head state the tail-folded coefficients were derived against; the two
@@ -309,12 +317,15 @@ def fold_pool_through_tableau(pool: dict, residual_tableau) -> dict:
 
     Args:
         pool: ``{pauli: coefficient}``, already pooled across Hamiltonian terms.
-        residual_tableau: the Clifford residual ``R``, a ``stim.Tableau``;
+        residual: the Clifford residual ``R`` as a qibo circuit
+            (:attr:`~mpstab.evolutors.hqsmpo.ResynthesizedHead.residual_circuit`);
             every string ``P`` becomes ``R^dag P R``.
+        stab_engine: the stabilizers engine doing the conjugation, in one
+            :meth:`~mpstab.engines.StabilizersEngine.backpropagate_many` call.
     """
-    inverse = residual_tableau.inverse()
+    labels = list(pool)
     folded: dict = {}
-    for label, coefficient in pool.items():
-        folded_label, sign = conjugate(label, inverse)
-        folded[folded_label] = folded.get(folded_label, 0.0) + coefficient * sign
+    images = stab_engine.backpropagate_many(labels, residual)
+    for label, (folded_label, sign) in zip(labels, images):
+        folded[folded_label] = folded.get(folded_label, 0.0) + pool[label] * sign
     return folded

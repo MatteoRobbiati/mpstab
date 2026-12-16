@@ -123,3 +123,83 @@ def test_native_tensor_network_has_no_dmrg():
         hsmpo.minimize_expectation(
             observables={"ZZZZ": 1.0}, bond_dims=[8], max_sweeps=2
         )
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_native_two_qubit_rotations_match_stim(seed):
+    """RXX/RYY/RZZ at Clifford angles, which replaced magic gates become."""
+    rng = np.random.default_rng(seed)
+    rotations = [gates.RXX, gates.RYY, gates.RZZ]
+    angles = [0.0, np.pi / 2, -np.pi / 2, np.pi, 3 * np.pi / 2]
+    circuit = Circuit(3)
+    for _ in range(12):
+        a, b = (int(q) for q in rng.choice(3, size=2, replace=False))
+        if rng.random() < 0.5:
+            rotation = rotations[rng.integers(3)]
+            circuit.add(rotation(a, b, theta=float(rng.choice(angles))))
+        else:
+            circuit.add([gates.CNOT(a, b), gates.H(a), gates.S(b)][rng.integers(3)])
+    observables = ["".join(rng.choice(list("IXYZ"), 3)) for _ in range(6)]
+    expected = StimEngine().backpropagate_many(observables, circuit)
+    result = NativeStabilizersEngine().backpropagate_many(observables, circuit)
+    assert [(p, int(s)) for p, s in result] == [(p, int(s)) for p, s in expected]
+
+
+def test_native_rejects_non_clifford_two_qubit_rotation():
+    circuit = Circuit(2)
+    circuit.add(gates.RZZ(0, 1, theta=0.3))
+    with pytest.raises(ValueError, match="not Clifford"):
+        NativeStabilizersEngine().backpropagate("ZZ", circuit)
+
+
+def test_native_rejects_unknown_gates():
+    circuit = Circuit(2)
+    circuit.add(gates.CRX(0, 1, theta=np.pi))
+    with pytest.raises(ValueError, match="not supported"):
+        NativeStabilizersEngine().backpropagate("ZZ", circuit)
+
+
+def _one_qubit_clifford_circuit(nqubits, ngates, rng):
+    choices = [
+        lambda q: gates.H(q),
+        lambda q: gates.S(q),
+        lambda q: gates.SDG(q),
+        lambda q: gates.X(q),
+        lambda q: gates.Y(q),
+        lambda q: gates.Z(q),
+        lambda q: gates.RX(q, theta=np.pi / 2),
+        lambda q: gates.RY(q, theta=-np.pi / 2),
+    ]
+    circuit = Circuit(nqubits)
+    for _ in range(ngates):
+        circuit.add(choices[rng.integers(len(choices))](int(rng.integers(nqubits))))
+    return circuit
+
+
+@pytest.mark.parametrize("engine", [StimEngine(), NativeStabilizersEngine()])
+def test_local_frames_match_the_full_simulation(engine):
+    """One-qubit Clifford circuits go qubit by qubit; the tableau agrees."""
+    rng = np.random.default_rng(6)
+    circuit = _one_qubit_clifford_circuit(5, 40, rng)
+    frames = engine.local_frames(circuit)
+    assert frames is not None
+    observables = ["XYZIX", "ZZIIY", "IIIII", "YXXZZ"]
+    breakpoints = [40, 0, 17, 33]
+    reference = StimEngine()
+    expected_many = [reference._tableau_many([o], circuit)[0] for o in observables]
+    got_many = engine.backpropagate_many(observables, circuit)
+    assert [(p, int(s)) for p, s in got_many] == [(p, int(s)) for p, s in expected_many]
+    for observable, k in zip(observables, breakpoints):
+        prefix = Circuit(5)
+        for gate in circuit.queue[:k]:
+            prefix.add(gate)
+        expected = reference._tableau_many([observable], prefix)[0]
+        (got,) = engine.backpropagate_at([observable], [k], circuit)
+        assert (got[0], int(got[1])) == (expected[0], int(expected[1]))
+
+
+def test_local_frames_decline_entangling_circuits():
+    circuit = Circuit(2)
+    circuit.add([gates.H(0), gates.CNOT(0, 1)])
+    assert StimEngine().local_frames(circuit) is None
+    assert NativeStabilizersEngine().local_frames(circuit) is None

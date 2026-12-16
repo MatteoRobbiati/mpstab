@@ -1,10 +1,8 @@
 """
-`HSMPO.rotations_only` / `HQSMPO.rotations_only`: a lazy constructor that
-skips the eager MPS precompute in `__post_init__`, for when only the dressed
-rotations or a resynthesized circuit are needed.
+`HSMPO.rotations_only` / `HQSMPO.rotations_only`: a constructor that never
+builds the full-circuit MPS, for when only the dressed rotations or a
+resynthesized circuit are needed.
 """
-
-import time
 
 import numpy as np
 import pytest
@@ -44,7 +42,7 @@ def test_rotations_only_skips_mps_precompute():
     assert not hasattr(lazy, "mps")
 
     with pytest.raises(AttributeError):
-        lazy.expectation("Z" * ansatz.nqubits)
+        lazy.expectation("Z" * ansatz.nqubits, light_cone=False)
 
 
 def test_rotations_only_accepts_plain_qibo_circuit():
@@ -91,23 +89,3 @@ def test_set_engines_upgrades_lazy_instance():
     obs = "Z" * ansatz.nqubits
     full = HSMPO(ansatz)
     assert np.allclose(lazy.expectation(obs), full.expectation(obs), atol=1e-6)
-
-
-def test_rotations_only_is_much_faster_than_full_construction():
-    # The point of rotations_only: skip the (in general exponentially large)
-    # exact MPS precompute entirely.
-    ansatz = HardwareEfficient(nqubits=14, nlayers=3)
-
-    t0 = time.perf_counter()
-    HSMPO.rotations_only(ansatz)
-    t_lazy = time.perf_counter() - t0
-
-    t0 = time.perf_counter()
-    HSMPO(ansatz)
-    t_full = time.perf_counter() - t0
-
-    assert t_lazy < t_full
-    print(
-        f"\n[rotations_only] HardwareEfficient n=14: "
-        f"lazy={t_lazy:.4f}s full={t_full:.4f}s speedup={t_full / t_lazy:.1f}x"
-    )

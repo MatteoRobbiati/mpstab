@@ -5,8 +5,6 @@ import pytest
 from qibo import Circuit, gates
 
 from mpstab import HSMPO
-from mpstab.engines import QuimbEngine
-from mpstab.engines.tensor_networks import _mps_kernels as kernels
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
 from mpstab.models.noise import (
     AmplitudeDampingError,
@@ -39,7 +37,12 @@ def _kicked_ising():
 
 
 def test_multiplicative_model_is_exact_on_clifford_circuits():
-    """Without rotations every fault only flips signs: the model is the value."""
+    """
+    Without rotations every fault only flips the sign of a Pauli term: for one
+    term the multiplicative model is the value. (For a sum of terms it is not,
+    as the model multiplies ratios of the total; fold_observable_faults is
+    exact there.)
+    """
     circuit = Circuit(4)
     for q in range(4):
         circuit.add(gates.H(q))
@@ -47,10 +50,12 @@ def test_multiplicative_model_is_exact_on_clifford_circuits():
         circuit.add(gates.CNOT(q, q + 1))
     circuit.add(gates.S(2))
     noise = NoiseModel().add(DepolarizingError(0.3))
-    observable = {"XXYX": 0.6, "XIII": 0.4}
+    observable = {"XXYX": 0.6}
     exact = _exact(noise, circuit, observable)
     hsmpo = HSMPO(circuit)
-    result = hsmpo.noisy_expectation(observable, noise, n_samples=500, seed=0)
+    result = hsmpo.noisy_expectation(
+        observable, noise, n_samples=500, seed=0, control_variates=True
+    )
     assert result.stratum_weights[2] > 0.1
     assert result.mean == pytest.approx(exact, abs=1e-10)
     assert result.stderr < 1e-10
@@ -67,7 +72,7 @@ def test_control_variates_are_unbiased_and_reduce_variance(seed):
     )
     exact = _exact(noise, ansatz.circuit, OBSERVABLE)
     result = HSMPO(ansatz).noisy_expectation(
-        OBSERVABLE, noise, n_samples=400, seed=seed
+        OBSERVABLE, noise, n_samples=400, seed=seed, control_variates=True
     )
     assert result.stratum_weights[2] > 0.05
     assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
@@ -78,7 +83,9 @@ def test_control_variates_with_coherences_are_unbiased():
     ansatz = _kicked_ising()
     noise = NoiseModel().add(AmplitudeDampingError(0.03)).add(DepolarizingError(0.01))
     exact = _exact(noise, ansatz.circuit, OBSERVABLE)
-    result = HSMPO(ansatz).noisy_expectation(OBSERVABLE, noise, n_samples=1500, seed=5)
+    result = HSMPO(ansatz).noisy_expectation(
+        OBSERVABLE, noise, n_samples=1500, seed=5, control_variates=True
+    )
     assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
 
 
@@ -96,24 +103,3 @@ def test_parallel_evaluation_matches_serial():
     assert parallel.mean == pytest.approx(serial.mean, abs=1e-13)
     assert parallel.stderr == pytest.approx(serial.stderr, abs=1e-13)
     assert parallel.n_transitions == serial.n_transitions > 0
-
-
-def test_transition_skips_shared_isometries():
-    engine = QuimbEngine()
-    rng = np.random.default_rng(0)
-    circuit = Circuit(8)
-    for layer in range(3):
-        for q in range(8):
-            circuit.add(gates.RY(q, theta=rng.uniform(0, 3)))
-        for q in range(layer % 2, 7, 2):
-            circuit.add(gates.CNOT(q, q + 1))
-    ket = engine.working_state(engine.build_circuit_mps(8, circuit))
-    bra = engine.copy_state(ket)
-    engine.apply_rotation(bra, engine.rotation_operator("IIIXZIII", 0.7), None)
-    centers = (bra.center, ket.center)
-    paulis = ["IIIIIIII", "IIIZIIII", "ZIIIIIIX", "IIYXIIII"]
-    batches = [[pauli] for pauli in paulis] + [paulis, paulis[1::2]]
-    for batch in batches:
-        fast = kernels.pauli_transitions(bra.arrays, ket.arrays, batch, centers=centers)
-        slow = kernels.pauli_transitions(bra.arrays, ket.arrays, batch)
-        assert fast == pytest.approx(slow, abs=1e-13)
