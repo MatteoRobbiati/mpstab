@@ -74,6 +74,13 @@ class NoisyExpectation:
             without a backward pass.
         variance_reduction: variance of the ``k >= 2`` samples over that of
             their residuals after the control variates; ``1`` without them.
+        truncation_error: estimate of the bias the truncation of the MPOs
+            leaves in ``mean`` with ``method="mpo"``, kept apart from the
+            statistical ``stderr``: the sum of the absolute coefficients of
+            the observable times ``sqrt(1 - operator_fidelity)``. On circuits
+            checked against the density matrix it was never below the true
+            error and typically ten times above it. ``0`` for the sampling
+            method, whose truncation shows in ``fidelities``.
     """
 
     mean: float
@@ -86,6 +93,15 @@ class NoisyExpectation:
     operator_bond: int = 0
     operator_fidelity: float = float("nan")
     variance_reduction: float = 1.0
+    truncation_error: float = 0.0
+
+    @property
+    def total_error(self) -> float:
+        """
+        The error to compare against: ``stderr`` and ``truncation_error``
+        in quadrature, ``sqrt(stderr**2 + truncation_error**2)``.
+        """
+        return float(np.hypot(self.stderr, self.truncation_error))
 
 
 def noisy_expectation(

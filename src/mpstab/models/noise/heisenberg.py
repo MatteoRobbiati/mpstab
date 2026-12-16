@@ -71,7 +71,9 @@ def heisenberg_expectation(
         A :class:`~mpstab.models.noise.NoisyExpectation` with ``stderr``
         zero and nothing sampled. ``operator_bond`` is the largest bond of
         either MPO and ``operator_fidelity`` the product of the squared-norm
-        fractions their truncations kept.
+        fractions their truncations kept; ``truncation_error``, the sum of
+        the absolute coefficients times ``sqrt(1 - operator_fidelity)``,
+        estimates the bias the truncation leaves in the value.
 
     Raises:
         NotImplementedError: if the tensor-network engine has no site view.
@@ -104,6 +106,9 @@ def heisenberg_expectation(
     else:
         density = passes.forward(meet)
         value = kernels.operator_trace_product(density, operator, passes.linalg)
+    fidelity = float(np.prod(passes.kept))
+    _, terms = pauli_terms(observable, compiled.nqubits)
+    scale = sum(abs(c) for c in terms.values())
     return NoisyExpectation(
         mean=float(np.real(value)),
         stderr=0.0,
@@ -112,7 +117,8 @@ def heisenberg_expectation(
         stratum_weights=_strata(passes.compiled)[-1],
         n_samples=0,
         operator_bond=passes.largest,
-        operator_fidelity=float(np.prod(passes.kept)),
+        operator_fidelity=fidelity,
+        truncation_error=scale * math.sqrt(max(1.0 - fidelity, 0.0)),
     )
 
 

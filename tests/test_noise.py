@@ -1353,6 +1353,29 @@ def test_heisenberg_mpo_light_cone_and_bond_cap():
         hsmpo.noisy_expectation(observable, noise, method="exact")
 
 
+@pytest.mark.parametrize("split", [0.0, 0.5])
+@pytest.mark.parametrize("theta_j", [-0.5 * np.pi, 0.4])
+def test_mpo_truncation_error_bounds_the_error(split, theta_j):
+    """The truncation estimate is never below the error the bond cap leaves."""
+    ansatz = KickedIsing(
+        nqubits=6, n_steps=6, theta_h=0.8, theta_z=0.3, theta_j=theta_j
+    )
+    noise = (
+        NoiseModel()
+        .add(DepolarizingError(1e-3), gates.CNOT)
+        .add(AmplitudeDampingError(1e-3), gates.CNOT)
+    )
+    observable = {"IIZZII": 0.7, "XIIIII": -0.3}
+    exact = _model_expectation_exact(noise, ansatz.circuit, observable)
+    for bond in (2, 4, 8, None):
+        result = HSMPO(ansatz, max_bond_dimension=bond).noisy_expectation(
+            observable, noise, method="mpo", operator_bond=bond, split=split
+        )
+        assert result.stderr == 0.0
+        assert result.total_error == result.truncation_error
+        assert abs(result.mean - exact) <= result.truncation_error
+
+
 # -- Forward density matrix, meeting in the middle, noise budget ---------------------
 
 

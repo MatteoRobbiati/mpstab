@@ -583,8 +583,10 @@ class HSMPO:
                 circuits.
 
         Returns:
-            :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``
-            and its standard error in ``stderr``.
+            :class:`~mpstab.models.noise.NoisyExpectation`, with the value in
+            ``mean``, its standard error in ``stderr``, the estimated bias of
+            the MPO truncation in ``truncation_error`` and both in
+            ``total_error``, the error to compare against.
         """
         if self.frame != "full":
             raise ValueError(

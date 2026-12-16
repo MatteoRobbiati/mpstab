@@ -66,11 +66,10 @@ def main():
             OBSERVABLE, noise, n_samples=N_SAMPLES, seed=0
         )
         exact = exact_noisy_expectation(circuit, noise, OBSERVABLE)
-        deviation = (
-            abs(result.mean - exact) / result.stderr if result.stderr else np.nan
-        )
+        error = result.total_error
+        deviation = abs(result.mean - exact) / error if error else np.nan
         print(
-            f"{p:>6} | {result.mean:+.5f} +- {result.stderr:.5f} | {exact:+.5f} | "
+            f"{p:>6} | {result.mean:+.5f} +- {error:.5f} | {exact:+.5f} | "
             f"{deviation:>10.2f} | {result.n_patterns:>8} | "
             f"{result.stratum_weights[2]:>8.4f}"
         )
