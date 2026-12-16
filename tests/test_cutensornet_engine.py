@@ -236,8 +236,12 @@ def test_noisy_expectation_with_transitions(make_engine):
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     noise.add(AmplitudeDampingError(0.05), gates.CNOT)
     observable = {"ZZII": 0.7, "IXIX": -0.4}
-    expected = reference.noisy_expectation(observable, noise, n_samples=50, seed=1)
-    result = model.noisy_expectation(observable, noise, n_samples=50, seed=1)
+    expected = reference.noisy_expectation(
+        observable, noise, method="sampling", n_samples=50, seed=1
+    )
+    result = model.noisy_expectation(
+        observable, noise, method="sampling", n_samples=50, seed=1
+    )
     assert result.mean == pytest.approx(expected.mean, abs=1e-10)
 
 
@@ -348,7 +352,11 @@ def test_noisy_expectation_on_spawned_workers():
         ansatz, functools.partial(CuTensorNetEngine, cuquantum=_NUMPY_CUQUANTUM)
     )
     noise = NoiseModel().add(DepolarizingError(0.05))
-    expected = reference.noisy_expectation("ZZZZ", noise, n_samples=20, seed=2)
+    expected = reference.noisy_expectation(
+        "ZZZZ", noise, method="sampling", n_samples=20, seed=2
+    )
     assert expected.n_patterns > 1  # so there is work to split across workers
-    result = model.noisy_expectation("ZZZZ", noise, n_samples=20, seed=2, n_workers=2)
+    result = model.noisy_expectation(
+        "ZZZZ", noise, method="sampling", n_samples=20, seed=2, n_workers=2
+    )
     assert result.mean == pytest.approx(expected.mean, abs=1e-10)

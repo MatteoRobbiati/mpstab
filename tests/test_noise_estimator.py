@@ -54,7 +54,12 @@ def test_multiplicative_model_is_exact_on_clifford_circuits():
     exact = _exact(noise, circuit, observable)
     hsmpo = HSMPO(circuit)
     result = hsmpo.noisy_expectation(
-        observable, noise, n_samples=500, seed=0, control_variates=True
+        observable,
+        noise,
+        method="sampling",
+        n_samples=500,
+        seed=0,
+        control_variates=True,
     )
     assert result.stratum_weights[2] > 0.1
     assert result.mean == pytest.approx(exact, abs=1e-10)
@@ -72,7 +77,12 @@ def test_control_variates_are_unbiased_and_reduce_variance(seed):
     )
     exact = _exact(noise, ansatz.circuit, OBSERVABLE)
     result = HSMPO(ansatz).noisy_expectation(
-        OBSERVABLE, noise, n_samples=400, seed=seed, control_variates=True
+        OBSERVABLE,
+        noise,
+        method="sampling",
+        n_samples=400,
+        seed=seed,
+        control_variates=True,
     )
     assert result.stratum_weights[2] > 0.05
     assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
@@ -84,7 +94,12 @@ def test_control_variates_with_coherences_are_unbiased():
     noise = NoiseModel().add(AmplitudeDampingError(0.03)).add(DepolarizingError(0.01))
     exact = _exact(noise, ansatz.circuit, OBSERVABLE)
     result = HSMPO(ansatz).noisy_expectation(
-        OBSERVABLE, noise, n_samples=1500, seed=5, control_variates=True
+        OBSERVABLE,
+        noise,
+        method="sampling",
+        n_samples=1500,
+        seed=5,
+        control_variates=True,
     )
     assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
 
@@ -96,9 +111,11 @@ def test_parallel_evaluation_matches_serial():
     ansatz = _kicked_ising()
     noise = NoiseModel().add(AmplitudeDampingError(0.02)).add(DepolarizingError(0.01))
     hsmpo = HSMPO(ansatz)
-    serial = hsmpo.noisy_expectation(OBSERVABLE, noise, n_samples=200, seed=2)
+    serial = hsmpo.noisy_expectation(
+        OBSERVABLE, noise, method="sampling", n_samples=200, seed=2
+    )
     parallel = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, n_samples=200, seed=2, n_workers=2
+        OBSERVABLE, noise, method="sampling", n_samples=200, seed=2, n_workers=2
     )
     assert parallel.mean == pytest.approx(serial.mean, abs=1e-13)
     assert parallel.stderr == pytest.approx(serial.stderr, abs=1e-13)

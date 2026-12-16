@@ -3,8 +3,8 @@
 A kicked Ising circuit runs under depolarizing noise after every gate, with a
 correlated ZZ dephasing term after every CNOT and coherent ZZ crosstalk. For
 several noise strengths the script prints the noiseless value, the noisy value
-from the hybrid surrogate (``mpstab.models.noise``) and, as a check, the exact
-value from a qibo density-matrix simulation.
+from the hybrid surrogate, sampled over fault patterns (``method="sampling"``),
+and, as a check, the exact value from a qibo density-matrix simulation.
 
 Run with ``uv run python examples/scripts/noise/noisy_simulation.py``.
 """
@@ -63,7 +63,7 @@ def main():
     for p in NOISE_STRENGTHS:
         noise = noise_model(p)
         result = surrogate.noisy_expectation(
-            OBSERVABLE, noise, n_samples=N_SAMPLES, seed=0
+            OBSERVABLE, noise, method="sampling", n_samples=N_SAMPLES, seed=0
         )
         exact = exact_noisy_expectation(circuit, noise, OBSERVABLE)
         error = result.total_error

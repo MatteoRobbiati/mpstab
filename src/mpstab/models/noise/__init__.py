@@ -6,11 +6,12 @@ Build a :class:`NoiseModel` with :meth:`NoiseModel.add`, as in qibo, then call
     noise = NoiseModel()
     noise.add(DepolarizingError(1e-3))
     noise.add(PauliError({"ZZ": 5e-4}), gates.CNOT)
-    result = hsmpo.noisy_expectation(observable, noise)
+    result = hsmpo.noisy_expectation(observable, noise, method="mpo")
 
 The machinery underneath (noise events placed by gate index, their compilation
-into the Clifford frame, and the fault-pattern estimator) lives in
-:mod:`mpstab.models.noise.events`, :mod:`mpstab.models.noise.compile` and
+into the Clifford frame, the MPO solver and the fault-pattern estimator) lives in
+:mod:`mpstab.models.noise.events`, :mod:`mpstab.models.noise.compile`,
+:mod:`mpstab.models.noise.heisenberg` and
 :mod:`mpstab.models.noise.mc_noise_estimator`.
 """
 

@@ -122,7 +122,7 @@ def test_vncdr_extrapolates_a_known_decay(ansatz):
 def test_mitigation_with_a_noise_model(ansatz, noise, amplification):
     target = HSMPO(ansatz, progress=False)
     exact = target.expectation(OBSERVABLE)
-    noisy = noisy_value(target, OBSERVABLE, noise, seed=0)
+    noisy = noisy_value(target, OBSERVABLE, noise)
     kwargs = dict(n_training_circuits=20, replacement_probability=0.7, seed=0)
 
     noise_map = cdr(ansatz, OBSERVABLE, noise, **kwargs)
@@ -138,8 +138,7 @@ def test_mitigation_with_a_noise_model(ansatz, noise, amplification):
         **kwargs,
     )
     values = [
-        noisy_value(target, OBSERVABLE, noise, level, amplification, seed=0)
-        for level in levels
+        noisy_value(target, OBSERVABLE, noise, level, amplification) for level in levels
     ]
     assert abs(noise_map(values) - exact) < abs(noisy - exact) / 4
 
@@ -190,14 +189,12 @@ def test_executor_receives_the_initial_state(ansatz):
 
 
 def test_workers_do_not_change_the_result(ansatz, noise):
-    kwargs = dict(
-        n_training_circuits=4, replacement_probability=0.7, n_samples=50, seed=0
-    )
+    kwargs = dict(n_training_circuits=4, replacement_probability=0.7, seed=0)
     serial = vncdr(ansatz, OBSERVABLE, noise, noise_levels=(1, 2), **kwargs)
     parallel = vncdr(
         ansatz, OBSERVABLE, noise, noise_levels=(1, 2), n_workers=2, **kwargs
     )
     np.testing.assert_array_equal(serial.noisy, parallel.noisy)
-    np.testing.assert_array_equal(serial.noisy_stderr, parallel.noisy_stderr)
+    np.testing.assert_array_equal(serial.noisy_error, parallel.noisy_error)
     np.testing.assert_array_equal(serial.exact, parallel.exact)
-    assert serial.noisy_stderr.shape == (4, 2)
+    assert serial.noisy_error.shape == (4, 2)

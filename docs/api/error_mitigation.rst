@@ -55,7 +55,7 @@ Example
     )
 
     target = HSMPO(ansatz)
-    noisy = noisy_value(target, "ZZII", noise, seed=0)
+    noisy = noisy_value(target, "ZZII", noise)
 
     noise_map = cdr(ansatz, "ZZII", noise, n_training_circuits=30,
                     replacement_probability=0.7, seed=0)
@@ -64,7 +64,7 @@ Example
     levels = (1, 3, 5)
     noise_map = vncdr(ansatz, "ZZII", noise, noise_levels=levels,
                       n_training_circuits=30, replacement_probability=0.7, seed=0)
-    print(noise_map([noisy_value(target, "ZZII", noise, l, seed=0) for l in levels]))
+    print(noise_map([noisy_value(target, "ZZII", noise, l) for l in levels]))
 
 On hardware, pass the executor instead of the noise model, and mitigate the
 value measured on the target circuit (``run_on_qpu`` stands for your own

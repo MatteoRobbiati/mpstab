@@ -58,9 +58,11 @@ def test_noisy_expectation_matches_quimb():
     ansatz = KickedIsing(nqubits=5)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
-    quimb = HSMPO(ansatz).noisy_expectation(observable, noise, n_samples=200, seed=9)
+    quimb = HSMPO(ansatz).noisy_expectation(
+        observable, noise, method="sampling", n_samples=200, seed=9
+    )
     native = HSMPO(ansatz, tn_engine=NativeTensorNetworkEngine()).noisy_expectation(
-        observable, noise, n_samples=200, seed=9
+        observable, noise, method="sampling", n_samples=200, seed=9
     )
     assert native.n_patterns == quimb.n_patterns
     assert native.mean == pytest.approx(quimb.mean, abs=1e-10)
@@ -90,9 +92,11 @@ def test_noise_with_native_stabilizers_matches_stim():
     ansatz = KickedIsing(nqubits=5)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
-    stim = HSMPO(ansatz).noisy_expectation(observable, noise, n_samples=200, seed=9)
+    stim = HSMPO(ansatz).noisy_expectation(
+        observable, noise, method="sampling", n_samples=200, seed=9
+    )
     native = HSMPO(ansatz, stab_engine=NativeStabilizersEngine()).noisy_expectation(
-        observable, noise, n_samples=200, seed=9
+        observable, noise, method="sampling", n_samples=200, seed=9
     )
     assert native.n_patterns == stim.n_patterns
     assert native.mean == pytest.approx(stim.mean, abs=1e-10)

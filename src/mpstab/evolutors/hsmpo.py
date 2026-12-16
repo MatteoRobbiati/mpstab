@@ -527,17 +527,19 @@ class HSMPO:
         operator_bond: int | None = None,
         control_variates: bool = False,
         target_stderr: float | None = None,
-        method: str = "sampling",
+        method: str = "mpo",
         split: float = 0.0,
     ):
         """
         Expectation value of ``observable`` on the circuit with ``noise``.
 
-        Every set of Pauli faults only flips the signs of some dressed-rotation
-        angles, so the noisy value is an average of noiseless HSMPO values:
-        patterns with zero and one fault are summed exactly, those with two or
-        more are sampled. Coherent errors join the rotation chain like magic
-        gates. A general channel, such as amplitude damping, adds transition
+        By default the observable is evolved backward as an MPO through every
+        rotation and every noise channel, which is deterministic. With
+        ``method="sampling"``, every set of Pauli faults only flips the signs of
+        some dressed-rotation angles, so the noisy value is an average of
+        noiseless HSMPO values: patterns with zero and one fault are summed
+        exactly, those with two or more are sampled. Coherent errors join the
+        rotation chain like magic gates. A general channel, such as amplitude damping, adds transition
         amplitudes between two sign patterns, one for the ket and one for the
         bra. Only the rotations and faults in the light cone are kept, which is
         exact. Readout errors are folded into the observable's terms.
@@ -569,13 +571,13 @@ class HSMPO:
                 standard error, often by a large factor.
             target_stderr: draw only as many samples as this standard error
                 needs, estimated on a first small batch, up to ``n_samples``.
-            method: ``"sampling"`` averages over fault patterns as above;
-                ``"mpo"`` instead evolves the observable backward as an MPO
+            method: ``"mpo"`` evolves the observable backward as an MPO
                 through every rotation and every noise channel
                 (:func:`~mpstab.models.noise.heisenberg.heisenberg_expectation`):
                 deterministic, all fault orders at once, no quasi-probability,
-                and only truncated to ``operator_bond``. The sampling options
-                are then ignored.
+                and only truncated to ``operator_bond``; the sampling options
+                are then ignored. ``"sampling"`` averages over fault patterns
+                as above.
             split: with ``method="mpo"``, the fraction of the rotation chain
                 the noisy density matrix covers forward before meeting the
                 observable, which covers the rest backward. ``0.5`` halves the

@@ -172,8 +172,12 @@ def test_noisy_expectation(opaque_engine):
     reference, opaque = _pair(KickedIsing(nqubits=5), opaque_engine)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
-    expected = reference.noisy_expectation(observable, noise, n_samples=100, seed=1)
-    result = opaque.noisy_expectation(observable, noise, n_samples=100, seed=1)
+    expected = reference.noisy_expectation(
+        observable, noise, method="sampling", n_samples=100, seed=1
+    )
+    result = opaque.noisy_expectation(
+        observable, noise, method="sampling", n_samples=100, seed=1
+    )
     assert result.mean == pytest.approx(expected.mean)
     np.testing.assert_allclose(result.fidelities, expected.fidelities)
 

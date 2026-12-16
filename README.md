@@ -120,8 +120,8 @@ noise.add(PauliError({"X": 1e-3, "Y": 1e-3, "Z": 1e-3}))
 noise.add(DepolarizingError(0.01), gates.CNOT)
 noise.add(ReadoutError(0.01, 0.03))
 
-result = surrogate.noisy_expectation("ZIIZ", noise, n_samples=500, seed=0)
-print(f"{result.mean:+.4f} ± {result.stderr:.4f}")
+result = surrogate.noisy_expectation("ZIIZ", noise)
+print(f"{result.mean:+.4f} ± {result.total_error:.4f}")
 ```
 
 </details>
