@@ -3,8 +3,9 @@
 A kicked Ising circuit runs under depolarizing noise after every gate, with a
 correlated ZZ dephasing term after every CNOT and coherent ZZ crosstalk. For
 several noise strengths the script prints the noiseless value, the noisy value
-from the hybrid surrogate, sampled over fault patterns (``method="sampling"``),
-and, as a check, the exact value from a qibo density-matrix simulation.
+from the hybrid surrogate with both methods, ``NoiseMPO`` (deterministic, the
+default) and ``MonteCarloNoiseSampling`` (an average over realizations of the
+noise), and, as a check, the exact value from a qibo density-matrix simulation.
 
 Run with ``uv run python examples/scripts/noise/noisy_simulation.py``.
 """
@@ -15,6 +16,7 @@ from qibo import gates
 from mpstab import (
     HSMPO,
     CoherentError,
+    MonteCarloNoiseSampling,
     NoiseModel,
     PauliError,
     pauli_string_to_hamiltonian,
@@ -55,23 +57,24 @@ def main():
     print(f"noiseless: {surrogate.expectation(OBSERVABLE):+.5f}\n")
 
     header = (
-        f"{'p':>6} | {'hybrid':>18} | {'exact':>9} | {'|diff|/err':>10} | "
-        f"{'patterns':>8} | {'Pr(k>=2)':>8}"
+        f"{'p':>6} | {'NoiseMPO':>19} | {'MonteCarloNoiseSampling':>23} | {'exact':>8}"
     )
     print(header)
     print("-" * len(header))
     for p in NOISE_STRENGTHS:
         noise = noise_model(p)
-        result = surrogate.noisy_expectation(
-            OBSERVABLE, noise, method="sampling", n_samples=N_SAMPLES, seed=0
+        # Deterministic: every noise channel applied to matrix product operators.
+        mpo = surrogate.noisy_expectation(observable=OBSERVABLE, noise=noise)
+        # An average over realizations of the noise.
+        monte_carlo = surrogate.noisy_expectation(
+            observable=OBSERVABLE,
+            noise=noise,
+            method=MonteCarloNoiseSampling(n_samples=N_SAMPLES, seed=0),
         )
         exact = exact_noisy_expectation(circuit, noise, OBSERVABLE)
-        error = result.total_error
-        deviation = abs(result.mean - exact) / error if error else np.nan
         print(
-            f"{p:>6} | {result.mean:+.5f} +- {error:.5f} | {exact:+.5f} | "
-            f"{deviation:>10.2f} | {result.n_patterns:>8} | "
-            f"{result.stratum_weights[2]:>8.4f}"
+            f"{p:>6} | {mpo.mean:+.5f} +- {mpo.total_error:.1e} | "
+            f"{monte_carlo.mean:+.5f} +- {monte_carlo.stderr:.1e}    | {exact:+.5f}"
         )
 
 

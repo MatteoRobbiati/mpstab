@@ -10,8 +10,8 @@ value:
 - their noiseless values come from HSMPO, cheap because they carry little
   magic;
 - their noisy values come either from a :class:`~mpstab.models.noise.NoiseModel`,
-  simulated by :meth:`~mpstab.HSMPO.noisy_expectation` with ``method="mpo"``,
-  or from any callable, such as one running the circuit on hardware.
+  simulated by :meth:`~mpstab.HSMPO.noisy_expectation` with
+  :class:`~mpstab.models.noise.NoiseMPO`, or from any callable, such as one running the circuit on hardware.
 
 The methods themselves are :func:`~mpstab.models.error_mitigation.cdr` and
 :func:`~mpstab.models.error_mitigation.vncdr`.
@@ -33,7 +33,7 @@ from mpstab.models.error_mitigation.data_driven_methods.training import (
     training_circuits,
 )
 from mpstab.models.error_mitigation.folding import fold_circuit
-from mpstab.models.noise import NoiseModel
+from mpstab.models.noise import NoiseModel, NoiseMPO
 
 #: Noisy values of a circuit: a noise model to simulate, or a callable returning
 #: the value, ``f(circuit)`` for CDR and ``f(circuit, level)`` for vnCDR.
@@ -127,7 +127,9 @@ def _noisy_result(hsmpo, observable, noise, level, amplification):
         raise ValueError(
             f"Unknown amplification {amplification!r}, expected 'scale' or 'fold'."
         )
-    return hsmpo.noisy_expectation(observable, noise, method="mpo")
+    return hsmpo.noisy_expectation(
+        observable=observable, noise=noise, method=NoiseMPO()
+    )
 
 
 def training_data(

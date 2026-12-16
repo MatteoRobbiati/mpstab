@@ -72,7 +72,10 @@ def compute():
 
     start = time.perf_counter()
     exact = target.expectation(OBSERVABLE)
-    target_noisy = [noisy_value(target, OBSERVABLE, noise, level) for level in LEVELS]
+    target_noisy = [
+        noisy_value(hsmpo=target, observable=OBSERVABLE, noise=noise, level=level)
+        for level in LEVELS
+    ]
     t_target = time.perf_counter() - start
     print(
         f"target: exact {exact:+.4f}, noisy {target_noisy} ({t_target:.0f}s)",
@@ -80,12 +83,25 @@ def compute():
     )
 
     start = time.perf_counter()
-    m_cdr = cdr(ansatz, OBSERVABLE, noise, n_workers=N_WORKERS, **TRAINING)
+    m_cdr = cdr(
+        ansatz=ansatz,
+        observable=OBSERVABLE,
+        noise=noise,
+        n_workers=N_WORKERS,
+        **TRAINING,
+    )
     t_cdr = time.perf_counter() - start
     print(f"CDR trained in {t_cdr:.0f}s", flush=True)
 
     start = time.perf_counter()
-    m_vn = vncdr(ansatz, OBSERVABLE, noise, LEVELS, n_workers=N_WORKERS, **TRAINING)
+    m_vn = vncdr(
+        ansatz=ansatz,
+        observable=OBSERVABLE,
+        noise=noise,
+        noise_levels=LEVELS,
+        n_workers=N_WORKERS,
+        **TRAINING,
+    )
     t_vn = time.perf_counter() - start
     print(f"vnCDR trained in {t_vn:.0f}s", flush=True)
 

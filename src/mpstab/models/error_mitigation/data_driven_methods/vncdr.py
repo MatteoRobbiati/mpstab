@@ -48,10 +48,19 @@ def vncdr(
     :func:`~mpstab.models.error_mitigation.noisy_value` does it::
 
         levels = (1, 3, 5)
-        noise_map = vncdr(ansatz, "ZZII", noise, noise_levels=levels, seed=0)
+        noise_map = vncdr(
+            ansatz=ansatz,
+            observable="ZZII",
+            noise=noise_model,
+            noise_levels=levels,
+            seed=0,
+        )
         target = HSMPO(ansatz)
         mitigated = noise_map(
-            [noisy_value(target, "ZZII", noise, level) for level in levels]
+            [
+                noisy_value(hsmpo=target, observable="ZZII", noise=noise_model, level=level)
+                for level in levels
+            ]
         )
 
     Args:

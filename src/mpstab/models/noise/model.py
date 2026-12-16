@@ -732,9 +732,9 @@ class NoiseModel:
         noise.add_crosstalk(PauliError({"ZZ": 1e-3}), chain, gates.CNOT)
         noise.add_idle(AmplitudeDampingError(1e-3))            # T1 while idle
 
-        hsmpo = HSMPO(KickedIsing(nqubits=4, n_steps=1, theta_h=0.7))
-        ideal = hsmpo.expectation("ZIIZ")
-        noisy = hsmpo.noisy_expectation("ZIIZ", noise, method="mpo")
+        hs = HSMPO(KickedIsing(nqubits=4, n_steps=1, theta_h=0.7))
+        ideal = hs.expectation("ZIIZ")
+        noisy = hs.noisy_expectation(observable="ZIIZ", noise=noise)
         print(f"{ideal:+.4f} -> {noisy.mean:+.4f} +- {noisy.total_error:.4f}")
     """
 

@@ -16,8 +16,9 @@ any position ``t`` of the chain, so the two can meet anywhere: each then
 covers part of the depth, where the bond dimensions are smaller.
 
 Keeping ``rho_t`` and ``O_t`` at every position gives the derivative of the
-value with respect to every rotation angle, and its change when any single
-noise location is removed, from one pass each way (:func:`noise_budget`).
+value with respect to every rotation angle and noise parameter, and its change
+when any single error is removed, from one pass each way
+(:func:`noise_gradient`).
 
 Every fault order is included at once, with no sampling and no
 quasi-probability: the only approximation is the truncation of the two
@@ -41,26 +42,42 @@ from mpstab.models.noise.compile import CompiledNoise
 from mpstab.models.noise.mc_noise_estimator import NoisyExpectation, _strata
 
 
+@dataclass(frozen=True)
+class NoiseMPO:
+    """
+    The default method of :meth:`~mpstab.HSMPO.noisy_expectation`: every
+    rotation and every noise channel applied exactly to matrix product
+    operators, with no sampling. The only error is their truncation to the
+    surrogate's ``max_bond_dimension``, estimated by
+    :attr:`~mpstab.models.noise.NoisyExpectation.truncation_error`.
+
+    Attributes:
+        split: fraction of the rotation chain the noisy density matrix covers
+            forward before it meets the observable, which covers the rest
+            backward. ``0`` carries the observable alone. ``0.5`` halves the
+            depth each one sees, which can keep both bonds smaller on deep
+            circuits; ``truncation_error`` tells which one needs less.
+    """
+
+    split: float = 0.0
+
+
 def heisenberg_expectation(
     compiled: CompiledNoise,
     observable: Observable,
-    operator_bond: int | None = None,
-    light_cone: bool = True,
     split: float = 0.0,
 ) -> NoisyExpectation:
     """
-    Expectation value of ``observable`` on the noisy circuit, from MPOs
-    carrying every rotation and every noise channel.
+    Expectation value of ``observable`` on the noisy circuit, by
+    :class:`NoiseMPO`: MPOs carrying every rotation and every noise channel,
+    capped at the surrogate's ``max_bond_dimension``. The circuit is first
+    restricted to the observable's causal cone
+    (:meth:`~mpstab.models.noise.CompiledNoise.restricted_to`), which is exact.
 
     Args:
         compiled: the noisy circuit, from :func:`~mpstab.models.noise.compile_noise`.
         observable: a Pauli string or any other format
             :func:`~mpstab.hamiltonians.pauli_terms` accepts.
-        operator_bond: bond cap of the two MPOs; ``None`` uses the
-            surrogate's ``max_bond_dimension``.
-        light_cone: restrict the circuit to the observable's causal cone
-            first (:meth:`~mpstab.models.noise.CompiledNoise.restricted_to`),
-            which is exact.
         split: fraction of the rotation chain the density matrix covers
             forward before it meets the observable, which covers the rest
             backward. ``0`` is the Heisenberg picture alone, ``1`` the
@@ -94,10 +111,11 @@ def heisenberg_expectation(
             for g in range(2)
         ]
         compiled = compile_noise(HSMPO(circuit), events)
-        print(heisenberg_expectation(compiled, "ZZ").mean)
-        print(heisenberg_expectation(compiled, "ZZ", split=0.5).mean)  # the same
+        print(heisenberg_expectation(compiled=compiled, observable="ZZ").mean)
+        # The same value, the density matrix covering half of the chain:
+        print(heisenberg_expectation(compiled=compiled, observable="ZZ", split=0.5).mean)
     """
-    passes = _Passes(compiled, [observable], operator_bond, light_cone)
+    passes = _Passes(compiled, [observable])
     meet = int(round(np.clip(split, 0.0, 1.0) * passes.n_rotations))
     operator = passes.backward(meet)
     if meet == 0:
@@ -119,112 +137,6 @@ def heisenberg_expectation(
         operator_bond=passes.largest,
         operator_fidelity=fidelity,
         truncation_error=scale * math.sqrt(max(1.0 - fidelity, 0.0)),
-    )
-
-
-@dataclass
-class NoiseBudget:
-    """
-    Result of :func:`noise_budget`.
-
-    Attributes:
-        mean: the noisy expectation value.
-        location_event: for each noise location in the light cone, the index
-            of its event in the list given to
-            :func:`~mpstab.models.noise.compile_noise`.
-        location_gain: for each of those locations, the value without it
-            minus the value with it: how much that one error moves the
-            result. Locations outside the light cone move it by exactly zero.
-        rotation_source: for each rotation in the light cone, the index of
-            its gate in ``ansatz.circuit.queue``, or ``-1 - e`` for the
-            coherent-rotation event ``e``.
-        rotation_gradient: derivative of ``mean`` with respect to the angle
-            of each of those gates, as the gate defines it.
-        rotation_gain: for each rotation, the value without it minus the
-            value with it; for a coherent error, its share of the error.
-        operator_bond: largest bond dimension of either MPO.
-        operator_fidelity: product of the squared-norm fractions kept by
-            their truncations.
-    """
-
-    mean: float
-    location_event: np.ndarray
-    location_gain: np.ndarray
-    rotation_source: np.ndarray
-    rotation_gradient: np.ndarray
-    rotation_gain: np.ndarray
-    operator_bond: int
-    operator_fidelity: float
-
-
-def noise_budget(
-    compiled: CompiledNoise,
-    observable: Observable,
-    operator_bond: int | None = None,
-    light_cone: bool = True,
-) -> NoiseBudget:
-    """
-    The noisy value, how much each noise location moves it, and its
-    derivative with respect to every rotation angle, from one forward pass of
-    the density matrix and one backward pass of the observable.
-
-    With ``rho_t`` the forward MPO just before an element of the chain and
-    ``O_t`` the backward one just after it, the value is ``Tr(rho_t E(O_t))``
-    for that element ``E``, and every quantity follows from that pair alone:
-
-    - removing a noise location gives ``Tr(rho_t O_t)``, exactly;
-    - for a rotation ``R = exp(-i angle/2 G)``, with ``C = R^dag O_t R``,
-      the derivative is ``-i/2 Tr(rho_t [C, G])`` and removing it gives
-      ``Tr(rho_t O_t)``.
-
-    So this costs about two :func:`heisenberg_expectation` calls plus one
-    MPO contraction per location and two per rotation, instead of one
-    simulation per location and per angle.
-
-    Args:
-        compiled: the noisy circuit, from :func:`~mpstab.models.noise.compile_noise`.
-        observable: a Pauli string or any other format
-            :func:`~mpstab.hamiltonians.pauli_terms` accepts.
-        operator_bond: bond cap of the two MPOs; ``None`` uses the
-            surrogate's ``max_bond_dimension``.
-        light_cone: restrict the circuit to the observable's causal cone
-            first; locations and rotations outside it have zero gain and
-            gradient.
-
-    Returns:
-        The :class:`NoiseBudget`.
-
-    Example::
-
-        from qibo import Circuit, gates
-        from mpstab import HSMPO
-        from mpstab.models.noise.compile import compile_noise
-        from mpstab.models.noise.events import PauliChannel
-        from mpstab.models.noise.heisenberg import noise_budget
-
-        circuit = Circuit(2)
-        circuit.add(gates.RY(0, theta=0.4))
-        circuit.add(gates.CNOT(0, 1))
-        events = [
-            PauliChannel(after_gate=0, qubits=(0,), probs={"X": 0.05}),
-            PauliChannel(after_gate=1, qubits=(1,), probs={"Z": 0.01}),
-        ]
-        budget = noise_budget(compile_noise(HSMPO(circuit), events), "ZZ")
-        print(budget.location_event, budget.location_gain)
-        print(budget.rotation_source, budget.rotation_gradient)
-    """
-    passes = _Passes(compiled, [observable], operator_bond, light_cone)
-    (result,) = passes.sweep(removals=True)
-    compiled = passes.compiled
-    return NoiseBudget(
-        mean=result.mean,
-        location_event=compiled.location_event,
-        location_gain=result.location_removal - result.mean,
-        rotation_source=compiled.rotation_source,
-        rotation_gradient=result.rotation * compiled.rotation_sign,
-        rotation_gain=result.rotation_removal - result.mean,
-        operator_bond=max(passes.largest, result.largest),
-        operator_fidelity=result.fidelity,
     )
 
 
@@ -258,6 +170,11 @@ class NoiseGradient:
             out, since their derivative is zero, and so are terms of zero
             probability, which :func:`~mpstab.models.noise.compile_noise`
             drops.
+        removals: the change of ``mean`` when each noise event is removed, the
+            value without it minus the value with it, keyed as :attr:`events`:
+            how much that one error moves the result. It is exact, not a
+            first-order estimate. Events that cannot reach the observable are
+            left out, since removing them changes nothing.
         coefficients: with ``coefficients=True``, the derivative with respect
             to each coefficient of the observable, keyed by its Pauli term:
             the noisy value of that term.
@@ -270,6 +187,7 @@ class NoiseGradient:
     mean: float
     gates: dict[int, float]
     events: dict[int, float | dict]
+    removals: dict[int, float]
     coefficients: dict[str, float]
     operator_bond: int
     operator_fidelity: float
@@ -314,7 +232,7 @@ class NoiseGradient:
                 circuit.add(gates.RY(0, theta=0.4))
                 gamma, step = 0.05, 1e-6
                 compiled = compile_noise(HSMPO(circuit), [damping(gamma)])
-                (gradient,) = noise_gradient(compiled, ["Z"])
+                (gradient,) = noise_gradient(compiled=compiled, observables=["Z"])
                 plus, minus = damping(gamma + step).chi, damping(gamma - step).chi
                 change = {
                     (a if a == b else (a, b)): (plus[a, b] - minus[a, b]) / (2 * step)
@@ -341,25 +259,28 @@ class NoiseGradient:
 def noise_gradient(
     compiled: CompiledNoise,
     observables: Sequence[Observable],
-    operator_bond: int | None = None,
-    light_cone: bool = True,
     coefficients: bool = False,
     segment: int | None = None,
 ) -> list[NoiseGradient]:
     """
-    The noisy value of each observable and its derivative with respect to
-    every gate angle and every noise parameter, from one forward pass of the
-    density matrix, shared by all the observables, and one backward pass of
-    each.
+    The noisy value of each observable, its derivative with respect to every
+    gate angle and every noise parameter, and its change when any single
+    error is removed, from one forward pass of the density matrix, shared by
+    all the observables, and one backward pass of each. Every MPO is capped
+    at the surrogate's ``max_bond_dimension``; the circuit is restricted to
+    the causal cone of all the observables together, and the backward pass of
+    each to its own, both exactly.
 
     With ``rho_t`` the density matrix just before an element of the chain and
     ``O_t`` the observable just after it, the value is ``Tr(rho_t E(O_t))``
-    for that element ``E`` (:func:`noise_budget`), so
+    for that element ``E``, so
 
     - a rotation ``R = exp(-i angle/2 G)`` has derivative
       ``Im Tr(G rho_t C)``, with ``C = R^dag O_t R``;
     - a term ``w L O R`` of a channel in the Heisenberg picture has
-      derivative ``Tr(rho_t L O_t R)`` with respect to ``w``.
+      derivative ``Tr(rho_t L O_t R)`` with respect to ``w``;
+    - removing a noise channel or a coherent rotation gives
+      ``Tr(rho_t O_t)``, exactly.
 
     Each trace contracts only the sites from the first to the last letter of
     its Paulis: the rest of the chain enters as environments of
@@ -379,11 +300,6 @@ def noise_gradient(
         observables: the observables, each a Pauli string or any other format
             :func:`~mpstab.hamiltonians.pauli_terms` accepts; a single one
             still goes in a list.
-        operator_bond: bond cap of every MPO; ``None`` uses the surrogate's
-            ``max_bond_dimension``.
-        light_cone: restrict the circuit to the causal cone of all the
-            observables together, and the backward pass of each to its own;
-            both are exact.
         coefficients: also return the noisy value of each Pauli term of each
             observable (:attr:`NoiseGradient.coefficients`).
         segment: elements of the chain between stored density matrices;
@@ -408,18 +324,18 @@ def noise_gradient(
             CoherentRotation(after_gate=1, generator="ZZ", angle=0.02),
         ]
         compiled = compile_noise(HSMPO(circuit), events)
-        zz, xx = noise_gradient(compiled, ["ZZ", "XX"])
-        print(zz.mean, zz.gates, zz.events)
+        zz, xx = noise_gradient(compiled=compiled, observables=["ZZ", "XX"])
+        print(zz.mean, zz.gates, zz.events, zz.removals)
     """
-    passes = _Passes(compiled, list(observables), operator_bond, light_cone)
+    passes = _Passes(compiled, list(observables))
     results = passes.sweep(segment=segment, coefficients=coefficients)
     return [_noise_gradient(passes, result) for result in results]
 
 
 def _noise_gradient(passes, result) -> NoiseGradient:
-    """Gather one observable's derivatives by gate and by event."""
+    """Gather one observable's derivatives and removals by gate and by event."""
     compiled = passes.compiled
-    gates, events = {}, {}
+    gates, events, removals = {}, {}, {}
     for j in np.flatnonzero(result.seen_rotation):
         source = int(compiled.rotation_source[j])
         derivative = float(result.rotation[j] * compiled.rotation_sign[j])
@@ -427,6 +343,11 @@ def _noise_gradient(passes, result) -> NoiseGradient:
             gates[source] = gates.get(source, 0.0) + derivative
         else:
             events[-1 - source] = events.get(-1 - source, 0.0) + derivative
+            removals[-1 - source] = result.rotation_removal[j] - result.mean
+    for l in np.flatnonzero(result.seen_location):
+        removals[int(compiled.location_event[l])] = (
+            result.location_removal[l] - result.mean
+        )
     for f in np.flatnonzero(result.seen_fault):
         event = int(compiled.location_event[compiled.fault_location[f]])
         events.setdefault(event, {})[compiled.fault_labels[f]] = float(result.fault[f])
@@ -439,6 +360,7 @@ def _noise_gradient(passes, result) -> NoiseGradient:
         mean=result.mean,
         gates=gates,
         events=events,
+        removals=removals,
         coefficients=result.coefficients,
         operator_bond=max(passes.largest, result.largest),
         operator_fidelity=result.fidelity,
@@ -463,7 +385,7 @@ class _Passes:
     that has not changed since.
     """
 
-    def __init__(self, compiled, observables, operator_bond, light_cone):
+    def __init__(self, compiled, observables):
         self.hsmpo = compiled.hsmpo
         self.engine = self.hsmpo.tn_engine
         if not self.engine.has_site_view:
@@ -473,18 +395,15 @@ class _Passes:
             )
         self.linalg = self.engine.linalg
         self.cutoff = self.engine.truncation_cutoff
-        self.bond = (
-            self.hsmpo.max_bond_dimension if operator_bond is None else operator_bond
-        )
+        self.bond = self.hsmpo.max_bond_dimension
         n = compiled.nqubits
         parsed = []
         for observable in observables:
             constant, terms = pauli_terms(observable, n)
             parsed.append((constant, terms, compiled.dress_observables(list(terms))))
-        if light_cone:
-            compiled = compiled.restricted_to(
-                [pauli for _, _, dressed in parsed for pauli, _ in dressed]
-            )
+        compiled = compiled.restricted_to(
+            [pauli for _, _, dressed in parsed for pauli, _ in dressed]
+        )
         self.compiled = compiled
         self.observables = [
             (
@@ -512,7 +431,7 @@ class _Passes:
         self.boundary.append(len(self.elements))
         # Each observable's own cone inside the shared one, when they differ.
         self.cones = [None] * len(parsed)
-        if light_cone and len(parsed) > 1:
+        if len(parsed) > 1:
             self.cones = [
                 self._cone([pauli for pauli, _ in dressed]) for _, _, dressed in parsed
             ]
@@ -631,7 +550,7 @@ class _Passes:
             self._track(operator)
         return operator
 
-    def sweep(self, segment=None, removals=False, coefficients=False) -> list:
+    def sweep(self, segment=None, coefficients=False) -> list:
         """
         The density matrix forward, checkpointed every ``segment`` elements,
         then every observable backward, recomputing the density matrices of
@@ -690,7 +609,7 @@ class _Passes:
             for e in range(end - 1, start - 1, -1):
                 density = stored.pop()
                 for result, operator in zip(results, operators):
-                    self._visit(e, density, operator, result, removals)
+                    self._visit(e, density, operator, result)
 
         state, _ = self.engine.site_arrays(self.hsmpo.initial_mps())
         for result, (sites, _) in zip(results, operators):
@@ -700,11 +619,11 @@ class _Passes:
             result.fidelity = float(np.prod(self.kept) * np.prod(result.kept))
         return results
 
-    def _visit(self, e, density, operator, result, removals):
+    def _visit(self, e, density, operator, result):
         """
         One observable, just after element ``e``, meets the density matrix
-        just before it: record the element's derivatives, then carry the
-        observable back across it.
+        just before it: record the element's derivatives, and the value
+        without it if it is noise, then carry the observable back across it.
         """
         cone = result.cone
         if cone is not None and not cone[0][e]:
@@ -722,6 +641,7 @@ class _Passes:
             )
             no_fault = values[0]
             result.location_removal[index] = no_fault.real
+            result.seen_location[index] = True
             for (_, _, _, term_kind, i), value in zip(needed[1:], values[1:]):
                 if term_kind == _FAULT:
                     result.fault[i] = (value - no_fault).real
@@ -734,7 +654,7 @@ class _Passes:
                 sites, center, self.elements[e], terms, result.kept
             )
         else:
-            if removals:
+            if self.compiled.rotation_source[index] < 0:
                 (value,) = result.traces(density, sites, [(identity, identity)])
                 result.rotation_removal[index] = value.real
             operator[1] = self._backward(
@@ -761,6 +681,7 @@ class _Sweep:
         self.rotation_removal = np.zeros(passes.n_rotations)
         self.seen_rotation = np.zeros(passes.n_rotations, dtype=bool)
         self.location_removal = np.zeros(len(compiled.location_probs))
+        self.seen_location = np.zeros(len(compiled.location_probs), dtype=bool)
         self.fault = np.zeros(len(compiled.fault_probs))
         self.seen_fault = np.zeros(len(compiled.fault_probs), dtype=bool)
         self.coherence = np.zeros(len(compiled.coherence_weights), dtype=complex)

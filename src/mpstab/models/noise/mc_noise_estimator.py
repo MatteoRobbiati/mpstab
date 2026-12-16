@@ -24,7 +24,12 @@ quasi-probability, whose total exceeds 1 by about their summed ``|chi|``.
 Before any of this, the circuit is restricted to the light cone of the
 observable and the coherences
 (:meth:`~mpstab.models.noise.CompiledNoise.restricted_to`): rotations that cannot
-affect them are dropped, and so are faults that then do nothing. Patterns are
+affect them are dropped, and so are faults that then do nothing. The locations
+whose faults only flip the signs of observable terms are then integrated out
+exactly (:meth:`~mpstab.models.noise.CompiledNoise.fold_observable_faults`),
+and each ``k >= 2`` sample is compared with two models of its value built from
+the ``k = 1`` values, whose sums over the stratum are known in closed form, so
+that only the residual is sampled (control variates). Patterns are
 deduplicated, then evaluated in lexicographic order, each one restarting from
 the MPS checkpoint before its first rotation that differs from the previous
 pattern; the bra of a transition branches off the ket's checkpoint at their
@@ -44,10 +49,49 @@ from mpstab.models.noise.compile import CompiledNoise
 from mpstab.pauli import POWERS_OF_I, multiply_codes, pauli_codes, pauli_labels
 
 
+@dataclass(frozen=True)
+class MonteCarloNoiseSampling:
+    """
+    The Monte Carlo method of :meth:`~mpstab.HSMPO.noisy_expectation`: the
+    noisy value as an average over realizations of the noise.
+
+    Each realization, a set of faults, is a noiseless circuit whose
+    expectation value HSMPO computes exactly, with no shots. Realizations with
+    zero and one fault are summed exactly, those with two or more are sampled,
+    and only these give the statistical error
+    :attr:`NoisyExpectation.stderr`. A non-Pauli channel, such as amplitude
+    damping, makes the weights a quasi-probability.
+
+    Attributes:
+        n_samples: realizations sampled with two or more faults. With ``0``
+            they are dropped, which biases the mean by at most
+            ``stratum_weights[2]`` times the sum of the absolute coefficients.
+        seed: seed of the sampler.
+        target_stderr: stop sampling once the standard error should reach this
+            value, estimated on a first batch of :data:`PILOT_SAMPLES`, with
+            ``n_samples`` as the most; ``None`` draws ``n_samples``.
+        n_workers: processes evaluating the realizations in parallel. The
+            result does not depend on it; each extra process costs about a
+            second to start, so use it for large runs.
+        first_order: how the realizations with one fault are evaluated.
+            ``"replay"`` re-evolves the chain after each fault, which is cheap
+            for few noise locations; ``"adjoint"`` takes them all from one
+            forward pass of the state and one backward pass of the observable
+            as an MPO, which scales with the number of locations plus
+            rotations instead of their product.
+    """
+
+    n_samples: int = 1000
+    seed: int | None = None
+    target_stderr: float | None = None
+    n_workers: int = 1
+    first_order: str = "replay"
+
+
 @dataclass
 class NoisyExpectation:
     """
-    Result of :func:`noisy_expectation`.
+    Result of :meth:`~mpstab.HSMPO.noisy_expectation`.
 
     Attributes:
         mean: the noisy expectation value.
@@ -73,14 +117,17 @@ class NoisyExpectation:
             rotation preserves it, so only truncation lowers it; ``nan``
             without a backward pass.
         variance_reduction: variance of the ``k >= 2`` samples over that of
-            their residuals after the control variates; ``1`` without them.
+            their residuals after the control variates; ``1`` when nothing is
+            sampled.
         truncation_error: estimate of the bias the truncation of the MPOs
-            leaves in ``mean`` with ``method="mpo"``, kept apart from the
-            statistical ``stderr``: the sum of the absolute coefficients of
-            the observable times ``sqrt(1 - operator_fidelity)``. On circuits
-            checked against the density matrix it was never below the true
-            error and typically ten times above it. ``0`` for the sampling
-            method, whose truncation shows in ``fidelities``.
+            leaves in ``mean`` with
+            :class:`~mpstab.models.noise.heisenberg.NoiseMPO`, kept apart from
+            the statistical ``stderr``: the sum of the absolute coefficients
+            of the observable times ``sqrt(1 - operator_fidelity)``. On
+            circuits checked against the density matrix it was never below the
+            true error and typically ten times above it. ``0`` with
+            :class:`MonteCarloNoiseSampling`, whose truncation shows in
+            ``fidelities``.
     """
 
     mean: float
@@ -109,16 +156,13 @@ def noisy_expectation(
     observable: Observable,
     n_samples: int = 1000,
     seed: int | None = None,
-    light_cone: bool = True,
-    n_workers: int = 1,
-    fold_observable_faults: bool = False,
-    first_order: str = "replay",
-    operator_bond: int | None = None,
-    control_variates: bool = False,
     target_stderr: float | None = None,
+    n_workers: int = 1,
+    first_order: str = "replay",
 ) -> NoisyExpectation:
     """
-    Expectation value of ``observable`` on the noisy circuit.
+    Expectation value of ``observable`` on the noisy circuit, by
+    :class:`MonteCarloNoiseSampling`.
 
     Args:
         compiled: the noisy circuit, from :func:`~mpstab.models.noise.compile_noise`.
@@ -128,10 +172,11 @@ def noisy_expectation(
             ``0`` that stratum is dropped, which biases the mean by at most
             ``stratum_weights[2]`` times the sum of the absolute coefficients.
         seed: seed of the sampler.
-        light_cone: restrict the circuit to the observable's light cone first.
-            This is exact, and it leaves fewer rotations per pattern and fewer
-            faults, so a smaller ``k >= 2`` weight and a smaller standard error.
-            Turn it off only to compare against the unrestricted computation.
+        target_stderr: stop sampling once the standard error should reach
+            this value: the variance is estimated on a first batch of
+            :data:`PILOT_SAMPLES` samples and only as many more are drawn as
+            it needs, with ``n_samples`` as the most. ``None`` draws
+            ``n_samples``.
         n_workers: processes evaluating the sign patterns of Pauli faults. The
             distinct patterns are split into contiguous blocks, so the result is
             identical for any value; each extra process costs a start-up of
@@ -141,12 +186,6 @@ def noisy_expectation(
             (:attr:`~mpstab.engines.TensorNetworkEngine.process_start_method`):
             ``"spawn"`` for a GPU engine, which needs the calling script's
             ``if __name__ == "__main__":`` guard.
-        fold_observable_faults: integrate out exactly the locations whose
-            faults only flip observable signs
-            (:meth:`~mpstab.models.noise.CompiledNoise.fold_observable_faults`),
-            before stratifying. This lowers the ``k >= 2`` weight and the
-            standard error; ``stratum_weights`` then count the remaining
-            locations only.
         first_order: how the ``k = 1`` stratum is evaluated. ``"replay"``
             re-evolves the chain from the fault's position for every fault
             pattern, ``O(L R)`` rotations for ``L`` locations and ``R``
@@ -155,26 +194,17 @@ def noisy_expectation(
             an MPO, ``H_t = T_t^dag O T_t`` with ``T_t`` the rest of the chain;
             a fault ``P'`` at position ``t`` is then ``<psi_t| P' H_t P'
             |psi_t>`` and a coherence ``<psi_t| B' H_t A' |psi_t>``, which is
-            ``O(L + R)``. It needs an engine with a site view and falls back
-            to ``"replay"`` otherwise. The two agree up to truncation.
-        operator_bond: bond cap of the backward-evolved observable with
-            ``first_order="adjoint"``; ``None`` uses the surrogate's
-            ``max_bond_dimension``.
-        control_variates: compare each ``k >= 2`` sample with two models of
-            its value built from the ``k = 1`` values, an additive one over
-            its faults and a multiplicative one over its faults and
-            coherences, whose sums over the stratum are known in closed form,
-            and sample only the residual. The models' weights are fitted on
-            the samples, which biases the mean by ``O(1 / n_samples)``, far
-            below the standard error.
-        target_stderr: stop sampling once the standard error should reach
-            this value: the variance is estimated on a first batch of
-            :data:`PILOT_SAMPLES` samples and only as many more are drawn as
-            it needs, with ``n_samples`` as the most. ``None`` draws
-            ``n_samples``.
+            ``O(L + R)``, with the observable capped at the surrogate's
+            ``max_bond_dimension``. It needs an engine with a site view and
+            falls back to ``"replay"`` otherwise. The two agree up to
+            truncation.
 
     Returns:
-        The :class:`NoisyExpectation`.
+        The :class:`NoisyExpectation`. ``stratum_weights`` count only the
+        locations left after the light cone and the folding of the
+        observable-only faults; the weights of the control variates are
+        fitted on the samples, which biases the mean by ``O(1 / n_samples)``,
+        far below the standard error.
 
     Example::
 
@@ -192,19 +222,20 @@ def noisy_expectation(
             for g in range(2)
         ]
         compiled = compile_noise(HSMPO(circuit), events)
-        result = noisy_expectation(compiled, "ZZ", n_samples=200, seed=0)
+        result = noisy_expectation(
+            compiled=compiled,
+            observable="ZZ",
+            n_samples=200,  # realizations with two or more faults
+            seed=0,
+        )
         print(f"{result.mean:.4f} +- {result.stderr:.4f}")
     """
     constant, terms = pauli_terms(observable, compiled.nqubits)
     dressed = compiled.dress_observables(terms)
     coefficients = np.array(list(terms.values()), dtype=float)
-    if light_cone:
-        compiled = compiled.restricted_to([pauli for pauli, _ in dressed])
-    if fold_observable_faults:
-        compiled, factors = compiled.fold_observable_faults(
-            [pauli for pauli, _ in dressed]
-        )
-        coefficients = coefficients * factors
+    compiled = compiled.restricted_to([pauli for pauli, _ in dressed])
+    compiled, factors = compiled.fold_observable_faults([pauli for pauli, _ in dressed])
+    coefficients = coefficients * factors
     observable_flips = compiled.observable_flips([pauli for pauli, _ in dressed])
 
     null, order_one, coherence_one, tails, weights = _strata(compiled)
@@ -264,7 +295,7 @@ def noisy_expectation(
     backward = {}
     if adjoint:
         fault_values, coherence_values, backward = _first_order_values(
-            compiled, dressed, coefficients, constant, operator_bond
+            compiled, dressed, coefficients, constant
         )
     else:
         fault_values = outcomes[1:lead]
@@ -275,7 +306,7 @@ def noisy_expectation(
     mean = weights[0] * noiseless + order_one @ fault_values
     mean += float(np.real(coherence_one @ coherence_values))
     models = None
-    if sampling and control_variates:
+    if sampling:
         models = _ControlVariates(
             compiled, null, noiseless, fault_values, coherence_values, weights[2]
         )
@@ -394,7 +425,7 @@ def _sampled_values(samples: _Samples, outcomes, transitions) -> np.ndarray:
     return sampled
 
 
-def _first_order_values(compiled, dressed, coefficients, constant, operator_bond):
+def _first_order_values(compiled, dressed, coefficients, constant):
     """
     The ``k = 1`` stratum by one forward and one backward pass.
 
@@ -415,8 +446,7 @@ def _first_order_values(compiled, dressed, coefficients, constant, operator_bond
     engine = hsmpo.tn_engine
     linalg, cutoff = engine.linalg, engine.truncation_cutoff
     n = compiled.nqubits
-    if operator_bond is None:
-        operator_bond = hsmpo.max_bond_dimension
+    operator_bond = hsmpo.max_bond_dimension
     fault_position = compiled.location_position[compiled.fault_location]
     coherence_position = compiled.location_position[compiled.coherence_location]
     needed = set(fault_position.tolist()) | set(coherence_position.tolist())

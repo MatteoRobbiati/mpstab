@@ -47,11 +47,17 @@ def cdr(
         from mpstab.models.ansatze import HardwareEfficient
 
         ansatz = HardwareEfficient(nqubits=4, nlayers=2)
-        noise = NoiseModel().add(DepolarizingError(0.01))
+        noise_model = NoiseModel().add(DepolarizingError(0.01))
 
-        noise_map = cdr(ansatz, "ZZII", noise, n_training_circuits=20, seed=0)
-        noisy = HSMPO(ansatz).noisy_expectation("ZZII", noise, method="mpo").mean
-        mitigated = noise_map(noisy)
+        noise_map = cdr(
+            ansatz=ansatz,
+            observable="ZZII",
+            noise=noise_model,
+            n_training_circuits=20,
+            seed=0,
+        )
+        noisy = HSMPO(ansatz).noisy_expectation(observable="ZZII", noise=noise_model)
+        mitigated = noise_map(noisy.mean)
 
     Args:
         ansatz: the circuit to mitigate.

@@ -25,8 +25,15 @@ from mpstab.gates import gate_angle, gate_generator
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
 from mpstab.models.noise.compile import compile_noise
-from mpstab.models.noise.heisenberg import heisenberg_expectation, noise_budget
-from mpstab.models.noise.mc_noise_estimator import noisy_expectation
+from mpstab.models.noise.heisenberg import (
+    NoiseMPO,
+    heisenberg_expectation,
+    noise_gradient,
+)
+from mpstab.models.noise.mc_noise_estimator import (
+    MonteCarloNoiseSampling,
+    noisy_expectation,
+)
 from mpstab.pauli import pauli_light_cone
 
 
@@ -519,76 +526,67 @@ class HSMPO:
         self,
         observable: Observable,
         noise,
-        n_samples: int = 1000,
-        seed: int | None = None,
-        n_workers: int = 1,
-        fold_observable_faults: bool = False,
-        first_order: str = "replay",
-        operator_bond: int | None = None,
-        control_variates: bool = False,
-        target_stderr: float | None = None,
-        method: str = "mpo",
-        split: float = 0.0,
+        method: NoiseMPO | MonteCarloNoiseSampling = NoiseMPO(),
     ):
         """
         Expectation value of ``observable`` on the circuit with ``noise``.
 
-        By default the observable is evolved backward as an MPO through every
-        rotation and every noise channel, which is deterministic. With
-        ``method="sampling"``, every set of Pauli faults only flips the signs of
-        some dressed-rotation angles, so the noisy value is an average of
-        noiseless HSMPO values: patterns with zero and one fault are summed
-        exactly, those with two or more are sampled. Coherent errors join the
-        rotation chain like magic gates. A general channel, such as amplitude damping, adds transition
-        amplitudes between two sign patterns, one for the ket and one for the
-        bra. Only the rotations and faults in the light cone are kept, which is
-        exact. Readout errors are folded into the observable's terms.
+        Two methods, each with its own options:
+
+        - :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every
+          gate and every noise channel exactly to matrix product operators.
+          It is deterministic; its only error is their truncation to
+          :attr:`max_bond_dimension`, estimated by ``truncation_error``.
+        - :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over
+          realizations of the noise: each set of Pauli faults only flips the
+          signs of some dressed-rotation angles, so the noisy value is an
+          average of noiseless HSMPO values, those with zero and one fault
+          summed exactly and those with more sampled. Its error is the
+          statistical ``stderr``. A general channel, such as amplitude
+          damping, adds transition amplitudes between two sign patterns, one
+          for the ket and one for the bra.
+
+        Both keep only the rotations and errors in the observable's light
+        cone, which is exact, and fold readout errors into the observable's
+        terms.
 
         Args:
             observable: a Pauli string or any other format
                 :func:`~mpstab.hamiltonians.pauli_terms` accepts.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
-            n_samples: fault configurations sampled for two or more faults. With
-                ``0`` that stratum is dropped, biasing the mean by at most
-                ``stratum_weights[2]`` times the sum of the absolute coefficients.
-            seed: seed of the sampler.
-            n_workers: processes evaluating the fault patterns in parallel. The
-                result does not depend on it; each extra process costs about a
-                second to start, so use it for large runs.
-            fold_observable_faults: integrate out exactly the noise locations
-                whose faults only flip the observable's signs, multiplying its
-                terms instead, which lowers the sampled weight and the error.
-            first_order: ``"replay"`` evaluates every single fault by
-                re-evolving the chain after it; ``"adjoint"`` evaluates them
-                all from one forward pass of the state and one backward pass of
-                the observable as an MPO, which scales with the number of
-                faults plus rotations instead of their product.
-            operator_bond: bond cap of that backward-evolved observable;
-                ``None`` uses :attr:`max_bond_dimension`.
-            control_variates: sample only the residual of two models of the
-                two-or-more-fault configurations built from the single-fault
-                values, whose sums are known exactly; this lowers the
-                standard error, often by a large factor.
-            target_stderr: draw only as many samples as this standard error
-                needs, estimated on a first small batch, up to ``n_samples``.
-            method: ``"mpo"`` evolves the observable backward as an MPO
-                through every rotation and every noise channel
-                (:func:`~mpstab.models.noise.heisenberg.heisenberg_expectation`):
-                deterministic, all fault orders at once, no quasi-probability,
-                and only truncated to ``operator_bond``; the sampling options
-                are then ignored. ``"sampling"`` averages over fault patterns
-                as above.
-            split: with ``method="mpo"``, the fraction of the rotation chain
-                the noisy density matrix covers forward before meeting the
-                observable, which covers the rest backward. ``0.5`` halves the
-                depth each one sees, which keeps both bonds smaller on deep
-                circuits.
+            method: :class:`~mpstab.models.noise.NoiseMPO` or
+                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, with
+                the options of that method.
 
         Returns:
             :class:`~mpstab.models.noise.NoisyExpectation`, with the value in
-            ``mean``, its standard error in ``stderr``, the estimated bias of
-            the MPO truncation in ``truncation_error`` and both in
-            ``total_error``, the error to compare against.
+            ``mean`` and the error to compare against in ``total_error``: the
+            statistical ``stderr`` and the ``truncation_error`` of the MPOs in
+            quadrature.
+
+        Example::
+
+            from qibo import gates
+            from mpstab import (
+                HSMPO,
+                DepolarizingError,
+                MonteCarloNoiseSampling,
+                NoiseModel,
+            )
+            from mpstab.models.ansatze import KickedIsing
+
+            hs = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))
+            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
+
+            result = hs.noisy_expectation(observable="ZIIZ", noise=noise_model)
+            print(result.mean, result.total_error)
+
+            result = hs.noisy_expectation(
+                observable="ZIIZ",
+                noise=noise_model,
+                method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
+            )
+            print(result.mean, result.stderr)
         """
         if self.frame != "full":
             raise ValueError(
@@ -597,71 +595,96 @@ class HSMPO:
             )
         constant, terms = noise.readout_observable(observable, self.nqubits)
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
-        if method == "mpo":
-            result = heisenberg_expectation(compiled, terms, operator_bond, split=split)
-            return replace(result, mean=result.mean + constant)
-        if method != "sampling":
-            raise ValueError(f"method={method!r}: use 'sampling' or 'mpo'.")
-        result = noisy_expectation(
-            compiled,
-            terms,
-            n_samples=n_samples,
-            seed=seed,
-            n_workers=n_workers,
-            fold_observable_faults=fold_observable_faults,
-            first_order=first_order,
-            operator_bond=operator_bond,
-            control_variates=control_variates,
-            target_stderr=target_stderr,
-        )
+        if isinstance(method, NoiseMPO):
+            result = heisenberg_expectation(compiled, terms, split=method.split)
+        elif isinstance(method, MonteCarloNoiseSampling):
+            result = noisy_expectation(
+                compiled,
+                terms,
+                n_samples=method.n_samples,
+                seed=method.seed,
+                target_stderr=method.target_stderr,
+                n_workers=method.n_workers,
+                first_order=method.first_order,
+            )
+        else:
+            raise TypeError(
+                f"method={method!r}: use NoiseMPO(...) or MonteCarloNoiseSampling(...)."
+            )
         return replace(result, mean=result.mean + constant)
 
-    def noise_budget(
-        self, observable: Observable, noise, operator_bond: int | None = None
+    def noisy_gradient(
+        self, observables: list[Observable], noise, coefficients: bool = False
     ):
         """
-        How much each error of ``noise`` moves the noisy value of
-        ``observable``, and its derivative with respect to every gate angle.
+        The noisy value of each observable, its derivative with respect to
+        every gate angle and every noise parameter, and its change when any
+        single error of ``noise`` is removed.
 
-        One forward pass of the noisy density matrix and one backward pass of
-        the observable, both as MPOs, give the noisy value, the exact change
-        when any single noise location is removed and the derivative with
-        respect to every magic gate and coherent error
-        (:func:`~mpstab.models.noise.heisenberg.noise_budget`).
+        One forward pass of the noisy density matrix, shared by all the
+        observables, and one backward pass of each, all as MPOs capped at
+        :attr:`max_bond_dimension`
+        (:func:`~mpstab.models.noise.heisenberg.noise_gradient`).
 
         Args:
-            observable: a Pauli string or any other format
-                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            observables: the observables, each a Pauli string or any other
+                format :func:`~mpstab.hamiltonians.pauli_terms` accepts.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
-            operator_bond: bond cap of the two MPOs; ``None`` uses
-                :attr:`max_bond_dimension`.
+            coefficients: also give the noisy value of each Pauli term of each
+                observable, readout errors included.
 
         Returns:
-            :class:`~mpstab.models.noise.heisenberg.NoiseBudget`. Its
-            ``location_event`` indexes ``noise.events(ansatz.circuit)``, its
-            ``rotation_source`` the gates of ``ansatz.circuit.queue``.
+            One :class:`~mpstab.models.noise.heisenberg.NoiseGradient` per
+            observable, in order. Its ``gates`` are keyed by the index of the
+            gate in ``ansatz.circuit.queue``, its ``events`` and ``removals``
+            by the index of the event in ``noise.events(ansatz.circuit)``.
 
         Example::
 
+            from qibo import gates
             from mpstab import HSMPO, DepolarizingError, NoiseModel
             from mpstab.models.ansatze import KickedIsing
 
-            ansatz = KickedIsing(nqubits=4, n_steps=1, theta_h=0.7)
-            noise = NoiseModel().add(DepolarizingError(1e-3))
-            budget = HSMPO(ansatz).noise_budget("ZIIZ", noise)
-            events = noise.events(ansatz.circuit)
-            worst = budget.location_gain.argmax()
-            print(events[budget.location_event[worst]])
+            ansatz = KickedIsing(nqubits=4, n_steps=2, theta_h=0.7)
+            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
+
+            zz, xx = HSMPO(ansatz).noisy_gradient(
+                observables=["ZIIZ", "XXII"], noise=noise_model
+            )
+            events = noise_model.events(ansatz.circuit)
+            worst = max(zz.removals, key=lambda e: abs(zz.removals[e]))
+            print(zz.mean, events[worst], zz.removals[worst])
         """
         if self.frame != "full":
             raise ValueError(
-                "noise_budget places the noise on the circuit's gates, so it "
+                "noisy_gradient places the noise on the circuit's gates, so it "
                 "needs clifford_frame='full'."
             )
-        constant, terms = noise.readout_observable(observable, self.nqubits)
+        folded = [
+            noise.readout_observable(observable, self.nqubits)
+            for observable in observables
+        ]
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
-        budget = noise_budget(compiled, terms, operator_bond)
-        return replace(budget, mean=budget.mean + constant)
+        gradients = noise_gradient(
+            compiled, [terms for _, terms in folded], coefficients=coefficients
+        )
+        results = []
+        for observable, (constant, _), gradient in zip(observables, folded, gradients):
+            values = gradient.coefficients
+            if coefficients:
+                # Each term's value with readout: the values of its subterms.
+                values = {}
+                for pauli in pauli_terms(observable, self.nqubits)[1]:
+                    offset, subterms = noise.readout_observable(
+                        {pauli: 1.0}, self.nqubits
+                    )
+                    values[pauli] = offset + sum(
+                        c * gradient.coefficients[s] for s, c in subterms.items()
+                    )
+            results.append(
+                replace(gradient, mean=gradient.mean + constant, coefficients=values)
+            )
+        return results
 
     def _evaluate_terms(self, terms: dict, backpropagated: list, state_mps) -> float:
         """

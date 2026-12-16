@@ -27,7 +27,7 @@ from mpstab.engines import (
 from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.models.ansatze import CircuitAnsatz, HardwareEfficient, KickedIsing
 from mpstab.models.metrics import meyer_wallach_mps, stabilizer_renyi_entropy_mps
-from mpstab.models.noise import DepolarizingError, NoiseModel
+from mpstab.models.noise import DepolarizingError, MonteCarloNoiseSampling, NoiseModel
 from mpstab.qibo_tools import StatevectorExactSimulator
 from mpstab.qpu.execution import run_plan
 from mpstab.qpu.measurement import ClassicalShadows, PauliSampling
@@ -173,10 +173,10 @@ def test_noisy_expectation(opaque_engine):
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
     expected = reference.noisy_expectation(
-        observable, noise, method="sampling", n_samples=100, seed=1
+        observable, noise, method=MonteCarloNoiseSampling(n_samples=100, seed=1)
     )
     result = opaque.noisy_expectation(
-        observable, noise, method="sampling", n_samples=100, seed=1
+        observable, noise, method=MonteCarloNoiseSampling(n_samples=100, seed=1)
     )
     assert result.mean == pytest.approx(expected.mean)
     np.testing.assert_allclose(result.fidelities, expected.fidelities)
