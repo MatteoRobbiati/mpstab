@@ -305,8 +305,8 @@
 <span class="sd">- their noiseless values come from HSMPO, cheap because they carry little</span>
 <span class="sd">  magic;</span>
 <span class="sd">- their noisy values come either from a :class:`~mpstab.models.noise.NoiseModel`,</span>
-<span class="sd">  simulated by :meth:`~mpstab.HSMPO.noisy_expectation` with ``method=&quot;mpo&quot;``,</span>
-<span class="sd">  or from any callable, such as one running the circuit on hardware.</span>
+<span class="sd">  simulated by :meth:`~mpstab.HSMPO.noisy_expectation` with</span>
+<span class="sd">  :class:`~mpstab.models.noise.NoiseMPO`, or from any callable, such as one running the circuit on hardware.</span>
 
 <span class="sd">The methods themselves are :func:`~mpstab.models.error_mitigation.cdr` and</span>
 <span class="sd">:func:`~mpstab.models.error_mitigation.vncdr`.</span>
@@ -328,7 +328,7 @@
     <span class="n">training_circuits</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.error_mitigation.folding</span><span class="w"> </span><span class="kn">import</span> <span class="n">fold_circuit</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoiseModel</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise</span><span class="w"> </span><span class="kn">import</span> <span class="n">NoiseModel</span><span class="p">,</span> <span class="n">NoiseMPO</span>
 
 <span class="c1">#: Noisy values of a circuit: a noise model to simulate, or a callable returning</span>
 <span class="c1">#: the value, ``f(circuit)`` for CDR and ``f(circuit, level)`` for vnCDR.</span>
@@ -428,7 +428,9 @@
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">&quot;Unknown amplification </span><span class="si">{</span><span class="n">amplification</span><span class="si">!r}</span><span class="s2">, expected &#39;scale&#39; or &#39;fold&#39;.&quot;</span>
         <span class="p">)</span>
-    <span class="k">return</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;mpo&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+        <span class="n">observable</span><span class="o">=</span><span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">NoiseMPO</span><span class="p">()</span>
+    <span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">training_data</span><span class="p">(</span>

@@ -354,16 +354,33 @@ For vnCDR a noise model is amplified either by scaling every error’s strength
 <span class="p">)</span>
 
 <span class="n">target</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">)</span>
-<span class="n">noisy</span> <span class="o">=</span> <span class="n">noisy_value</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="p">)</span>
+<span class="n">noisy</span> <span class="o">=</span> <span class="n">noisy_value</span><span class="p">(</span><span class="n">hsmpo</span><span class="o">=</span><span class="n">target</span><span class="p">,</span> <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">)</span>
 
-<span class="n">noise_map</span> <span class="o">=</span> <span class="n">cdr</span><span class="p">(</span><span class="n">ansatz</span><span class="p">,</span> <span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">n_training_circuits</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>
-                <span class="n">replacement_probability</span><span class="o">=</span><span class="mf">0.7</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">noise_map</span> <span class="o">=</span> <span class="n">cdr</span><span class="p">(</span>
+    <span class="n">ansatz</span><span class="o">=</span><span class="n">ansatz</span><span class="p">,</span>
+    <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span>
+    <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span>
+    <span class="n">n_training_circuits</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>
+    <span class="n">replacement_probability</span><span class="o">=</span><span class="mf">0.7</span><span class="p">,</span>
+    <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="s2">&quot;ZZII&quot;</span><span class="p">),</span> <span class="n">noisy</span><span class="p">,</span> <span class="n">noise_map</span><span class="p">(</span><span class="n">noisy</span><span class="p">))</span>
 
 <span class="n">levels</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
-<span class="n">noise_map</span> <span class="o">=</span> <span class="n">vncdr</span><span class="p">(</span><span class="n">ansatz</span><span class="p">,</span> <span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">noise_levels</span><span class="o">=</span><span class="n">levels</span><span class="p">,</span>
-                  <span class="n">n_training_circuits</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span> <span class="n">replacement_probability</span><span class="o">=</span><span class="mf">0.7</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">noise_map</span><span class="p">([</span><span class="n">noisy_value</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">l</span><span class="p">)</span> <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="n">levels</span><span class="p">]))</span>
+<span class="n">noise_map</span> <span class="o">=</span> <span class="n">vncdr</span><span class="p">(</span>
+    <span class="n">ansatz</span><span class="o">=</span><span class="n">ansatz</span><span class="p">,</span>
+    <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span>
+    <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span>
+    <span class="n">noise_levels</span><span class="o">=</span><span class="n">levels</span><span class="p">,</span>
+    <span class="n">n_training_circuits</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>
+    <span class="n">replacement_probability</span><span class="o">=</span><span class="mf">0.7</span><span class="p">,</span>
+    <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">noisy_levels</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">noisy_value</span><span class="p">(</span><span class="n">hsmpo</span><span class="o">=</span><span class="n">target</span><span class="p">,</span> <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="n">level</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="n">levels</span>
+<span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">noise_map</span><span class="p">(</span><span class="n">noisy_levels</span><span class="p">))</span>
 </pre></div>
 </div>
 <p>On hardware, pass the executor instead of the noise model, and mitigate the
@@ -421,11 +438,17 @@ quantum-circuit data</em>, <a class="reference external" href="https://arxiv.org
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">HardwareEfficient</span>
 
 <span class="n">ansatz</span> <span class="o">=</span> <span class="n">HardwareEfficient</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">nlayers</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<span class="n">noise</span> <span class="o">=</span> <span class="n">NoiseModel</span><span class="p">()</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">DepolarizingError</span><span class="p">(</span><span class="mf">0.01</span><span class="p">))</span>
+<span class="n">noise_model</span> <span class="o">=</span> <span class="n">NoiseModel</span><span class="p">()</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">DepolarizingError</span><span class="p">(</span><span class="mf">0.01</span><span class="p">))</span>
 
-<span class="n">noise_map</span> <span class="o">=</span> <span class="n">cdr</span><span class="p">(</span><span class="n">ansatz</span><span class="p">,</span> <span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">n_training_circuits</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-<span class="n">noisy</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">)</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;mpo&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span>
-<span class="n">mitigated</span> <span class="o">=</span> <span class="n">noise_map</span><span class="p">(</span><span class="n">noisy</span><span class="p">)</span>
+<span class="n">noise_map</span> <span class="o">=</span> <span class="n">cdr</span><span class="p">(</span>
+    <span class="n">ansatz</span><span class="o">=</span><span class="n">ansatz</span><span class="p">,</span>
+    <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span>
+    <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span><span class="p">,</span>
+    <span class="n">n_training_circuits</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span>
+    <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">noisy</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">)</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span><span class="p">)</span>
+<span class="n">mitigated</span> <span class="o">=</span> <span class="n">noise_map</span><span class="p">(</span><span class="n">noisy</span><span class="o">.</span><span class="n">mean</span><span class="p">)</span>
 </pre></div>
 </div>
 <dl class="field-list simple">
@@ -478,10 +501,19 @@ error mitigation</em>, <a class="reference external" href="https://arxiv.org/abs
 <code class="docutils literal notranslate"><span class="pre">noise_levels</span></code>, so evaluate the target the same way. For a noise model,
 <code class="xref py py-func docutils literal notranslate"><span class="pre">noisy_value()</span></code> does it:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">levels</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
-<span class="n">noise_map</span> <span class="o">=</span> <span class="n">vncdr</span><span class="p">(</span><span class="n">ansatz</span><span class="p">,</span> <span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">noise_levels</span><span class="o">=</span><span class="n">levels</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">noise_map</span> <span class="o">=</span> <span class="n">vncdr</span><span class="p">(</span>
+    <span class="n">ansatz</span><span class="o">=</span><span class="n">ansatz</span><span class="p">,</span>
+    <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span>
+    <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span><span class="p">,</span>
+    <span class="n">noise_levels</span><span class="o">=</span><span class="n">levels</span><span class="p">,</span>
+    <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="n">target</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">)</span>
 <span class="n">mitigated</span> <span class="o">=</span> <span class="n">noise_map</span><span class="p">(</span>
-    <span class="p">[</span><span class="n">noisy_value</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">level</span><span class="p">)</span> <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="n">levels</span><span class="p">]</span>
+    <span class="p">[</span>
+        <span class="n">noisy_value</span><span class="p">(</span><span class="n">hsmpo</span><span class="o">=</span><span class="n">target</span><span class="p">,</span> <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="n">level</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="n">levels</span>
+    <span class="p">]</span>
 <span class="p">)</span>
 </pre></div>
 </div>
@@ -544,8 +576,8 @@ value:</p>
 <li><p>their noiseless values come from HSMPO, cheap because they carry little
 magic;</p></li>
 <li><p>their noisy values come either from a <code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseModel</span></code>,
-simulated by <code class="xref py py-meth docutils literal notranslate"><span class="pre">noisy_expectation()</span></code> with <code class="docutils literal notranslate"><span class="pre">method=&quot;mpo&quot;</span></code>,
-or from any callable, such as one running the circuit on hardware.</p></li>
+simulated by <code class="xref py py-meth docutils literal notranslate"><span class="pre">noisy_expectation()</span></code> with
+<a class="reference internal" href="noise.html#mpstab.models.noise.NoiseMPO" title="mpstab.models.noise.NoiseMPO"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseMPO</span></code></a>, or from any callable, such as one running the circuit on hardware.</p></li>
 </ul>
 <p>The methods themselves are <code class="xref py py-func docutils literal notranslate"><span class="pre">cdr()</span></code> and
 <code class="xref py py-func docutils literal notranslate"><span class="pre">vncdr()</span></code>.</p>

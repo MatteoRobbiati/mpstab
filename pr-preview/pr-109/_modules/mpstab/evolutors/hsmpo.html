@@ -320,8 +320,15 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">Ansatz</span><span class="p">,</span> <span class="n">CircuitAnsatz</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.compile</span><span class="w"> </span><span class="kn">import</span> <span class="n">compile_noise</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.heisenberg</span><span class="w"> </span><span class="kn">import</span> <span class="n">heisenberg_expectation</span><span class="p">,</span> <span class="n">noise_budget</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.mc_noise_estimator</span><span class="w"> </span><span class="kn">import</span> <span class="n">noisy_expectation</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.heisenberg</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">NoiseMPO</span><span class="p">,</span>
+    <span class="n">heisenberg_expectation</span><span class="p">,</span>
+    <span class="n">noise_gradient</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.mc_noise_estimator</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">MonteCarloNoiseSampling</span><span class="p">,</span>
+    <span class="n">noisy_expectation</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">pauli_light_cone</span>
 
 
@@ -833,76 +840,67 @@
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
         <span class="n">noise</span><span class="p">,</span>
-        <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span><span class="p">,</span>
-        <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">n_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
-        <span class="n">fold_observable_faults</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-        <span class="n">first_order</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;replay&quot;</span><span class="p">,</span>
-        <span class="n">operator_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">control_variates</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-        <span class="n">target_stderr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;mpo&quot;</span><span class="p">,</span>
-        <span class="n">split</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+        <span class="n">method</span><span class="p">:</span> <span class="n">NoiseMPO</span> <span class="o">|</span> <span class="n">MonteCarloNoiseSampling</span> <span class="o">=</span> <span class="n">NoiseMPO</span><span class="p">(),</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Expectation value of ``observable`` on the circuit with ``noise``.</span>
 
-<span class="sd">        By default the observable is evolved backward as an MPO through every</span>
-<span class="sd">        rotation and every noise channel, which is deterministic. With</span>
-<span class="sd">        ``method=&quot;sampling&quot;``, every set of Pauli faults only flips the signs of</span>
-<span class="sd">        some dressed-rotation angles, so the noisy value is an average of</span>
-<span class="sd">        noiseless HSMPO values: patterns with zero and one fault are summed</span>
-<span class="sd">        exactly, those with two or more are sampled. Coherent errors join the</span>
-<span class="sd">        rotation chain like magic gates. A general channel, such as amplitude damping, adds transition</span>
-<span class="sd">        amplitudes between two sign patterns, one for the ket and one for the</span>
-<span class="sd">        bra. Only the rotations and faults in the light cone are kept, which is</span>
-<span class="sd">        exact. Readout errors are folded into the observable&#39;s terms.</span>
+<span class="sd">        Two methods, each with its own options:</span>
+
+<span class="sd">        - :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every</span>
+<span class="sd">          gate and every noise channel exactly to matrix product operators.</span>
+<span class="sd">          It is deterministic; its only error is their truncation to</span>
+<span class="sd">          :attr:`max_bond_dimension`, estimated by ``truncation_error``.</span>
+<span class="sd">        - :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over</span>
+<span class="sd">          realizations of the noise: each set of Pauli faults only flips the</span>
+<span class="sd">          signs of some dressed-rotation angles, so the noisy value is an</span>
+<span class="sd">          average of noiseless HSMPO values, those with zero and one fault</span>
+<span class="sd">          summed exactly and those with more sampled. Its error is the</span>
+<span class="sd">          statistical ``stderr``. A general channel, such as amplitude</span>
+<span class="sd">          damping, adds transition amplitudes between two sign patterns, one</span>
+<span class="sd">          for the ket and one for the bra.</span>
+
+<span class="sd">        Both keep only the rotations and errors in the observable&#39;s light</span>
+<span class="sd">        cone, which is exact, and fold readout errors into the observable&#39;s</span>
+<span class="sd">        terms.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            observable: a Pauli string or any other format</span>
 <span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
 <span class="sd">            noise: a :class:`~mpstab.models.noise.NoiseModel`.</span>
-<span class="sd">            n_samples: fault configurations sampled for two or more faults. With</span>
-<span class="sd">                ``0`` that stratum is dropped, biasing the mean by at most</span>
-<span class="sd">                ``stratum_weights[2]`` times the sum of the absolute coefficients.</span>
-<span class="sd">            seed: seed of the sampler.</span>
-<span class="sd">            n_workers: processes evaluating the fault patterns in parallel. The</span>
-<span class="sd">                result does not depend on it; each extra process costs about a</span>
-<span class="sd">                second to start, so use it for large runs.</span>
-<span class="sd">            fold_observable_faults: integrate out exactly the noise locations</span>
-<span class="sd">                whose faults only flip the observable&#39;s signs, multiplying its</span>
-<span class="sd">                terms instead, which lowers the sampled weight and the error.</span>
-<span class="sd">            first_order: ``&quot;replay&quot;`` evaluates every single fault by</span>
-<span class="sd">                re-evolving the chain after it; ``&quot;adjoint&quot;`` evaluates them</span>
-<span class="sd">                all from one forward pass of the state and one backward pass of</span>
-<span class="sd">                the observable as an MPO, which scales with the number of</span>
-<span class="sd">                faults plus rotations instead of their product.</span>
-<span class="sd">            operator_bond: bond cap of that backward-evolved observable;</span>
-<span class="sd">                ``None`` uses :attr:`max_bond_dimension`.</span>
-<span class="sd">            control_variates: sample only the residual of two models of the</span>
-<span class="sd">                two-or-more-fault configurations built from the single-fault</span>
-<span class="sd">                values, whose sums are known exactly; this lowers the</span>
-<span class="sd">                standard error, often by a large factor.</span>
-<span class="sd">            target_stderr: draw only as many samples as this standard error</span>
-<span class="sd">                needs, estimated on a first small batch, up to ``n_samples``.</span>
-<span class="sd">            method: ``&quot;mpo&quot;`` evolves the observable backward as an MPO</span>
-<span class="sd">                through every rotation and every noise channel</span>
-<span class="sd">                (:func:`~mpstab.models.noise.heisenberg.heisenberg_expectation`):</span>
-<span class="sd">                deterministic, all fault orders at once, no quasi-probability,</span>
-<span class="sd">                and only truncated to ``operator_bond``; the sampling options</span>
-<span class="sd">                are then ignored. ``&quot;sampling&quot;`` averages over fault patterns</span>
-<span class="sd">                as above.</span>
-<span class="sd">            split: with ``method=&quot;mpo&quot;``, the fraction of the rotation chain</span>
-<span class="sd">                the noisy density matrix covers forward before meeting the</span>
-<span class="sd">                observable, which covers the rest backward. ``0.5`` halves the</span>
-<span class="sd">                depth each one sees, which keeps both bonds smaller on deep</span>
-<span class="sd">                circuits.</span>
+<span class="sd">            method: :class:`~mpstab.models.noise.NoiseMPO` or</span>
+<span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, with</span>
+<span class="sd">                the options of that method.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            :class:`~mpstab.models.noise.NoisyExpectation`, with the value in</span>
-<span class="sd">            ``mean``, its standard error in ``stderr``, the estimated bias of</span>
-<span class="sd">            the MPO truncation in ``truncation_error`` and both in</span>
-<span class="sd">            ``total_error``, the error to compare against.</span>
+<span class="sd">            ``mean`` and the error to compare against in ``total_error``: the</span>
+<span class="sd">            statistical ``stderr`` and the ``truncation_error`` of the MPOs in</span>
+<span class="sd">            quadrature.</span>
+
+<span class="sd">        Example::</span>
+
+<span class="sd">            from qibo import gates</span>
+<span class="sd">            from mpstab import (</span>
+<span class="sd">                HSMPO,</span>
+<span class="sd">                DepolarizingError,</span>
+<span class="sd">                MonteCarloNoiseSampling,</span>
+<span class="sd">                NoiseModel,</span>
+<span class="sd">            )</span>
+<span class="sd">            from mpstab.models.ansatze import KickedIsing</span>
+
+<span class="sd">            hs = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))</span>
+<span class="sd">            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)</span>
+
+<span class="sd">            result = hs.noisy_expectation(observable=&quot;ZIIZ&quot;, noise=noise_model)</span>
+<span class="sd">            print(result.mean, result.total_error)</span>
+
+<span class="sd">            result = hs.noisy_expectation(</span>
+<span class="sd">                observable=&quot;ZIIZ&quot;,</span>
+<span class="sd">                noise=noise_model,</span>
+<span class="sd">                method=MonteCarloNoiseSampling(n_samples=2000, seed=1),</span>
+<span class="sd">            )</span>
+<span class="sd">            print(result.mean, result.stderr)</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -911,74 +909,99 @@
             <span class="p">)</span>
         <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="n">compile_noise</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">noise</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">&quot;mpo&quot;</span><span class="p">:</span>
-            <span class="n">result</span> <span class="o">=</span> <span class="n">heisenberg_expectation</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">operator_bond</span><span class="p">,</span> <span class="n">split</span><span class="o">=</span><span class="n">split</span><span class="p">)</span>
-            <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">method</span> <span class="o">!=</span> <span class="s2">&quot;sampling&quot;</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;method=</span><span class="si">{</span><span class="n">method</span><span class="si">!r}</span><span class="s2">: use &#39;sampling&#39; or &#39;mpo&#39;.&quot;</span><span class="p">)</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="n">noisy_expectation</span><span class="p">(</span>
-            <span class="n">compiled</span><span class="p">,</span>
-            <span class="n">terms</span><span class="p">,</span>
-            <span class="n">n_samples</span><span class="o">=</span><span class="n">n_samples</span><span class="p">,</span>
-            <span class="n">seed</span><span class="o">=</span><span class="n">seed</span><span class="p">,</span>
-            <span class="n">n_workers</span><span class="o">=</span><span class="n">n_workers</span><span class="p">,</span>
-            <span class="n">fold_observable_faults</span><span class="o">=</span><span class="n">fold_observable_faults</span><span class="p">,</span>
-            <span class="n">first_order</span><span class="o">=</span><span class="n">first_order</span><span class="p">,</span>
-            <span class="n">operator_bond</span><span class="o">=</span><span class="n">operator_bond</span><span class="p">,</span>
-            <span class="n">control_variates</span><span class="o">=</span><span class="n">control_variates</span><span class="p">,</span>
-            <span class="n">target_stderr</span><span class="o">=</span><span class="n">target_stderr</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">NoiseMPO</span><span class="p">):</span>
+            <span class="n">result</span> <span class="o">=</span> <span class="n">heisenberg_expectation</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">split</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">split</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">MonteCarloNoiseSampling</span><span class="p">):</span>
+            <span class="n">result</span> <span class="o">=</span> <span class="n">noisy_expectation</span><span class="p">(</span>
+                <span class="n">compiled</span><span class="p">,</span>
+                <span class="n">terms</span><span class="p">,</span>
+                <span class="n">n_samples</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">n_samples</span><span class="p">,</span>
+                <span class="n">seed</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">seed</span><span class="p">,</span>
+                <span class="n">target_stderr</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">target_stderr</span><span class="p">,</span>
+                <span class="n">n_workers</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">n_workers</span><span class="p">,</span>
+                <span class="n">first_order</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">first_order</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;method=</span><span class="si">{</span><span class="n">method</span><span class="si">!r}</span><span class="s2">: use NoiseMPO(...) or MonteCarloNoiseSampling(...).&quot;</span>
+            <span class="p">)</span>
         <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">)</span></div>
 
 
-<div class="viewcode-block" id="HSMPO.noise_budget">
-<a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.noise_budget">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">noise_budget</span><span class="p">(</span>
-        <span class="bp">self</span><span class="p">,</span> <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">operator_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<div class="viewcode-block" id="HSMPO.noisy_gradient">
+<a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.noisy_gradient">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">noisy_gradient</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">observables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Observable</span><span class="p">],</span> <span class="n">noise</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        How much each error of ``noise`` moves the noisy value of</span>
-<span class="sd">        ``observable``, and its derivative with respect to every gate angle.</span>
+<span class="sd">        The noisy value of each observable, its derivative with respect to</span>
+<span class="sd">        every gate angle and every noise parameter, and its change when any</span>
+<span class="sd">        single error of ``noise`` is removed.</span>
 
-<span class="sd">        One forward pass of the noisy density matrix and one backward pass of</span>
-<span class="sd">        the observable, both as MPOs, give the noisy value, the exact change</span>
-<span class="sd">        when any single noise location is removed and the derivative with</span>
-<span class="sd">        respect to every magic gate and coherent error</span>
-<span class="sd">        (:func:`~mpstab.models.noise.heisenberg.noise_budget`).</span>
+<span class="sd">        One forward pass of the noisy density matrix, shared by all the</span>
+<span class="sd">        observables, and one backward pass of each, all as MPOs capped at</span>
+<span class="sd">        :attr:`max_bond_dimension`</span>
+<span class="sd">        (:func:`~mpstab.models.noise.heisenberg.noise_gradient`).</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            observable: a Pauli string or any other format</span>
-<span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
+<span class="sd">            observables: the observables, each a Pauli string or any other</span>
+<span class="sd">                format :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
 <span class="sd">            noise: a :class:`~mpstab.models.noise.NoiseModel`.</span>
-<span class="sd">            operator_bond: bond cap of the two MPOs; ``None`` uses</span>
-<span class="sd">                :attr:`max_bond_dimension`.</span>
+<span class="sd">            coefficients: also give the noisy value of each Pauli term of each</span>
+<span class="sd">                observable, readout errors included.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            :class:`~mpstab.models.noise.heisenberg.NoiseBudget`. Its</span>
-<span class="sd">            ``location_event`` indexes ``noise.events(ansatz.circuit)``, its</span>
-<span class="sd">            ``rotation_source`` the gates of ``ansatz.circuit.queue``.</span>
+<span class="sd">            One :class:`~mpstab.models.noise.heisenberg.NoiseGradient` per</span>
+<span class="sd">            observable, in order. Its ``gates`` are keyed by the index of the</span>
+<span class="sd">            gate in ``ansatz.circuit.queue``, its ``events`` and ``removals``</span>
+<span class="sd">            by the index of the event in ``noise.events(ansatz.circuit)``.</span>
 
 <span class="sd">        Example::</span>
 
+<span class="sd">            from qibo import gates</span>
 <span class="sd">            from mpstab import HSMPO, DepolarizingError, NoiseModel</span>
 <span class="sd">            from mpstab.models.ansatze import KickedIsing</span>
 
-<span class="sd">            ansatz = KickedIsing(nqubits=4, n_steps=1, theta_h=0.7)</span>
-<span class="sd">            noise = NoiseModel().add(DepolarizingError(1e-3))</span>
-<span class="sd">            budget = HSMPO(ansatz).noise_budget(&quot;ZIIZ&quot;, noise)</span>
-<span class="sd">            events = noise.events(ansatz.circuit)</span>
-<span class="sd">            worst = budget.location_gain.argmax()</span>
-<span class="sd">            print(events[budget.location_event[worst]])</span>
+<span class="sd">            ansatz = KickedIsing(nqubits=4, n_steps=2, theta_h=0.7)</span>
+<span class="sd">            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)</span>
+
+<span class="sd">            zz, xx = HSMPO(ansatz).noisy_gradient(</span>
+<span class="sd">                observables=[&quot;ZIIZ&quot;, &quot;XXII&quot;], noise=noise_model</span>
+<span class="sd">            )</span>
+<span class="sd">            events = noise_model.events(ansatz.circuit)</span>
+<span class="sd">            worst = max(zz.removals, key=lambda e: abs(zz.removals[e]))</span>
+<span class="sd">            print(zz.mean, events[worst], zz.removals[worst])</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="s2">&quot;noise_budget places the noise on the circuit&#39;s gates, so it &quot;</span>
+                <span class="s2">&quot;noisy_gradient places the noise on the circuit&#39;s gates, so it &quot;</span>
                 <span class="s2">&quot;needs clifford_frame=&#39;full&#39;.&quot;</span>
             <span class="p">)</span>
-        <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+        <span class="n">folded</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">observable</span> <span class="ow">in</span> <span class="n">observables</span>
+        <span class="p">]</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="n">compile_noise</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">noise</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">))</span>
-        <span class="n">budget</span> <span class="o">=</span> <span class="n">noise_budget</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">operator_bond</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">budget</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="n">budget</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">)</span></div>
+        <span class="n">gradients</span> <span class="o">=</span> <span class="n">noise_gradient</span><span class="p">(</span>
+            <span class="n">compiled</span><span class="p">,</span> <span class="p">[</span><span class="n">terms</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">terms</span> <span class="ow">in</span> <span class="n">folded</span><span class="p">],</span> <span class="n">coefficients</span><span class="o">=</span><span class="n">coefficients</span>
+        <span class="p">)</span>
+        <span class="n">results</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">observable</span><span class="p">,</span> <span class="p">(</span><span class="n">constant</span><span class="p">,</span> <span class="n">_</span><span class="p">),</span> <span class="n">gradient</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="n">folded</span><span class="p">,</span> <span class="n">gradients</span><span class="p">):</span>
+            <span class="n">values</span> <span class="o">=</span> <span class="n">gradient</span><span class="o">.</span><span class="n">coefficients</span>
+            <span class="k">if</span> <span class="n">coefficients</span><span class="p">:</span>
+                <span class="c1"># Each term&#39;s value with readout: the values of its subterms.</span>
+                <span class="n">values</span> <span class="o">=</span> <span class="p">{}</span>
+                <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)[</span><span class="mi">1</span><span class="p">]:</span>
+                    <span class="n">offset</span><span class="p">,</span> <span class="n">subterms</span> <span class="o">=</span> <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span>
+                        <span class="p">{</span><span class="n">pauli</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">},</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span>
+                    <span class="p">)</span>
+                    <span class="n">values</span><span class="p">[</span><span class="n">pauli</span><span class="p">]</span> <span class="o">=</span> <span class="n">offset</span> <span class="o">+</span> <span class="nb">sum</span><span class="p">(</span>
+                        <span class="n">c</span> <span class="o">*</span> <span class="n">gradient</span><span class="o">.</span><span class="n">coefficients</span><span class="p">[</span><span class="n">s</span><span class="p">]</span> <span class="k">for</span> <span class="n">s</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">subterms</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+                    <span class="p">)</span>
+            <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="n">replace</span><span class="p">(</span><span class="n">gradient</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="n">gradient</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">,</span> <span class="n">coefficients</span><span class="o">=</span><span class="n">values</span><span class="p">)</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">results</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_evaluate_terms</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">terms</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">state_mps</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>

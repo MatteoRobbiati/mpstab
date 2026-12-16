@@ -21,7 +21,22 @@ rule by rule as in qibo, then call :meth:`~mpstab.HSMPO.noisy_expectation`:
 :meth:`~mpstab.models.noise.NoiseModel.apply` returns the same noisy circuit as a
 qibo density-matrix circuit, for exact reference values on small systems.
 
-A Pauli fault pulled into the Clifford frame leaves the tableau unchanged: it
+Two methods compute the noisy value, each with its own options:
+
+- :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every gate and
+  every noise channel exactly to matrix product operators. It is
+  deterministic; its only error is their truncation to ``max_bond_dimension``,
+  estimated by ``truncation_error``.
+- :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over
+  realizations of the noise, each a noiseless circuit computed exactly, with
+  no shots. Its error is the statistical ``stderr``.
+
+:meth:`~mpstab.HSMPO.noisy_gradient` gives, from the same matrix product
+operators, the derivative with respect to every gate angle and every noise
+parameter, and the change when each error is removed.
+
+For the Monte Carlo method, a Pauli fault pulled into the Clifford frame leaves
+the tableau unchanged: it
 only negates the angle of every later dressed rotation it anticommutes with,
 and the sign of the dressed observable if it anticommutes with that too. A noisy
 expectation value is then an average of noiseless HSMPO expectation values over
@@ -50,6 +65,7 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
         HSMPO,
         CoherentError,
         DepolarizingError,
+        MonteCarloNoiseSampling,
         NoiseModel,
         PauliError,
         ReadoutError,
@@ -76,9 +92,22 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
     noise.add(StatePreparationError(0.005))                  # |0> prepared as |1>
     noise.add(ReadoutError(0.01, 0.03))                      # 1 -> 0 likelier
 
-    result = surrogate.noisy_expectation("ZIIZ", noise)
+    # Deterministic, with NoiseMPO by default:
+    result = surrogate.noisy_expectation(observable="ZIIZ", noise=noise)
     print(f"noiseless {surrogate.expectation('ZIIZ'):+.4f}")
-    print(f"noisy     {result.mean:+.4f} +- {result.total_error:.4f}")
+    print(f"noisy     {result.mean:+.4f} +- {result.total_error:.1e}")
+
+    # The same value as an average over realizations of the noise:
+    result = surrogate.noisy_expectation(
+        observable="ZIIZ",
+        noise=noise,
+        method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
+    )
+    print(f"sampled   {result.mean:+.4f} +- {result.stderr:.1e}")
+
+    # Derivatives, and the change when each error is removed:
+    (gradient,) = surrogate.noisy_gradient(observables=["ZIIZ"], noise=noise)
+    print(gradient.gates, gradient.events, gradient.removals)
 
     # Noise-strength sweeps, e.g. for zero-noise extrapolation:
     stronger = noise.scaled(2.0)
@@ -88,14 +117,21 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
       AmplitudeDampingError, ThermalRelaxationError, StatePreparationError,
       ReadoutError
 
+.. autoclass:: mpstab.models.noise.NoiseMPO
+
+.. autoclass:: mpstab.models.noise.MonteCarloNoiseSampling
+
 .. autoclass:: mpstab.models.noise.NoisyExpectation
+
+.. autoclass:: mpstab.models.noise.NoiseGradient
+   :members: derivative
 
 Low-level interface
 -------------------
 
 :meth:`~mpstab.HSMPO.noisy_expectation` resolves the model into noise events
 placed by gate index, compiles them into the Clifford frame and runs the
-fault-pattern estimator. The three steps are available on their own.
+chosen method. The steps are available on their own.
 
 .. automodule:: mpstab.models.noise.events
    :members:
@@ -103,6 +139,9 @@ fault-pattern estimator. The three steps are available on their own.
 
 .. automodule:: mpstab.models.noise.compile
    :members:
+
+.. automodule:: mpstab.models.noise.heisenberg
+   :members: heisenberg_expectation, noise_gradient
 
 .. automodule:: mpstab.models.noise.mc_noise_estimator
    :members: noisy_expectation

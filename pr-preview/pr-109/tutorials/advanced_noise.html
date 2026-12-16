@@ -325,6 +325,7 @@ error source matters most, and see why relaxation and coherent crosstalk cannot 
     <span class="n">HSMPO</span><span class="p">,</span>
     <span class="n">CoherentError</span><span class="p">,</span>
     <span class="n">DepolarizingError</span><span class="p">,</span>
+    <span class="n">MonteCarloNoiseSampling</span><span class="p">,</span>
     <span class="n">NoiseModel</span><span class="p">,</span>
     <span class="n">PauliError</span><span class="p">,</span>
     <span class="n">ReadoutError</span><span class="p">,</span>
@@ -463,7 +464,7 @@ noiseless &lt;M&gt; = -0.06829
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-926 errors inserted in the circuit
+315 errors inserted in the circuit
 </pre></div></div>
 </div>
 </section>
@@ -483,7 +484,11 @@ noiseless &lt;M&gt; = -0.06829
 
 
 <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">energy</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;sampling&quot;</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">300</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+    <span class="n">observable</span><span class="o">=</span><span class="n">energy</span><span class="p">,</span>
+    <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span>
+    <span class="n">method</span><span class="o">=</span><span class="n">MonteCarloNoiseSampling</span><span class="p">(</span><span class="n">n_samples</span><span class="o">=</span><span class="mi">300</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span>
+<span class="p">)</span>
 <span class="n">elapsed</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">start</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;noiseless &lt;H&gt; = </span><span class="si">{</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">energy</span><span class="p">)</span><span class="si">:</span><span class="s2">+.5f</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
@@ -498,8 +503,9 @@ noiseless &lt;M&gt; = -0.06829
 <div class="output_area docutils container">
 <div class="highlight"><pre>
 noiseless &lt;H&gt; = +0.56761
-mpstab    &lt;H&gt; = +0.61633 ± 0.00552   (39 s)
-exact     &lt;H&gt; = +0.62524
+mpstab    &lt;H&gt; = +0.59948 ± 0.00074   (12 s)
+[Qibo 0.3.6|INFO|2026-12-16 21:48:35]: Using qibojit (numba) backend on /CPU:0
+exact     &lt;H&gt; = +0.60047
 </pre></div></div>
 </div>
 <p>The two agree within the statistical error. The error bar is larger than for Pauli noise: the non-Pauli part of relaxation turns the sampled average into a quasi-probability average, as explained at the end of this tutorial. More samples (<code class="docutils literal notranslate"><span class="pre">n_samples</span></code>) shrink it.</p>
@@ -517,8 +523,14 @@ exact     &lt;H&gt; = +0.62524
 <span class="n">factors</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">12</span><span class="p">])</span>
 <span class="n">curves</span> <span class="o">=</span> <span class="p">{}</span>
 <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">model</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">&quot;thermal relaxation&quot;</span><span class="p">,</span> <span class="n">relaxation</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;Pauli twirl&quot;</span><span class="p">,</span> <span class="n">twirled</span><span class="p">)):</span>
-    <span class="n">curves</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">magnetization</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">scaled</span><span class="p">(</span><span class="n">f</span><span class="p">),</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;sampling&quot;</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
-                    <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">factors</span><span class="p">]</span>
+    <span class="n">curves</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+            <span class="n">observable</span><span class="o">=</span><span class="n">magnetization</span><span class="p">,</span>
+            <span class="n">noise</span><span class="o">=</span><span class="n">model</span><span class="o">.</span><span class="n">scaled</span><span class="p">(</span><span class="n">f</span><span class="p">),</span>
+            <span class="n">method</span><span class="o">=</span><span class="n">MonteCarloNoiseSampling</span><span class="p">(</span><span class="n">n_samples</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">factors</span>
+    <span class="p">]</span>
 <span class="n">exact_curve</span> <span class="o">=</span> <span class="p">[</span><span class="n">exact_expectation</span><span class="p">(</span><span class="n">relaxation</span><span class="o">.</span><span class="n">scaled</span><span class="p">(</span><span class="n">f</span><span class="p">),</span> <span class="n">magnetization</span><span class="p">)</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">factors</span><span class="p">]</span>
 </pre></div>
 </div>
@@ -560,7 +572,11 @@ exact     &lt;H&gt; = +0.62524
 <span class="n">shifts</span><span class="p">,</span> <span class="n">errors</span><span class="p">,</span> <span class="n">exact_shifts</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[],</span> <span class="p">[]</span>
 <span class="k">for</span> <span class="n">source</span> <span class="ow">in</span> <span class="n">SOURCES</span><span class="p">:</span>
     <span class="n">alone</span> <span class="o">=</span> <span class="n">device_noise</span><span class="p">(</span><span class="n">sources</span><span class="o">=</span><span class="p">(</span><span class="n">source</span><span class="p">,))</span>
-    <span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">energy</span><span class="p">,</span> <span class="n">alone</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;sampling&quot;</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+        <span class="n">observable</span><span class="o">=</span><span class="n">energy</span><span class="p">,</span>
+        <span class="n">noise</span><span class="o">=</span><span class="n">alone</span><span class="p">,</span>
+        <span class="n">method</span><span class="o">=</span><span class="n">MonteCarloNoiseSampling</span><span class="p">(</span><span class="n">n_samples</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+    <span class="p">)</span>
     <span class="n">shifts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">-</span> <span class="n">ideal_energy</span><span class="p">)</span>
     <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">stderr</span><span class="p">)</span>
     <span class="n">exact_shifts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">exact_expectation</span><span class="p">(</span><span class="n">alone</span><span class="p">,</span> <span class="n">energy</span><span class="p">)</span> <span class="o">-</span> <span class="n">ideal_energy</span><span class="p">)</span>
@@ -605,7 +621,10 @@ exact     &lt;H&gt; = +0.62524
 <span class="k">for</span> <span class="n">theta</span> <span class="ow">in</span> <span class="n">angles</span><span class="p">:</span>
     <span class="k">for</span> <span class="n">twirl_crosstalk</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="p">((</span><span class="kc">False</span><span class="p">,</span> <span class="n">coherent</span><span class="p">),</span> <span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="n">twirl</span><span class="p">)):</span>
         <span class="n">model</span> <span class="o">=</span> <span class="n">device_noise</span><span class="p">(</span><span class="n">sources</span><span class="o">=</span><span class="p">(</span><span class="s2">&quot;crosstalk&quot;</span><span class="p">,),</span> <span class="n">crosstalk</span><span class="o">=</span><span class="n">theta</span><span class="p">,</span> <span class="n">twirl_crosstalk</span><span class="o">=</span><span class="n">twirl_crosstalk</span><span class="p">)</span>
-        <span class="n">values</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">energy</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;sampling&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">)</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+            <span class="n">observable</span><span class="o">=</span><span class="n">energy</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">model</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">MonteCarloNoiseSampling</span><span class="p">()</span>
+        <span class="p">)</span>
+        <span class="n">values</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span><span class="p">)</span>
 </pre></div>
 </div>
 </div>
@@ -651,7 +670,11 @@ exact     &lt;H&gt; = +0.62524
                          <span class="n">coupling</span><span class="o">=</span><span class="n">line</span><span class="p">,</span> <span class="n">twirl_crosstalk</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="n">local</span> <span class="o">=</span> <span class="n">z_string</span><span class="p">(</span><span class="n">n</span> <span class="o">//</span> <span class="mi">2</span><span class="p">,</span> <span class="n">n</span> <span class="o">//</span> <span class="mi">2</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="n">n</span><span class="p">)</span>
     <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
-    <span class="n">result</span> <span class="o">=</span> <span class="n">surrogate</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">local</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;sampling&quot;</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">surrogate</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+        <span class="n">observable</span><span class="o">=</span><span class="n">local</span><span class="p">,</span>
+        <span class="n">noise</span><span class="o">=</span><span class="n">model</span><span class="p">,</span>
+        <span class="n">method</span><span class="o">=</span><span class="n">MonteCarloNoiseSampling</span><span class="p">(</span><span class="n">n_samples</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">3</span><span class="p">),</span>
+    <span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">n</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="n">surrogate</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">))</span><span class="si">:</span><span class="s2">5d</span><span class="si">}</span><span class="s2">    </span><span class="si">{</span><span class="n">surrogate</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">local</span><span class="p">)</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2">&quot;</span>
           <span class="sa">f</span><span class="s2">&quot;     </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2"> ± </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">stderr</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">   </span><span class="si">{</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">start</span><span class="si">:</span><span class="s2">4.1f</span><span class="si">}</span><span class="s2"> s&quot;</span><span class="p">)</span>
 </pre></div>
@@ -663,8 +686,8 @@ exact     &lt;H&gt; = +0.62524
 <div class="output_area docutils container">
 <div class="highlight"><pre>
  n    errors   noiseless   noisy              time
- 16     595    +0.1123     +0.0894 ± 0.0003    4.0 s
- 60    2355    +0.1123     +0.0892 ± 0.0004   10.8 s
+ 16     595    +0.1123     +0.0887 ± 0.0001    1.6 s
+ 60    2355    +0.1123     +0.0887 ± 0.0001    3.3 s
 </pre></div></div>
 </div>
 </section>
@@ -679,7 +702,11 @@ exact     &lt;H&gt; = +0.62524
 <span class="n">noise</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">StatePreparationError</span><span class="p">(</span><span class="mf">0.005</span><span class="p">))</span>                                 <span class="c1"># |0&gt; prepared as |1&gt;</span>
 <span class="n">noise</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">ReadoutError</span><span class="p">(</span><span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.03</span><span class="p">))</span>                                     <span class="c1"># asymmetric readout</span>
 
-<span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;sampling&quot;</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+    <span class="n">observable</span><span class="o">=</span><span class="n">observable</span><span class="p">,</span>
+    <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span>
+    <span class="n">method</span><span class="o">=</span><span class="n">MonteCarloNoiseSampling</span><span class="p">(</span><span class="n">n_samples</span><span class="o">=</span><span class="mi">1000</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span>
+<span class="p">)</span>
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">AmplitudeDampingError</span></code>, <code class="docutils literal notranslate"><span class="pre">ThermalRelaxationError</span></code> and <code class="docutils literal notranslate"><span class="pre">KrausError</span></code> (any Kraus operators) are simulated exactly, and <code class="docutils literal notranslate"><span class="pre">noise.scaled(factor)</span></code> scales their damping rates and relaxation times as well.</p>

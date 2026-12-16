@@ -344,11 +344,17 @@
 <span class="sd">        from mpstab.models.ansatze import HardwareEfficient</span>
 
 <span class="sd">        ansatz = HardwareEfficient(nqubits=4, nlayers=2)</span>
-<span class="sd">        noise = NoiseModel().add(DepolarizingError(0.01))</span>
+<span class="sd">        noise_model = NoiseModel().add(DepolarizingError(0.01))</span>
 
-<span class="sd">        noise_map = cdr(ansatz, &quot;ZZII&quot;, noise, n_training_circuits=20, seed=0)</span>
-<span class="sd">        noisy = HSMPO(ansatz).noisy_expectation(&quot;ZZII&quot;, noise, method=&quot;mpo&quot;).mean</span>
-<span class="sd">        mitigated = noise_map(noisy)</span>
+<span class="sd">        noise_map = cdr(</span>
+<span class="sd">            ansatz=ansatz,</span>
+<span class="sd">            observable=&quot;ZZII&quot;,</span>
+<span class="sd">            noise=noise_model,</span>
+<span class="sd">            n_training_circuits=20,</span>
+<span class="sd">            seed=0,</span>
+<span class="sd">        )</span>
+<span class="sd">        noisy = HSMPO(ansatz).noisy_expectation(observable=&quot;ZZII&quot;, noise=noise_model)</span>
+<span class="sd">        mitigated = noise_map(noisy.mean)</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        ansatz: the circuit to mitigate.</span>

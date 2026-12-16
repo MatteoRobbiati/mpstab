@@ -319,7 +319,12 @@
 <span class="sd">Before any of this, the circuit is restricted to the light cone of the</span>
 <span class="sd">observable and the coherences</span>
 <span class="sd">(:meth:`~mpstab.models.noise.CompiledNoise.restricted_to`): rotations that cannot</span>
-<span class="sd">affect them are dropped, and so are faults that then do nothing. Patterns are</span>
+<span class="sd">affect them are dropped, and so are faults that then do nothing. The locations</span>
+<span class="sd">whose faults only flip the signs of observable terms are then integrated out</span>
+<span class="sd">exactly (:meth:`~mpstab.models.noise.CompiledNoise.fold_observable_faults`),</span>
+<span class="sd">and each ``k &gt;= 2`` sample is compared with two models of its value built from</span>
+<span class="sd">the ``k = 1`` values, whose sums over the stratum are known in closed form, so</span>
+<span class="sd">that only the residual is sampled (control variates). Patterns are</span>
 <span class="sd">deduplicated, then evaluated in lexicographic order, each one restarting from</span>
 <span class="sd">the MPS checkpoint before its first rotation that differs from the previous</span>
 <span class="sd">pattern; the bra of a transition branches off the ket&#39;s checkpoint at their</span>
@@ -339,12 +344,54 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">POWERS_OF_I</span><span class="p">,</span> <span class="n">multiply_codes</span><span class="p">,</span> <span class="n">pauli_codes</span><span class="p">,</span> <span class="n">pauli_labels</span>
 
 
+<div class="viewcode-block" id="MonteCarloNoiseSampling">
+<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.MonteCarloNoiseSampling">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MonteCarloNoiseSampling</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The Monte Carlo method of :meth:`~mpstab.HSMPO.noisy_expectation`: the</span>
+<span class="sd">    noisy value as an average over realizations of the noise.</span>
+
+<span class="sd">    Each realization, a set of faults, is a noiseless circuit whose</span>
+<span class="sd">    expectation value HSMPO computes exactly, with no shots. Realizations with</span>
+<span class="sd">    zero and one fault are summed exactly, those with two or more are sampled,</span>
+<span class="sd">    and only these give the statistical error</span>
+<span class="sd">    :attr:`NoisyExpectation.stderr`. A non-Pauli channel, such as amplitude</span>
+<span class="sd">    damping, makes the weights a quasi-probability.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        n_samples: realizations sampled with two or more faults. With ``0``</span>
+<span class="sd">            they are dropped, which biases the mean by at most</span>
+<span class="sd">            ``stratum_weights[2]`` times the sum of the absolute coefficients.</span>
+<span class="sd">        seed: seed of the sampler.</span>
+<span class="sd">        target_stderr: stop sampling once the standard error should reach this</span>
+<span class="sd">            value, estimated on a first batch of :data:`PILOT_SAMPLES`, with</span>
+<span class="sd">            ``n_samples`` as the most; ``None`` draws ``n_samples``.</span>
+<span class="sd">        n_workers: processes evaluating the realizations in parallel. The</span>
+<span class="sd">            result does not depend on it; each extra process costs about a</span>
+<span class="sd">            second to start, so use it for large runs.</span>
+<span class="sd">        first_order: how the realizations with one fault are evaluated.</span>
+<span class="sd">            ``&quot;replay&quot;`` re-evolves the chain after each fault, which is cheap</span>
+<span class="sd">            for few noise locations; ``&quot;adjoint&quot;`` takes them all from one</span>
+<span class="sd">            forward pass of the state and one backward pass of the observable</span>
+<span class="sd">            as an MPO, which scales with the number of locations plus</span>
+<span class="sd">            rotations instead of their product.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span>
+    <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">target_stderr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">n_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+    <span class="n">first_order</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;replay&quot;</span></div>
+
+
+
 <div class="viewcode-block" id="NoisyExpectation">
 <a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.NoisyExpectation">[docs]</a>
 <span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">NoisyExpectation</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Result of :func:`noisy_expectation`.</span>
+<span class="sd">    Result of :meth:`~mpstab.HSMPO.noisy_expectation`.</span>
 
 <span class="sd">    Attributes:</span>
 <span class="sd">        mean: the noisy expectation value.</span>
@@ -370,14 +417,17 @@
 <span class="sd">            rotation preserves it, so only truncation lowers it; ``nan``</span>
 <span class="sd">            without a backward pass.</span>
 <span class="sd">        variance_reduction: variance of the ``k &gt;= 2`` samples over that of</span>
-<span class="sd">            their residuals after the control variates; ``1`` without them.</span>
+<span class="sd">            their residuals after the control variates; ``1`` when nothing is</span>
+<span class="sd">            sampled.</span>
 <span class="sd">        truncation_error: estimate of the bias the truncation of the MPOs</span>
-<span class="sd">            leaves in ``mean`` with ``method=&quot;mpo&quot;``, kept apart from the</span>
-<span class="sd">            statistical ``stderr``: the sum of the absolute coefficients of</span>
-<span class="sd">            the observable times ``sqrt(1 - operator_fidelity)``. On circuits</span>
-<span class="sd">            checked against the density matrix it was never below the true</span>
-<span class="sd">            error and typically ten times above it. ``0`` for the sampling</span>
-<span class="sd">            method, whose truncation shows in ``fidelities``.</span>
+<span class="sd">            leaves in ``mean`` with</span>
+<span class="sd">            :class:`~mpstab.models.noise.heisenberg.NoiseMPO`, kept apart from</span>
+<span class="sd">            the statistical ``stderr``: the sum of the absolute coefficients</span>
+<span class="sd">            of the observable times ``sqrt(1 - operator_fidelity)``. On</span>
+<span class="sd">            circuits checked against the density matrix it was never below the</span>
+<span class="sd">            true error and typically ten times above it. ``0`` with</span>
+<span class="sd">            :class:`MonteCarloNoiseSampling`, whose truncation shows in</span>
+<span class="sd">            ``fidelities``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">mean</span><span class="p">:</span> <span class="nb">float</span>
@@ -409,16 +459,13 @@
     <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
     <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span><span class="p">,</span>
     <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-    <span class="n">n_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
-    <span class="n">fold_observable_faults</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-    <span class="n">first_order</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;replay&quot;</span><span class="p">,</span>
-    <span class="n">operator_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">control_variates</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">target_stderr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">n_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
+    <span class="n">first_order</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;replay&quot;</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NoisyExpectation</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Expectation value of ``observable`` on the noisy circuit.</span>
+<span class="sd">    Expectation value of ``observable`` on the noisy circuit, by</span>
+<span class="sd">    :class:`MonteCarloNoiseSampling`.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        compiled: the noisy circuit, from :func:`~mpstab.models.noise.compile_noise`.</span>
@@ -428,10 +475,11 @@
 <span class="sd">            ``0`` that stratum is dropped, which biases the mean by at most</span>
 <span class="sd">            ``stratum_weights[2]`` times the sum of the absolute coefficients.</span>
 <span class="sd">        seed: seed of the sampler.</span>
-<span class="sd">        light_cone: restrict the circuit to the observable&#39;s light cone first.</span>
-<span class="sd">            This is exact, and it leaves fewer rotations per pattern and fewer</span>
-<span class="sd">            faults, so a smaller ``k &gt;= 2`` weight and a smaller standard error.</span>
-<span class="sd">            Turn it off only to compare against the unrestricted computation.</span>
+<span class="sd">        target_stderr: stop sampling once the standard error should reach</span>
+<span class="sd">            this value: the variance is estimated on a first batch of</span>
+<span class="sd">            :data:`PILOT_SAMPLES` samples and only as many more are drawn as</span>
+<span class="sd">            it needs, with ``n_samples`` as the most. ``None`` draws</span>
+<span class="sd">            ``n_samples``.</span>
 <span class="sd">        n_workers: processes evaluating the sign patterns of Pauli faults. The</span>
 <span class="sd">            distinct patterns are split into contiguous blocks, so the result is</span>
 <span class="sd">            identical for any value; each extra process costs a start-up of</span>
@@ -441,12 +489,6 @@
 <span class="sd">            (:attr:`~mpstab.engines.TensorNetworkEngine.process_start_method`):</span>
 <span class="sd">            ``&quot;spawn&quot;`` for a GPU engine, which needs the calling script&#39;s</span>
 <span class="sd">            ``if __name__ == &quot;__main__&quot;:`` guard.</span>
-<span class="sd">        fold_observable_faults: integrate out exactly the locations whose</span>
-<span class="sd">            faults only flip observable signs</span>
-<span class="sd">            (:meth:`~mpstab.models.noise.CompiledNoise.fold_observable_faults`),</span>
-<span class="sd">            before stratifying. This lowers the ``k &gt;= 2`` weight and the</span>
-<span class="sd">            standard error; ``stratum_weights`` then count the remaining</span>
-<span class="sd">            locations only.</span>
 <span class="sd">        first_order: how the ``k = 1`` stratum is evaluated. ``&quot;replay&quot;``</span>
 <span class="sd">            re-evolves the chain from the fault&#39;s position for every fault</span>
 <span class="sd">            pattern, ``O(L R)`` rotations for ``L`` locations and ``R``</span>
@@ -455,26 +497,17 @@
 <span class="sd">            an MPO, ``H_t = T_t^dag O T_t`` with ``T_t`` the rest of the chain;</span>
 <span class="sd">            a fault ``P&#39;`` at position ``t`` is then ``&lt;psi_t| P&#39; H_t P&#39;</span>
 <span class="sd">            |psi_t&gt;`` and a coherence ``&lt;psi_t| B&#39; H_t A&#39; |psi_t&gt;``, which is</span>
-<span class="sd">            ``O(L + R)``. It needs an engine with a site view and falls back</span>
-<span class="sd">            to ``&quot;replay&quot;`` otherwise. The two agree up to truncation.</span>
-<span class="sd">        operator_bond: bond cap of the backward-evolved observable with</span>
-<span class="sd">            ``first_order=&quot;adjoint&quot;``; ``None`` uses the surrogate&#39;s</span>
-<span class="sd">            ``max_bond_dimension``.</span>
-<span class="sd">        control_variates: compare each ``k &gt;= 2`` sample with two models of</span>
-<span class="sd">            its value built from the ``k = 1`` values, an additive one over</span>
-<span class="sd">            its faults and a multiplicative one over its faults and</span>
-<span class="sd">            coherences, whose sums over the stratum are known in closed form,</span>
-<span class="sd">            and sample only the residual. The models&#39; weights are fitted on</span>
-<span class="sd">            the samples, which biases the mean by ``O(1 / n_samples)``, far</span>
-<span class="sd">            below the standard error.</span>
-<span class="sd">        target_stderr: stop sampling once the standard error should reach</span>
-<span class="sd">            this value: the variance is estimated on a first batch of</span>
-<span class="sd">            :data:`PILOT_SAMPLES` samples and only as many more are drawn as</span>
-<span class="sd">            it needs, with ``n_samples`` as the most. ``None`` draws</span>
-<span class="sd">            ``n_samples``.</span>
+<span class="sd">            ``O(L + R)``, with the observable capped at the surrogate&#39;s</span>
+<span class="sd">            ``max_bond_dimension``. It needs an engine with a site view and</span>
+<span class="sd">            falls back to ``&quot;replay&quot;`` otherwise. The two agree up to</span>
+<span class="sd">            truncation.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        The :class:`NoisyExpectation`.</span>
+<span class="sd">        The :class:`NoisyExpectation`. ``stratum_weights`` count only the</span>
+<span class="sd">        locations left after the light cone and the folding of the</span>
+<span class="sd">        observable-only faults; the weights of the control variates are</span>
+<span class="sd">        fitted on the samples, which biases the mean by ``O(1 / n_samples)``,</span>
+<span class="sd">        far below the standard error.</span>
 
 <span class="sd">    Example::</span>
 
@@ -492,19 +525,20 @@
 <span class="sd">            for g in range(2)</span>
 <span class="sd">        ]</span>
 <span class="sd">        compiled = compile_noise(HSMPO(circuit), events)</span>
-<span class="sd">        result = noisy_expectation(compiled, &quot;ZZ&quot;, n_samples=200, seed=0)</span>
+<span class="sd">        result = noisy_expectation(</span>
+<span class="sd">            compiled=compiled,</span>
+<span class="sd">            observable=&quot;ZZ&quot;,</span>
+<span class="sd">            n_samples=200,  # realizations with two or more faults</span>
+<span class="sd">            seed=0,</span>
+<span class="sd">        )</span>
 <span class="sd">        print(f&quot;{result.mean:.4f} +- {result.stderr:.4f}&quot;)</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
     <span class="n">dressed</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">dress_observables</span><span class="p">(</span><span class="n">terms</span><span class="p">)</span>
     <span class="n">coefficients</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">terms</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">light_cone</span><span class="p">:</span>
-        <span class="n">compiled</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">restricted_to</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
-    <span class="k">if</span> <span class="n">fold_observable_faults</span><span class="p">:</span>
-        <span class="n">compiled</span><span class="p">,</span> <span class="n">factors</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fold_observable_faults</span><span class="p">(</span>
-            <span class="p">[</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span>
-        <span class="p">)</span>
-        <span class="n">coefficients</span> <span class="o">=</span> <span class="n">coefficients</span> <span class="o">*</span> <span class="n">factors</span>
+    <span class="n">compiled</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">restricted_to</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
+    <span class="n">compiled</span><span class="p">,</span> <span class="n">factors</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fold_observable_faults</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
+    <span class="n">coefficients</span> <span class="o">=</span> <span class="n">coefficients</span> <span class="o">*</span> <span class="n">factors</span>
     <span class="n">observable_flips</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">observable_flips</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
 
     <span class="n">null</span><span class="p">,</span> <span class="n">order_one</span><span class="p">,</span> <span class="n">coherence_one</span><span class="p">,</span> <span class="n">tails</span><span class="p">,</span> <span class="n">weights</span> <span class="o">=</span> <span class="n">_strata</span><span class="p">(</span><span class="n">compiled</span><span class="p">)</span>
@@ -564,7 +598,7 @@
     <span class="n">backward</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">if</span> <span class="n">adjoint</span><span class="p">:</span>
         <span class="n">fault_values</span><span class="p">,</span> <span class="n">coherence_values</span><span class="p">,</span> <span class="n">backward</span> <span class="o">=</span> <span class="n">_first_order_values</span><span class="p">(</span>
-            <span class="n">compiled</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">,</span> <span class="n">constant</span><span class="p">,</span> <span class="n">operator_bond</span>
+            <span class="n">compiled</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">,</span> <span class="n">constant</span>
         <span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">fault_values</span> <span class="o">=</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="n">lead</span><span class="p">]</span>
@@ -575,7 +609,7 @@
     <span class="n">mean</span> <span class="o">=</span> <span class="n">weights</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">noiseless</span> <span class="o">+</span> <span class="n">order_one</span> <span class="o">@</span> <span class="n">fault_values</span>
     <span class="n">mean</span> <span class="o">+=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">coherence_one</span> <span class="o">@</span> <span class="n">coherence_values</span><span class="p">))</span>
     <span class="n">models</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="n">sampling</span> <span class="ow">and</span> <span class="n">control_variates</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">sampling</span><span class="p">:</span>
         <span class="n">models</span> <span class="o">=</span> <span class="n">_ControlVariates</span><span class="p">(</span>
             <span class="n">compiled</span><span class="p">,</span> <span class="n">null</span><span class="p">,</span> <span class="n">noiseless</span><span class="p">,</span> <span class="n">fault_values</span><span class="p">,</span> <span class="n">coherence_values</span><span class="p">,</span> <span class="n">weights</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span>
         <span class="p">)</span>
@@ -695,7 +729,7 @@
     <span class="k">return</span> <span class="n">sampled</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_first_order_values</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">,</span> <span class="n">constant</span><span class="p">,</span> <span class="n">operator_bond</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_first_order_values</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">,</span> <span class="n">constant</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    The ``k = 1`` stratum by one forward and one backward pass.</span>
 
@@ -716,8 +750,7 @@
     <span class="n">engine</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">tn_engine</span>
     <span class="n">linalg</span><span class="p">,</span> <span class="n">cutoff</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">linalg</span><span class="p">,</span> <span class="n">engine</span><span class="o">.</span><span class="n">truncation_cutoff</span>
     <span class="n">n</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span>
-    <span class="k">if</span> <span class="n">operator_bond</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">operator_bond</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">max_bond_dimension</span>
+    <span class="n">operator_bond</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">max_bond_dimension</span>
     <span class="n">fault_position</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_position</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">]</span>
     <span class="n">coherence_position</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_position</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">]</span>
     <span class="n">needed</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">fault_position</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span> <span class="o">|</span> <span class="nb">set</span><span class="p">(</span><span class="n">coherence_position</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
