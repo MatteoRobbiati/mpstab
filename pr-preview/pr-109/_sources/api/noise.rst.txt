@@ -76,9 +76,9 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
     noise.add(StatePreparationError(0.005))                  # |0> prepared as |1>
     noise.add(ReadoutError(0.01, 0.03))                      # 1 -> 0 likelier
 
-    result = surrogate.noisy_expectation("ZIIZ", noise, n_samples=500, seed=0)
+    result = surrogate.noisy_expectation("ZIIZ", noise)
     print(f"noiseless {surrogate.expectation('ZIIZ'):+.4f}")
-    print(f"noisy     {result.mean:+.4f} +- {result.stderr:.4f}")
+    print(f"noisy     {result.mean:+.4f} +- {result.total_error:.4f}")
 
     # Noise-strength sweeps, e.g. for zero-noise extrapolation:
     stronger = noise.scaled(2.0)

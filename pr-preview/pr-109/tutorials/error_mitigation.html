@@ -381,7 +381,7 @@
 
 <span class="n">target</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">exact</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
-<span class="n">noisy</span> <span class="o">=</span> <span class="n">noisy_value</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="n">noisy</span> <span class="o">=</span> <span class="n">noisy_value</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">)</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">target</span><span class="o">.</span><span class="n">n_gates</span><span class="si">}</span><span class="s2"> gates, </span><span class="si">{</span><span class="n">target</span><span class="o">.</span><span class="n">n_magic_gates</span><span class="si">}</span><span class="s2"> of them magic&quot;</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;exact  &lt;ZZ&gt; = </span><span class="si">{</span><span class="n">exact</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
@@ -396,7 +396,7 @@
 <div class="highlight"><pre>
 171 gates, 105 of them magic
 exact  &lt;ZZ&gt; = +0.6653
-noisy  &lt;ZZ&gt; = +0.4399   (error 0.225)
+noisy  &lt;ZZ&gt; = +0.4412   (error 0.224)
 </pre></div></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">noisy_value</span></code> is a thin wrapper around <code class="docutils literal notranslate"><span class="pre">HSMPO.noisy_expectation</span></code>: it plays the role of the quantum computer here. The noise pulls the correlation well below its true value. Let’s correct it.</p>
@@ -447,8 +447,8 @@ magic gates in five training circuits: [31, 16, 22, 26, 23] (target: 105)
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-trained in 5.9 s, fit a = 1.567, b = -0.0390
-CDR    &lt;ZZ&gt; = +0.6501   (error 0.015)
+trained in 4.2 s, fit a = 1.605, b = -0.0610
+CDR    &lt;ZZ&gt; = +0.6471   (error 0.018)
 </pre></div></div>
 </div>
 <p>The map keeps its training data, so we can look at what it learned. Each blue dot is a training circuit; the line is the fitted map. The noisy value of the target, projected onto the line, lands close to its exact value.</p>
@@ -494,7 +494,7 @@ CDR    &lt;ZZ&gt; = +0.6501   (error 0.015)
 <span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;trained in </span><span class="si">{</span><span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">start</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> s, coefficients </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="n">vn_map</span><span class="o">.</span><span class="n">params</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 
-<span class="n">noisy_levels</span> <span class="o">=</span> <span class="p">[</span><span class="n">noisy_value</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">level</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="n">levels</span><span class="p">]</span>
+<span class="n">noisy_levels</span> <span class="o">=</span> <span class="p">[</span><span class="n">noisy_value</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">level</span><span class="p">)</span> <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="n">levels</span><span class="p">]</span>
 <span class="n">mitigated_vn</span> <span class="o">=</span> <span class="n">vn_map</span><span class="p">(</span><span class="n">noisy_levels</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;vnCDR  &lt;ZZ&gt; = </span><span class="si">{</span><span class="n">mitigated_vn</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2">   (error </span><span class="si">{</span><span class="nb">abs</span><span class="p">(</span><span class="n">mitigated_vn</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">exact</span><span class="p">)</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">)&quot;</span><span class="p">)</span>
 </pre></div>
@@ -505,8 +505,8 @@ CDR    &lt;ZZ&gt; = +0.6501   (error 0.015)
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-trained in 8.2 s, coefficients [ 2.261 -0.755 -0.559]
-vnCDR  &lt;ZZ&gt; = +0.6654   (error 0.0001)
+trained in 4.2 s, coefficients [ 4.226 -6.016  2.878]
+vnCDR  &lt;ZZ&gt; = +0.6639   (error 0.0014)
 </pre></div></div>
 </div>
 <p>Plotting the target’s value against the noise level shows what both methods do: they bring the measured values back to the noiseless limit, with vnCDR landing almost exactly on it.</p>
@@ -569,8 +569,8 @@ vnCDR  &lt;ZZ&gt; = +0.6654   (error 0.0001)
 <img alt="../_images/tutorials_error_mitigation_16_0.png" src="../_images/tutorials_error_mitigation_16_0.png" />
 </div>
 </div>
-<p>The two methods react differently. CDR’s error barely moves: a single straight line is what limits it, not which circuits it learns from. vnCDR gains more than an order of magnitude when the training circuits keep some magic, since its learned extrapolation then matches how the target responds to the noise; with too much magic left (p = 0.6) the training values spread less and the gain shrinks. These numbers come from one seed and one circuit, so take the trend, not the digits: a replacement
-probability around 0.8 to 0.9 is a good default, and mpstab keeps those training circuits cheap.</p>
+<p>The two methods react differently. CDR’s error barely moves: a single straight line is what limits it, not which circuits it learns from. vnCDR stays about ten times more accurate than CDR at every setting, and keeping some magic lowers its error a little further, since its learned extrapolation then matches how the target responds to the noise. These numbers come from one seed and one circuit, so take the trend, not the digits: a replacement probability around 0.8 to 0.9 is a good default, and
+mpstab keeps those training circuits cheap.</p>
 </section>
 <section id="Using-your-own-device">
 <h2>Using your own device<a class="headerlink" href="#Using-your-own-device" title="Link to this heading">¶</a></h2>
@@ -582,7 +582,7 @@ probability around 0.8 to 0.9 is a good default, and mpstab keeps those training
 </div>
 <div class="input_area highlight-ipython3 notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">run_on_device</span><span class="p">(</span><span class="n">circuit</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Measure &lt;ZZ&gt; on the device. Here: a simulated one.&quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">noisy_value</span><span class="p">(</span><span class="n">HSMPO</span><span class="p">(</span><span class="n">circuit</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">noisy_value</span><span class="p">(</span><span class="n">HSMPO</span><span class="p">(</span><span class="n">circuit</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">),</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">)</span>
 
 
 <span class="n">device_map</span> <span class="o">=</span> <span class="n">cdr</span><span class="p">(</span><span class="n">ansatz</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">run_on_device</span><span class="p">,</span> <span class="n">n_training_circuits</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>
@@ -596,7 +596,7 @@ probability around 0.8 to 0.9 is a good default, and mpstab keeps those training
 </div>
 <div class="output_area docutils container">
 <div class="highlight"><pre>
-CDR with a device function: +0.6504
+CDR with a device function: +0.6471
 </pre></div></div>
 </div>
 </section>

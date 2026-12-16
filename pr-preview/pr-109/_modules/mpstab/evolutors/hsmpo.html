@@ -841,17 +841,19 @@
         <span class="n">operator_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">control_variates</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">target_stderr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;sampling&quot;</span><span class="p">,</span>
+        <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;mpo&quot;</span><span class="p">,</span>
         <span class="n">split</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Expectation value of ``observable`` on the circuit with ``noise``.</span>
 
-<span class="sd">        Every set of Pauli faults only flips the signs of some dressed-rotation</span>
-<span class="sd">        angles, so the noisy value is an average of noiseless HSMPO values:</span>
-<span class="sd">        patterns with zero and one fault are summed exactly, those with two or</span>
-<span class="sd">        more are sampled. Coherent errors join the rotation chain like magic</span>
-<span class="sd">        gates. A general channel, such as amplitude damping, adds transition</span>
+<span class="sd">        By default the observable is evolved backward as an MPO through every</span>
+<span class="sd">        rotation and every noise channel, which is deterministic. With</span>
+<span class="sd">        ``method=&quot;sampling&quot;``, every set of Pauli faults only flips the signs of</span>
+<span class="sd">        some dressed-rotation angles, so the noisy value is an average of</span>
+<span class="sd">        noiseless HSMPO values: patterns with zero and one fault are summed</span>
+<span class="sd">        exactly, those with two or more are sampled. Coherent errors join the</span>
+<span class="sd">        rotation chain like magic gates. A general channel, such as amplitude damping, adds transition</span>
 <span class="sd">        amplitudes between two sign patterns, one for the ket and one for the</span>
 <span class="sd">        bra. Only the rotations and faults in the light cone are kept, which is</span>
 <span class="sd">        exact. Readout errors are folded into the observable&#39;s terms.</span>
@@ -883,13 +885,13 @@
 <span class="sd">                standard error, often by a large factor.</span>
 <span class="sd">            target_stderr: draw only as many samples as this standard error</span>
 <span class="sd">                needs, estimated on a first small batch, up to ``n_samples``.</span>
-<span class="sd">            method: ``&quot;sampling&quot;`` averages over fault patterns as above;</span>
-<span class="sd">                ``&quot;mpo&quot;`` instead evolves the observable backward as an MPO</span>
+<span class="sd">            method: ``&quot;mpo&quot;`` evolves the observable backward as an MPO</span>
 <span class="sd">                through every rotation and every noise channel</span>
 <span class="sd">                (:func:`~mpstab.models.noise.heisenberg.heisenberg_expectation`):</span>
 <span class="sd">                deterministic, all fault orders at once, no quasi-probability,</span>
-<span class="sd">                and only truncated to ``operator_bond``. The sampling options</span>
-<span class="sd">                are then ignored.</span>
+<span class="sd">                and only truncated to ``operator_bond``; the sampling options</span>
+<span class="sd">                are then ignored. ``&quot;sampling&quot;`` averages over fault patterns</span>
+<span class="sd">                as above.</span>
 <span class="sd">            split: with ``method=&quot;mpo&quot;``, the fraction of the rotation chain</span>
 <span class="sd">                the noisy density matrix covers forward before meeting the</span>
 <span class="sd">                observable, which covers the rest backward. ``0.5`` halves the</span>
