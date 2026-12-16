@@ -123,11 +123,57 @@ Example usage::
     hybrid_fidelity = simulator.truncation_fidelity()
     print(f"Hybrid fidelity: {hybrid_fidelity:.6f}")
 
-    # The hybrid method should be at least as good as pure TN
+    # Usually at least as good as pure TN; see "Choosing the Clifford frame"
+    # for the circuits where it is not
     advantage = hybrid_fidelity - pure_tn_fidelity
     print(f"Hybrid advantage: {advantage:.6f}")
 
 This comparison shows how efficiently MPSTAB leverages Clifford gates to improve simulation fidelity compared to treating all gates uniformly.
+
+Choosing the Clifford Frame
+---------------------------
+
+By default every Clifford gate is absorbed into the tableau, and the MPS holds
+only the magic, as rotations dressed by all the Clifford gates before them.
+When the Clifford gates are what entangles the state, as in a kicked Ising
+chain at its Clifford point, those dressed rotations spread over many sites and
+the MPS needs a larger bond dimension than the plain circuit's state would.
+
+``clifford_frame`` sets which Clifford gates the tableau absorbs:
+
+- ``"full"`` (default): all of them;
+- ``"local"``: only the one-qubit ones. CZ, CNOT, CY and SWAP are applied to
+  the MPS as two-site rotations, so the MPS is as entangled as the plain
+  circuit's state;
+- ``"auto"``: at every expectation value, the frame whose MPS keeps the higher
+  truncation fidelity on the rotations in the observable's light cone. A frame
+  whose bond dimension provably stays within ``max_bond_dimension`` is exact
+  and is taken with no trial; otherwise both frames are evolved at a small bond
+  dimension, the losing trial stopped as soon as it
+  cannot win. The choice is in ``last_frame``.
+
+All three give the same values without truncation; they differ in how much
+bond dimension, and so how much time, a given accuracy costs::
+
+    from qibo import Circuit, gates
+    from mpstab import HSMPO
+
+    n, layers = 12, 4
+    circuit = Circuit(n)
+    for _ in range(layers):
+        for q in range(n - 1):
+            circuit.add([gates.CNOT(q, q + 1), gates.S(q + 1), gates.CNOT(q, q + 1)])
+        for q in range(n):
+            circuit.add([gates.H(q), gates.S(q), gates.H(q), gates.RX(q, theta=0.2)])
+    zbar = {"I" * q + "Z" + "I" * (n - q - 1): 1 / n for q in range(n)}
+
+    for frame in ("full", "local", "auto"):
+        simulator = HSMPO(circuit, max_bond_dimension=8, clifford_frame=frame)
+        value, fidelity = simulator.expectation(zbar, return_fidelity=True)
+        print(frame, simulator.last_frame, round(value, 6), round(fidelity, 6))
+
+Noisy expectation values place the noise on the circuit's own gates, so they
+need ``clifford_frame="full"``.
 
 Practical Guidelines
 --------------------

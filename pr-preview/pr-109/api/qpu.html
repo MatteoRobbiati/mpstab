@@ -12,7 +12,7 @@
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
-    <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=96a91925" />
+    <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=7d1046be" />
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" />
     <link rel="stylesheet" type="text/css" href="../_static/katex-math.css?v=05624691" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=8dab3a3b" />
@@ -24,18 +24,24 @@
   body {
     --color-code-background: #f2f2f2;
   --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2f63c4;
+  --color-brand-content: #2f63c4;
   
   }
   @media not print {
     body[data-theme="dark"] {
       --color-code-background: #202020;
   --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #a7c7ff;
+  --color-brand-content: #a7c7ff;
   
     }
     @media (prefers-color-scheme: dark) {
       body:not([data-theme="light"]) {
         --color-code-background: #202020;
   --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #a7c7ff;
+  --color-brand-content: #a7c7ff;
   
       }
     }
@@ -219,6 +225,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -246,7 +253,7 @@
 <li class="toctree-l1 current current-page"><a class="current reference internal" href="#">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="models.html">Models &amp; Methods</a></li>
 </ul>
@@ -338,8 +345,9 @@ plus a pure-Clifford residual applied last:</p>
 <span class="o">&lt;</span><span class="n">target</span><span class="o">|</span><span class="n">O</span><span class="o">|</span><span class="n">target</span><span class="o">&gt;</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">head</span> <span class="mi">0</span><span class="o">|</span> <span class="n">residual</span><span class="o">^</span><span class="n">dag</span> <span class="o">.</span> <span class="n">O</span> <span class="o">.</span> <span class="n">residual</span> <span class="o">|</span><span class="n">head</span> <span class="mi">0</span><span class="o">&gt;</span>
 </pre></div>
 </div>
-<p>The residual is therefore reabsorbed into the observable with a Clifford
-simulator (<a class="reference internal" href="pauli.html#mpstab.pauli.conjugate" title="mpstab.pauli.conjugate"><code class="xref py py-func docutils literal notranslate"><span class="pre">conjugate()</span></code></a>), never with dense matrices.</p>
+<p>The residual is therefore reabsorbed into the observable by the model’s
+stabilizers engine, which backpropagates the observable through the residual
+circuit, never with dense matrices.</p>
 <p>A synthesiser is a <a class="reference internal" href="#mpstab.qpu.synthesis.abstract.HeadSynthesis" title="mpstab.qpu.synthesis.abstract.HeadSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">HeadSynthesis</span></code></a>
 holding its own options. Three are available, one module each:</p>
 <ul class="simple">
@@ -350,9 +358,8 @@ extraction, dependency-free and connectivity-aware.</p></li>
 <li><p><a class="reference internal" href="#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis" title="mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis"><code class="xref py py-class docutils literal notranslate"><span class="pre">CnotLadderSynthesis</span></code></a>: the textbook
 decomposition, with an identity residual.</p></li>
 </ul>
-<p><code class="docutils literal notranslate"><span class="pre">synthesize(paulis,</span> <span class="pre">angles)</span></code> returns <code class="docutils literal notranslate"><span class="pre">(head,</span> <span class="pre">residual_tableau,</span>
-<span class="pre">residual_gates)</span></code>, with <code class="docutils literal notranslate"><span class="pre">head</span></code> in the gate-list format of
-<a class="reference internal" href="#module-mpstab.qpu.synthesis.utils" title="mpstab.qpu.synthesis.utils"><code class="xref py py-mod docutils literal notranslate"><span class="pre">utils</span></code></a>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">synthesize(paulis,</span> <span class="pre">angles)</span></code> returns <code class="docutils literal notranslate"><span class="pre">(head,</span> <span class="pre">residual_gates)</span></code>, both in the
+gate-list format of <a class="reference internal" href="#module-mpstab.qpu.synthesis.utils" title="mpstab.qpu.synthesis.utils"><code class="xref py py-mod docutils literal notranslate"><span class="pre">utils</span></code></a>.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="mpstab.qpu.synthesis.resolve_synthesis">
 <span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.</span></span><span class="sig-name descname"><span class="pre">resolve_synthesis</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">synthesis</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="#mpstab.qpu.synthesis.abstract.HeadSynthesis" title="mpstab.qpu.synthesis.abstract.HeadSynthesis"><span class="pre">HeadSynthesis</span></a></span></span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis.html#resolve_synthesis"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.resolve_synthesis" title="Link to this definition">¶</a></dt>
@@ -397,12 +404,14 @@ sizes the residual of an empty head.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>the head as a gate
-list in the format of <a class="reference internal" href="#module-mpstab.qpu.synthesis.utils" title="mpstab.qpu.synthesis.utils"><code class="xref py py-mod docutils literal notranslate"><span class="pre">utils</span></code></a>, and the
-Clifford residual both as a <code class="docutils literal notranslate"><span class="pre">stim.Tableau</span></code> and as a gate list.</p>
+<dd class="field-even"><p>the head and the Clifford residual, as
+gate lists in the format of <a class="reference internal" href="#module-mpstab.qpu.synthesis.utils" title="mpstab.qpu.synthesis.utils"><code class="xref py py-mod docutils literal notranslate"><span class="pre">utils</span></code></a>.
+<a class="reference internal" href="#mpstab.qpu.synthesis.utils.head_to_qibo_circuit" title="mpstab.qpu.synthesis.utils.head_to_qibo_circuit"><code class="xref py py-func docutils literal notranslate"><span class="pre">head_to_qibo_circuit()</span></code></a> turns
+either into a qibo circuit; the residual’s circuit is what a
+stabilizers engine conjugates observables through.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">(head,</span> <span class="pre">residual_tableau,</span> <span class="pre">residual_gates)</span></code></p>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">(head,</span> <span class="pre">residual_gates)</span></code></p>
 </dd>
 </dl>
 </dd></dl>
@@ -413,7 +422,7 @@ Clifford residual both as a <code class="docutils literal notranslate"><span cla
 rotations.</p>
 <p><code class="docutils literal notranslate"><span class="pre">rustiq</span></code> is optional and not on PyPI: this module imports without it, and
 synthesising raises an <code class="docutils literal notranslate"><span class="pre">ImportError</span></code> with the install hint
-<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;mpstab[rustiq]&quot;</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">git+https://github.com/smartiel/rustiq.git</span></code>.</p>
 <dl class="py class">
 <dt class="sig sig-object py" id="mpstab.qpu.synthesis.rustiq.RustiqSynthesis">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.rustiq.</span></span><span class="sig-name descname"><span class="pre">RustiqSynthesis</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">metric</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'count'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">preserve_order</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/rustiq.html#RustiqSynthesis"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.rustiq.RustiqSynthesis" title="Link to this definition">¶</a></dt>
@@ -424,7 +433,9 @@ returns a skeleton that is a prefix of the one it returns with
 <code class="docutils literal notranslate"><span class="pre">fix_clifford=True</span></code>. The prefix becomes the head; what the longer version
 appends is the residual. The residual gate list is non-deterministic across
 runs (<code class="docutils literal notranslate"><span class="pre">fix_clifford=True</span></code> draws randomly) even though the Clifford it
-implements is unique, so compare tableaus rather than gate lists.</p>
+implements is unique, so compare Cliffords (e.g. with
+<code class="xref py py-meth docutils literal notranslate"><span class="pre">clifford_images()</span></code>) rather than gate
+lists.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -455,12 +466,14 @@ sizes the residual of an empty head.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>the head as a gate
-list in the format of <a class="reference internal" href="#module-mpstab.qpu.synthesis.utils" title="mpstab.qpu.synthesis.utils"><code class="xref py py-mod docutils literal notranslate"><span class="pre">utils</span></code></a>, and the
-Clifford residual both as a <code class="docutils literal notranslate"><span class="pre">stim.Tableau</span></code> and as a gate list.</p>
+<dd class="field-even"><p>the head and the Clifford residual, as
+gate lists in the format of <a class="reference internal" href="#module-mpstab.qpu.synthesis.utils" title="mpstab.qpu.synthesis.utils"><code class="xref py py-mod docutils literal notranslate"><span class="pre">utils</span></code></a>.
+<a class="reference internal" href="#mpstab.qpu.synthesis.utils.head_to_qibo_circuit" title="mpstab.qpu.synthesis.utils.head_to_qibo_circuit"><code class="xref py py-func docutils literal notranslate"><span class="pre">head_to_qibo_circuit()</span></code></a> turns
+either into a qibo circuit; the residual’s circuit is what a
+stabilizers engine conjugates observables through.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">(head,</span> <span class="pre">residual_tableau,</span> <span class="pre">residual_gates)</span></code></p>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">(head,</span> <span class="pre">residual_gates)</span></code></p>
 </dd>
 </dl>
 </dd></dl>
@@ -560,15 +573,31 @@ rotation and no cancellation across rotations.</p>
 <code class="docutils literal notranslate"><span class="pre">(axis,</span> <span class="pre">[qubit],</span> <span class="pre">angle)</span></code> with <code class="docutils literal notranslate"><span class="pre">axis</span></code> in <a class="reference internal" href="#mpstab.qpu.synthesis.utils.ROTATION_GATES" title="mpstab.qpu.synthesis.utils.ROTATION_GATES"><code class="xref py py-data docutils literal notranslate"><span class="pre">ROTATION_GATES</span></code></a>, or a Clifford
 gate <code class="docutils literal notranslate"><span class="pre">(name,</span> <span class="pre">qubits)</span></code> with <code class="docutils literal notranslate"><span class="pre">name</span></code> in <a class="reference internal" href="#mpstab.qpu.synthesis.utils.CLIFFORD_GATES" title="mpstab.qpu.synthesis.utils.CLIFFORD_GATES"><code class="xref py py-data docutils literal notranslate"><span class="pre">CLIFFORD_GATES</span></code></a>.</p>
 <dl class="py data">
+<dt class="sig sig-object py" id="mpstab.qpu.synthesis.utils.CLIFFORD_CONJUGATION">
+<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.utils.</span></span><span class="sig-name descname"><span class="pre">CLIFFORD_CONJUGATION</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'CNOT':</span> <span class="pre">{'II':</span> <span class="pre">('II',</span> <span class="pre">1),</span> <span class="pre">'IX':</span> <span class="pre">('IX',</span> <span class="pre">1),</span> <span class="pre">'IY':</span> <span class="pre">('ZY',</span> <span class="pre">1),</span> <span class="pre">'IZ':</span> <span class="pre">('ZZ',</span> <span class="pre">1),</span> <span class="pre">'XI':</span> <span class="pre">('XX',</span> <span class="pre">1),</span> <span class="pre">'XX':</span> <span class="pre">('XI',</span> <span class="pre">1),</span> <span class="pre">'XY':</span> <span class="pre">('YZ',</span> <span class="pre">1),</span> <span class="pre">'XZ':</span> <span class="pre">('YY',</span> <span class="pre">-1),</span> <span class="pre">'YI':</span> <span class="pre">('YX',</span> <span class="pre">1),</span> <span class="pre">'YX':</span> <span class="pre">('YI',</span> <span class="pre">1),</span> <span class="pre">'YY':</span> <span class="pre">('XZ',</span> <span class="pre">-1),</span> <span class="pre">'YZ':</span> <span class="pre">('XY',</span> <span class="pre">1),</span> <span class="pre">'ZI':</span> <span class="pre">('ZI',</span> <span class="pre">1),</span> <span class="pre">'ZX':</span> <span class="pre">('ZX',</span> <span class="pre">1),</span> <span class="pre">'ZY':</span> <span class="pre">('IY',</span> <span class="pre">1),</span> <span class="pre">'ZZ':</span> <span class="pre">('IZ',</span> <span class="pre">1)},</span> <span class="pre">'CZ':</span> <span class="pre">{'II':</span> <span class="pre">('II',</span> <span class="pre">1),</span> <span class="pre">'IX':</span> <span class="pre">('ZX',</span> <span class="pre">1),</span> <span class="pre">'IY':</span> <span class="pre">('ZY',</span> <span class="pre">1),</span> <span class="pre">'IZ':</span> <span class="pre">('IZ',</span> <span class="pre">1),</span> <span class="pre">'XI':</span> <span class="pre">('XZ',</span> <span class="pre">1),</span> <span class="pre">'XX':</span> <span class="pre">('YY',</span> <span class="pre">1),</span> <span class="pre">'XY':</span> <span class="pre">('YX',</span> <span class="pre">-1),</span> <span class="pre">'XZ':</span> <span class="pre">('XI',</span> <span class="pre">1),</span> <span class="pre">'YI':</span> <span class="pre">('YZ',</span> <span class="pre">1),</span> <span class="pre">'YX':</span> <span class="pre">('XY',</span> <span class="pre">-1),</span> <span class="pre">'YY':</span> <span class="pre">('XX',</span> <span class="pre">1),</span> <span class="pre">'YZ':</span> <span class="pre">('YI',</span> <span class="pre">1),</span> <span class="pre">'ZI':</span> <span class="pre">('ZI',</span> <span class="pre">1),</span> <span class="pre">'ZX':</span> <span class="pre">('IX',</span> <span class="pre">1),</span> <span class="pre">'ZY':</span> <span class="pre">('IY',</span> <span class="pre">1),</span> <span class="pre">'ZZ':</span> <span class="pre">('ZZ',</span> <span class="pre">1)},</span> <span class="pre">'H':</span> <span class="pre">{'I':</span> <span class="pre">('I',</span> <span class="pre">1),</span> <span class="pre">'X':</span> <span class="pre">('Z',</span> <span class="pre">1),</span> <span class="pre">'Y':</span> <span class="pre">('Y',</span> <span class="pre">-1),</span> <span class="pre">'Z':</span> <span class="pre">('X',</span> <span class="pre">1)},</span> <span class="pre">'S':</span> <span class="pre">{'I':</span> <span class="pre">('I',</span> <span class="pre">1),</span> <span class="pre">'X':</span> <span class="pre">('Y',</span> <span class="pre">1),</span> <span class="pre">'Y':</span> <span class="pre">('X',</span> <span class="pre">-1),</span> <span class="pre">'Z':</span> <span class="pre">('Z',</span> <span class="pre">1)},</span> <span class="pre">'Sd':</span> <span class="pre">{'I':</span> <span class="pre">('I',</span> <span class="pre">1),</span> <span class="pre">'X':</span> <span class="pre">('Y',</span> <span class="pre">-1),</span> <span class="pre">'Y':</span> <span class="pre">('X',</span> <span class="pre">1),</span> <span class="pre">'Z':</span> <span class="pre">('Z',</span> <span class="pre">1)},</span> <span class="pre">'SqrtX':</span> <span class="pre">{'I':</span> <span class="pre">('I',</span> <span class="pre">1),</span> <span class="pre">'X':</span> <span class="pre">('X',</span> <span class="pre">1),</span> <span class="pre">'Y':</span> <span class="pre">('Z',</span> <span class="pre">1),</span> <span class="pre">'Z':</span> <span class="pre">('Y',</span> <span class="pre">-1)},</span> <span class="pre">'SqrtXd':</span> <span class="pre">{'I':</span> <span class="pre">('I',</span> <span class="pre">1),</span> <span class="pre">'X':</span> <span class="pre">('X',</span> <span class="pre">1),</span> <span class="pre">'Y':</span> <span class="pre">('Z',</span> <span class="pre">-1),</span> <span class="pre">'Z':</span> <span class="pre">('Y',</span> <span class="pre">1)},</span> <span class="pre">'X':</span> <span class="pre">{'I':</span> <span class="pre">('I',</span> <span class="pre">1),</span> <span class="pre">'X':</span> <span class="pre">('X',</span> <span class="pre">1),</span> <span class="pre">'Y':</span> <span class="pre">('Y',</span> <span class="pre">-1),</span> <span class="pre">'Z':</span> <span class="pre">('Z',</span> <span class="pre">-1)},</span> <span class="pre">'Y':</span> <span class="pre">{'I':</span> <span class="pre">('I',</span> <span class="pre">1),</span> <span class="pre">'X':</span> <span class="pre">('X',</span> <span class="pre">-1),</span> <span class="pre">'Y':</span> <span class="pre">('Y',</span> <span class="pre">1),</span> <span class="pre">'Z':</span> <span class="pre">('Z',</span> <span class="pre">-1)},</span> <span class="pre">'Z':</span> <span class="pre">{'I':</span> <span class="pre">('I',</span> <span class="pre">1),</span> <span class="pre">'X':</span> <span class="pre">('X',</span> <span class="pre">-1),</span> <span class="pre">'Y':</span> <span class="pre">('Y',</span> <span class="pre">-1),</span> <span class="pre">'Z':</span> <span class="pre">('Z',</span> <span class="pre">1)}}</span></span><a class="headerlink" href="#mpstab.qpu.synthesis.utils.CLIFFORD_CONJUGATION" title="Link to this definition">¶</a></dt>
+<dd><p>How each Clifford gate of <a class="reference internal" href="#mpstab.qpu.synthesis.utils.CLIFFORD_GATES" title="mpstab.qpu.synthesis.utils.CLIFFORD_GATES"><code class="xref py py-data docutils literal notranslate"><span class="pre">CLIFFORD_GATES</span></code></a> maps the Paulis on its
+qubits under conjugation <code class="docutils literal notranslate"><span class="pre">P</span> <span class="pre">-&gt;</span> <span class="pre">U</span> <span class="pre">P</span> <span class="pre">U^dag</span></code>: <code class="docutils literal notranslate"><span class="pre">{name:</span> <span class="pre">{local:</span> <span class="pre">(image,</span> <span class="pre">sign)}}</span></code>.</p>
+</dd></dl>
+
+<dl class="py data">
 <dt class="sig sig-object py" id="mpstab.qpu.synthesis.utils.CLIFFORD_GATES">
 <span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.utils.</span></span><span class="sig-name descname"><span class="pre">CLIFFORD_GATES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'CNOT':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.CNOT'&gt;,</span> <span class="pre">'CZ':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.CZ'&gt;,</span> <span class="pre">'H':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.H'&gt;,</span> <span class="pre">'S':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.S'&gt;,</span> <span class="pre">'Sd':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.SDG'&gt;,</span> <span class="pre">'SqrtX':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.SX'&gt;,</span> <span class="pre">'SqrtXd':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.SXDG'&gt;,</span> <span class="pre">'X':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.X'&gt;,</span> <span class="pre">'Y':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.Y'&gt;,</span> <span class="pre">'Z':</span> <span class="pre">&lt;class</span> <span class="pre">'qibo.gates.gates.Z'&gt;}</span></span><a class="headerlink" href="#mpstab.qpu.synthesis.utils.CLIFFORD_GATES" title="Link to this definition">¶</a></dt>
 <dd><p>Clifford gate names appearing in a synthesised gate list, and their qibo gates.</p>
 </dd></dl>
 
-<dl class="py data">
-<dt class="sig sig-object py" id="mpstab.qpu.synthesis.utils.CLIFFORD_TABLEAUS">
-<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.utils.</span></span><span class="sig-name descname"><span class="pre">CLIFFORD_TABLEAUS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'CNOT':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+XX&quot;),</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+_X&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+Z_&quot;),</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+ZZ&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">),</span> <span class="pre">'CZ':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+XZ&quot;),</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+ZX&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+Z_&quot;),</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+_Z&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">),</span> <span class="pre">'H':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+Z&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+X&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">),</span> <span class="pre">'S':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+Y&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+Z&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">),</span> <span class="pre">'Sd':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;-Y&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+Z&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">),</span> <span class="pre">'SqrtX':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+X&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;-Y&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">),</span> <span class="pre">'SqrtXd':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+X&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+Y&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">),</span> <span class="pre">'X':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+X&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;-Z&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">),</span> <span class="pre">'Y':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;-X&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;-Z&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">),</span> <span class="pre">'Z':</span> <span class="pre">stim.Tableau.from_conjugated_generators(</span>&#160;&#160;&#160;&#160; <span class="pre">xs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;-X&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span>&#160;&#160;&#160;&#160; <span class="pre">zs=[</span>&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; <span class="pre">stim.PauliString(&quot;+Z&quot;),</span>&#160;&#160;&#160;&#160; <span class="pre">],</span> <span class="pre">)}</span></span><a class="headerlink" href="#mpstab.qpu.synthesis.utils.CLIFFORD_TABLEAUS" title="Link to this definition">¶</a></dt>
-<dd><p>The same Clifford names as <code class="docutils literal notranslate"><span class="pre">stim</span></code> tableaus, for tracking Pauli images.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="mpstab.qpu.synthesis.utils.PauliImage">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">mpstab.qpu.synthesis.utils.</span></span><span class="sig-name descname"><span class="pre">PauliImage</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pauli</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sign</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/utils.html#PauliImage"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.utils.PauliImage" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
+<p>A signed Pauli string carried forward through Clifford gates,
+<code class="docutils literal notranslate"><span class="pre">P</span> <span class="pre">-&gt;</span> <span class="pre">U</span> <span class="pre">P</span> <span class="pre">U^dag</span></code>, one gate at a time: each update touches only the
+gate’s qubits.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.qpu.synthesis.utils.PauliImage.after">
+<span class="sig-name descname"><span class="pre">after</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">qubits</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/mpstab/qpu/synthesis/utils.html#PauliImage.after"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.synthesis.utils.PauliImage.after" title="Link to this definition">¶</a></dt>
+<dd><p>Conjugate by the Clifford gate <code class="docutils literal notranslate"><span class="pre">name</span></code> on <code class="docutils literal notranslate"><span class="pre">qubits</span></code>, in place.</p>
+</dd></dl>
+
 </dd></dl>
 
 <dl class="py data">
@@ -595,7 +624,7 @@ gate <code class="docutils literal notranslate"><span class="pre">(name,</span> 
 <dd><p>Interleave one single-qubit rotation per Pauli into a Clifford <code class="docutils literal notranslate"><span class="pre">skeleton</span></code>.</p>
 <p>A rotation can be emitted once its Pauli image has collapsed onto a single
 qubit and no earlier unresolved rotation anticommutes with it. Each image is
-carried as a <code class="docutils literal notranslate"><span class="pre">stim.PauliString</span></code> and updated only when a skeleton gate
+carried as a <a class="reference internal" href="#mpstab.qpu.synthesis.utils.PauliImage" title="mpstab.qpu.synthesis.utils.PauliImage"><code class="xref py py-class docutils literal notranslate"><span class="pre">PauliImage</span></code></a> and updated only when a skeleton gate
 touches its support; the anticommutation graph is precomputed as bitmasks so
 the blocking test is a counter rather than a scan.</p>
 </dd></dl>
@@ -691,8 +720,8 @@ norm of the head MPS, which its truncation pushes below 1. The
 hardware methods run the head on the device, so they have no head
 truncation to report.</p></li>
 <li><p><strong>bond_truncation_l2</strong> (<em>float</em><em> | </em><em>None</em>) – <code class="docutils literal notranslate"><span class="pre">&quot;pauli&quot;</span></code> only, <code class="docutils literal notranslate"><span class="pre">None</span></code> otherwise (there
-<code class="docutils literal notranslate"><span class="pre">truncation_l2</span></code> already is the bond truncation): the bias
-estimate of folding the tail at a finite bond dimension – see
+<code class="docutils literal notranslate"><span class="pre">truncation_l2</span></code> already is the fold truncation): the bias
+estimate of truncating the tail fold (bond cap or SVD cutoff) – see
 <code class="xref py py-attr docutils literal notranslate"><span class="pre">bond_truncation_l2</span></code>.
 Part of <code class="docutils literal notranslate"><span class="pre">total_error</span></code>.</p></li>
 <li><p><strong>antihermitian_l2</strong> (<em>float</em><em> | </em><em>None</em>) – <code class="docutils literal notranslate"><span class="pre">&quot;pauli&quot;</span></code> only, <code class="docutils literal notranslate"><span class="pre">None</span></code> otherwise: the size of the
@@ -804,9 +833,10 @@ Hamiltonian terms, of each term’s
 that <code class="docutils literal notranslate"><span class="pre">n_string_samples</span></code> actually covered.</p></li>
 <li><p><strong>bond_truncation_l2</strong> (<em>float</em><em> | </em><em>None</em>) – <code class="docutils literal notranslate"><span class="pre">&quot;pauli&quot;</span></code> only, <code class="docutils literal notranslate"><span class="pre">None</span></code> for <code class="docutils literal notranslate"><span class="pre">&quot;shadows&quot;</span></code>
 (whose <code class="docutils literal notranslate"><span class="pre">truncation_l2</span></code> already is this quantity): the bias
-estimate of folding the tail at a finite bond dimension,
+estimate of truncating the tail fold (bond cap or SVD cutoff),
 <code class="docutils literal notranslate"><span class="pre">sum_terms</span> <span class="pre">|coefficient|</span> <span class="pre">*</span> <span class="pre">sqrt(1</span> <span class="pre">-</span> <span class="pre">||O'||_F**2</span> <span class="pre">/</span> <span class="pre">2**n)</span></code>, from the
-norm each folded MPO lost. <code class="docutils literal notranslate"><span class="pre">0.0</span></code> for an untruncated fold. The
+norm each folded MPO lost. <code class="docutils literal notranslate"><span class="pre">0.0</span></code> for an untruncated fold (no bond
+cap and no SVD cutoff) or a loss within rounding. The
 <code class="docutils literal notranslate"><span class="pre">&quot;pauli&quot;</span></code> route’s <code class="docutils literal notranslate"><span class="pre">truncation_l1</span></code>/<code class="docutils literal notranslate"><span class="pre">truncation_l2</span></code> only count
 the Pauli strings left unsampled <em>of the already truncated MPO</em>,
 so they miss it.</p></li>
@@ -889,8 +919,8 @@ into qubit-wise-commuting settings.</p>
 <p>Two truncations are reported, of different origin. <code class="docutils literal notranslate"><span class="pre">truncation_l1</span></code> /
 <code class="docutils literal notranslate"><span class="pre">truncation_l2</span></code> count the Pauli strings of each folded MPO that
 <code class="docutils literal notranslate"><span class="pre">n_string_samples</span></code> left out. <code class="docutils literal notranslate"><span class="pre">bond_truncation_l2</span></code> is the bias of
-folding at a finite bond dimension, estimated from each folded MPO’s
-norm (see
+truncating the fold (bond cap or SVD cutoff), estimated from each
+folded MPO’s norm (see
 <a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.fold_fidelity" title="mpstab.qpu.measurement.pauli_expansion.fold_fidelity"><code class="xref py py-func docutils literal notranslate"><span class="pre">fold_fidelity()</span></code></a>) as in the
 <code class="docutils literal notranslate"><span class="pre">&quot;shadows&quot;</span></code> method: the string truncation is measured against the
 already truncated MPO, so it cannot see it. <code class="docutils literal notranslate"><span class="pre">antihermitian_l2</span></code> is the
@@ -1193,9 +1223,10 @@ weight the truncation discarded.</p>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="mpstab.qpu.measurement.pauli_expansion.fold_pool_through_tableau">
-<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.measurement.pauli_expansion.</span></span><span class="sig-name descname"><span class="pre">fold_pool_through_tableau</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pool</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">residual_tableau</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="reference internal" href="../_modules/mpstab/qpu/measurement/pauli_expansion.html#fold_pool_through_tableau"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_tableau" title="Link to this definition">¶</a></dt>
-<dd><p>Conjugate every pooled <code class="docutils literal notranslate"><span class="pre">{pauli:</span> <span class="pre">coefficient}</span></code> entry through <code class="docutils literal notranslate"><span class="pre">residual_tableau</span></code>.</p>
+<dt class="sig sig-object py" id="mpstab.qpu.measurement.pauli_expansion.fold_pool_through_residual">
+<span class="sig-prename descclassname"><span class="pre">mpstab.qpu.measurement.pauli_expansion.</span></span><span class="sig-name descname"><span class="pre">fold_pool_through_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pool</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">residual</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stab_engine</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="reference internal" href="../_modules/mpstab/qpu/measurement/pauli_expansion.html#fold_pool_through_residual"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_residual" title="Link to this definition">¶</a></dt>
+<dd><p>Conjugate every pooled <code class="docutils literal notranslate"><span class="pre">{pauli:</span> <span class="pre">coefficient}</span></code> entry through the Clifford
+residual.</p>
 <p>A device running a resynthesised head prepares <code class="docutils literal notranslate"><span class="pre">U(head)|psi_0&gt;</span></code>, not the
 exact head state the tail-folded coefficients were derived against; the two
 differ by the resynthesis Clifford residual. Every sampled string therefore
@@ -1207,8 +1238,11 @@ after folding are summed.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>pool</strong> – <code class="docutils literal notranslate"><span class="pre">{pauli:</span> <span class="pre">coefficient}</span></code>, already pooled across Hamiltonian terms.</p></li>
-<li><p><strong>residual_tableau</strong> – the Clifford residual <code class="docutils literal notranslate"><span class="pre">R</span></code>, a <code class="docutils literal notranslate"><span class="pre">stim.Tableau</span></code>;
+<li><p><strong>residual</strong> – the Clifford residual <code class="docutils literal notranslate"><span class="pre">R</span></code> as a qibo circuit
+(<a class="reference internal" href="evolutors.html#mpstab.evolutors.hqsmpo.ResynthesizedHead.residual_circuit" title="mpstab.evolutors.hqsmpo.ResynthesizedHead.residual_circuit"><code class="xref py py-attr docutils literal notranslate"><span class="pre">residual_circuit</span></code></a>);
 every string <code class="docutils literal notranslate"><span class="pre">P</span></code> becomes <code class="docutils literal notranslate"><span class="pre">R^dag</span> <span class="pre">P</span> <span class="pre">R</span></code>.</p></li>
+<li><p><strong>stab_engine</strong> – the stabilizers engine doing the conjugation, in one
+<code class="xref py py-meth docutils literal notranslate"><span class="pre">backpropagate_many()</span></code> call.</p></li>
 </ul>
 </dd>
 </dl>
@@ -1217,8 +1251,13 @@ every string <code class="docutils literal notranslate"><span class="pre">P</spa
 <dl class="py function">
 <dt class="sig sig-object py" id="mpstab.qpu.measurement.pauli_expansion.fold_truncation_l2">
 <span class="sig-prename descclassname"><span class="pre">mpstab.qpu.measurement.pauli_expansion.</span></span><span class="sig-name descname"><span class="pre">fold_truncation_l2</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">coefficient</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mpo</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">float</span></span></span><a class="reference internal" href="../_modules/mpstab/qpu/measurement/pauli_expansion.html#fold_truncation_l2"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.qpu.measurement.pauli_expansion.fold_truncation_l2" title="Link to this definition">¶</a></dt>
-<dd><p><code class="docutils literal notranslate"><span class="pre">|c|</span> <span class="pre">sqrt(1</span> <span class="pre">-</span> <span class="pre">fold_fidelity)</span></code>: a term’s share of the bias of folding its
-tail at a finite bond dimension, from the norm the fold lost.</p>
+<dd><p><code class="docutils literal notranslate"><span class="pre">|c|</span> <span class="pre">sqrt(1</span> <span class="pre">-</span> <span class="pre">fold_fidelity)</span></code>: a term’s share of the bias of truncating
+its tail fold (bond cap or SVD cutoff), from the norm the fold lost.</p>
+<p>A lost share <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">-</span> <span class="pre">fold_fidelity</span></code> at or below <code class="xref py py-data docutils literal notranslate"><span class="pre">_WEIGHT_ROUNDOFF</span></code>
+(<code class="docutils literal notranslate"><span class="pre">1e-12</span></code>, the floor <a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.truncation_error_estimate" title="mpstab.qpu.measurement.pauli_expansion.truncation_error_estimate"><code class="xref py py-func docutils literal notranslate"><span class="pre">truncation_error_estimate()</span></code></a> uses) is rounding
+drift, not truncation, and reads as 0: an exact fold drifts by ~1e-14,
+which the square root would turn into a spurious ~1e-7. The price is a
+resolution of <code class="docutils literal notranslate"><span class="pre">|c|</span> <span class="pre">*</span> <span class="pre">1e-6</span></code> per term.</p>
 </dd></dl>
 
 <dl class="py function">
@@ -1530,8 +1569,12 @@ counts in.</p>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis.name"><code class="docutils literal notranslate"><span class="pre">CnotLadderSynthesis.name</span></code></a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.CLIFFORD_CONJUGATION"><code class="docutils literal notranslate"><span class="pre">CLIFFORD_CONJUGATION</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.CLIFFORD_GATES"><code class="docutils literal notranslate"><span class="pre">CLIFFORD_GATES</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.CLIFFORD_TABLEAUS"><code class="docutils literal notranslate"><span class="pre">CLIFFORD_TABLEAUS</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.PauliImage"><code class="docutils literal notranslate"><span class="pre">PauliImage</span></code></a><ul>
+<li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.PauliImage.after"><code class="docutils literal notranslate"><span class="pre">PauliImage.after()</span></code></a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.ROTATION_GATES"><code class="docutils literal notranslate"><span class="pre">ROTATION_GATES</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.count_two_qubit_gates"><code class="docutils literal notranslate"><span class="pre">count_two_qubit_gates()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.synthesis.utils.head_to_qibo_circuit"><code class="docutils literal notranslate"><span class="pre">head_to_qibo_circuit()</span></code></a></li>
@@ -1589,7 +1632,7 @@ counts in.</p>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.shadows.shots_to_outcomes"><code class="docutils literal notranslate"><span class="pre">shots_to_outcomes()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.PauliEnsemble"><code class="docutils literal notranslate"><span class="pre">PauliEnsemble</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.fold_fidelity"><code class="docutils literal notranslate"><span class="pre">fold_fidelity()</span></code></a></li>
-<li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_tableau"><code class="docutils literal notranslate"><span class="pre">fold_pool_through_tableau()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_residual"><code class="docutils literal notranslate"><span class="pre">fold_pool_through_residual()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.fold_truncation_l2"><code class="docutils literal notranslate"><span class="pre">fold_truncation_l2()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.mpo_to_pauli_mps"><code class="docutils literal notranslate"><span class="pre">mpo_to_pauli_mps()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.qpu.measurement.pauli_expansion.operator_distance"><code class="docutils literal notranslate"><span class="pre">operator_distance()</span></code></a></li>

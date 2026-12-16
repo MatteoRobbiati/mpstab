@@ -76,14 +76,6 @@ Optimization
    :undoc-members:
    :show-inheritance:
 
-Utilities
----------
-
-.. automodule:: mpstab.evolutors.utils
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 For more practical examples, see:
 
 - :doc:`../quickstart`

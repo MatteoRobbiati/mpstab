@@ -11,7 +11,7 @@
       <link rel="stylesheet" type="text/css" href="../../../../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/copybutton.css?v=76b2166b" />
-    <link rel="stylesheet" type="text/css" href="../../../../_static/custom.css?v=96a91925" />
+    <link rel="stylesheet" type="text/css" href="../../../../_static/custom.css?v=7d1046be" />
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/katex-math.css?v=05624691" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/styles/furo-extensions.css?v=8dab3a3b" />
@@ -23,18 +23,24 @@
   body {
     --color-code-background: #f2f2f2;
   --color-code-foreground: #1e1e1e;
+  --color-brand-primary: #2f63c4;
+  --color-brand-content: #2f63c4;
   
   }
   @media not print {
     body[data-theme="dark"] {
       --color-code-background: #202020;
   --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #a7c7ff;
+  --color-brand-content: #a7c7ff;
   
     }
     @media (prefers-color-scheme: dark) {
       body:not([data-theme="light"]) {
         --color-code-background: #202020;
   --color-code-foreground: #d0d0d0;
+  --color-brand-primary: #a7c7ff;
+  --color-brand-content: #a7c7ff;
   
       }
     }
@@ -218,6 +224,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/qibo_backend_provider.html">MPSTAB as a Qibo Backend Provider</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/working_with_engines.html">Working with Engines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/running_on_gpu.html">Running on a GPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
@@ -245,7 +252,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qpu.html">QPU</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/noise.html">Noise</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/error_mitigation.html">Error Mitigation</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis &amp; Observables</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../api/pauli.html">Paulis, Gates &amp; Observables</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/qibo_tools.html">Qibo tools</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../api/models.html">Models &amp; Methods</a></li>
 </ul>
@@ -312,7 +319,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">gates</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">gate_angle</span><span class="p">,</span> <span class="n">gate_generator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">gate_angle</span><span class="p">,</span> <span class="n">gate_generator</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.events</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">CoherentRotation</span><span class="p">,</span>
     <span class="n">KrausChannel</span><span class="p">,</span>
@@ -329,10 +336,6 @@
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.hsmpo</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_empty_flips</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">0</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="CompiledNoise">
@@ -360,8 +363,8 @@
 <span class="sd">        fault_probs: probability of each fault, shape ``(F,)``.</span>
 <span class="sd">        fault_location: location index of each fault, shape ``(F,)``,</span>
 <span class="sd">            nondecreasing.</span>
-<span class="sd">        location_probs: probability that each location acts at all, by a</span>
-<span class="sd">            fault, shape ``(L,)``.</span>
+<span class="sd">        location_probs: probability that each location faults at all, shape</span>
+<span class="sd">            ``(L,)``.</span>
 <span class="sd">        flips: boolean ``(F, R)`` matrix, ``True`` where a fault flips the sign</span>
 <span class="sd">            of a rotation&#39;s angle.</span>
 <span class="sd">        coherence_ket: dressed Pauli ``A&#39;`` of each coherence, unsigned, length</span>
@@ -375,7 +378,22 @@
 <span class="sd">        ket_flips: boolean ``(C, R)`` matrix: the rotations ``A&#39;`` flips.</span>
 <span class="sd">        bra_flips: boolean ``(C, R)`` matrix: the rotations ``B&#39;`` flips.</span>
 <span class="sd">        location_position: rotations applied before each location, shape</span>
-<span class="sd">            ``(L,)``, nondecreasing; ``None`` once the chain is reordered.</span>
+<span class="sd">            ``(L,)``, nondecreasing.</span>
+<span class="sd">        location_event: index, in the events given to :func:`compile_noise`,</span>
+<span class="sd">            of the event each location comes from, shape ``(L,)``.</span>
+<span class="sd">        rotation_source: where each rotation comes from, shape ``(R,)``: the</span>
+<span class="sd">            index of its gate in ``ansatz.circuit.queue``, or ``-1 - e`` for</span>
+<span class="sd">            the coherent-rotation event ``e``.</span>
+<span class="sd">        rotation_sign: sign the Clifford frame puts on each rotation&#39;s angle,</span>
+<span class="sd">            shape ``(R,)``: ``angles = rotation_sign * gate angle``.</span>
+<span class="sd">        fault_labels: each fault&#39;s Pauli on its event&#39;s qubits, as the event</span>
+<span class="sd">            names it: a key of ``PauliChannel.probs``, or the ``A`` of a</span>
+<span class="sd">            diagonal entry ``KrausChannel.chi[A, A]``; length ``F``.</span>
+<span class="sd">        coherence_labels: each coherence&#39;s ``(A, B)`` on its event&#39;s qubits,</span>
+<span class="sd">            the key of ``KrausChannel.chi``; length ``C``.</span>
+<span class="sd">        coherence_signs: product of the dressing signs of ``A&#39;`` and ``B&#39;``,</span>
+<span class="sd">            so that ``coherence_weights = coherence_signs * chi[A, B]``,</span>
+<span class="sd">            shape ``(C,)``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">hsmpo</span><span class="p">:</span> <span class="n">HSMPO</span>
@@ -393,12 +411,19 @@
     <span class="n">ket_flips</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">bra_flips</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">location_position</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">location_event</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">rotation_source</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">rotation_sign</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">fault_labels</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+    <span class="n">coherence_labels</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+    <span class="n">coherence_signs</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">0</span><span class="p">))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="n">empty</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">generators</span><span class="p">)),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ket_flips</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">ket_flips</span> <span class="o">=</span> <span class="n">_empty_flips</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">generators</span><span class="p">))</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">ket_flips</span> <span class="o">=</span> <span class="n">empty</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">bra_flips</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">bra_flips</span> <span class="o">=</span> <span class="n">_empty_flips</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">generators</span><span class="p">))</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">bra_flips</span> <span class="o">=</span> <span class="n">empty</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">nqubits</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
@@ -471,12 +496,12 @@
 <span class="sd">        expectation value unchanged, so it is folded into its location&#39;s</span>
 <span class="sd">        no-fault probability, and locations left with nothing are dropped.</span>
 
-<span class="sd">        A location with coherences is dropped whole when all its</span>
-<span class="sd">        Paulis pass the same test: the channel then commutes through to the</span>
-<span class="sd">        observable, where trace preservation makes it the identity. Otherwise</span>
-<span class="sd">        its Paulis spread the observable, so they join the light cone, which</span>
-<span class="sd">        may keep more rotations and locations; this is repeated until nothing</span>
-<span class="sd">        changes. Every step is exact for this observable.</span>
+<span class="sd">        A location with coherences is dropped whole when all its Paulis pass</span>
+<span class="sd">        the same test: the channel then commutes through to the observable,</span>
+<span class="sd">        where trace preservation makes it the identity. Otherwise its Paulis</span>
+<span class="sd">        spread the observable, so they join the light cone, which may keep</span>
+<span class="sd">        more rotations and locations; this is repeated until nothing changes.</span>
+<span class="sd">        Every step is exact for this observable.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            dressed_paulis: dressed observable terms, from</span>
@@ -495,14 +520,94 @@
             <span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
             <span class="n">coherent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
 
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_subset</span><span class="p">(</span><span class="n">kept</span><span class="p">,</span> <span class="n">relevant</span><span class="p">,</span> <span class="n">coherent</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="CompiledNoise.fold_observable_faults">
+<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.compile.CompiledNoise.fold_observable_faults">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">fold_observable_faults</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">dressed_paulis</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">CompiledNoise</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Integrate out the locations whose faults only flip observable signs.</span>
+
+<span class="sd">        A fault that flips no rotation, and commutes with the Paulis of every</span>
+<span class="sd">        later coherence, moves unchanged to the observable, where it multiplies</span>
+<span class="sd">        each term it anticommutes with by ``-1``. A location all of whose faults</span>
+<span class="sd">        are of this kind, and which has no coherences, therefore multiplies</span>
+<span class="sd">        term ``t`` by ``1 - 2 q_t``, with ``q_t`` the summed probability of its</span>
+<span class="sd">        faults anticommuting with it, whatever the other locations do. Those</span>
+<span class="sd">        locations are removed and their factors returned, to multiply the</span>
+<span class="sd">        coefficients with, as :meth:`~mpstab.models.noise.NoiseModel.readout_maps`</span>
+<span class="sd">        does for readout errors. A location mixing such faults with others is</span>
+<span class="sd">        left as it is. This is exact.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            dressed_paulis: dressed observable terms, from</span>
+<span class="sd">                :meth:`dress_observable`.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``(compiled, factors)``: a new :class:`CompiledNoise` without those</span>
+<span class="sd">            locations, and the product of their factors for each term, shape</span>
+<span class="sd">            ``(len(dressed_paulis),)``.</span>
+
+<span class="sd">        Example::</span>
+
+<span class="sd">            from qibo import Circuit, gates</span>
+<span class="sd">            from mpstab import HSMPO</span>
+<span class="sd">            from mpstab.models.noise.compile import compile_noise</span>
+<span class="sd">            from mpstab.models.noise.events import PauliChannel</span>
+
+<span class="sd">            circuit = Circuit(1)</span>
+<span class="sd">            circuit.add(gates.RY(0, theta=0.4))</span>
+<span class="sd">            # After the last rotation, a bit flip only flips the sign of Z.</span>
+<span class="sd">            events = [PauliChannel(after_gate=0, qubits=(0,), probs={&quot;X&quot;: 0.1})]</span>
+<span class="sd">            compiled = compile_noise(HSMPO(circuit), events)</span>
+<span class="sd">            dressed = [pauli for pauli, _ in compiled.dress_observables([&quot;Z&quot;])]</span>
+<span class="sd">            folded, factors = compiled.fold_observable_faults(dressed)</span>
+<span class="sd">            print(len(folded.fault_probs), factors)  # 0 [0.8]</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">dressed_paulis</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">dressed_paulis</span><span class="p">)</span>
+        <span class="n">n_locations</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">location_probs</span><span class="p">)</span>
+        <span class="n">movable</span> <span class="o">=</span> <span class="o">~</span><span class="bp">self</span><span class="o">.</span><span class="n">flips</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">):</span>
+            <span class="n">later</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:]</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">fault_location</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span>
+            <span class="n">crossed</span> <span class="o">=</span> <span class="n">anticommutation</span><span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">fault_paulis</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">coherence_ket</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span>
+            <span class="p">)</span> <span class="o">|</span> <span class="n">anticommutation</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">fault_paulis</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">coherence_bra</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+            <span class="n">movable</span> <span class="o">&amp;=</span> <span class="o">~</span><span class="p">(</span><span class="n">crossed</span> <span class="o">&amp;</span> <span class="n">later</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+
+        <span class="n">blocked</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_locations</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="n">blocked</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">fault_location</span><span class="p">[</span><span class="o">~</span><span class="n">movable</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">blocked</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">folded</span> <span class="o">=</span> <span class="o">~</span><span class="n">blocked</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">fault_location</span><span class="p">]</span>
+
+        <span class="n">anticommuting</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">n_locations</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">dressed_paulis</span><span class="p">)))</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">add</span><span class="o">.</span><span class="n">at</span><span class="p">(</span>
+            <span class="n">anticommuting</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">fault_location</span><span class="p">[</span><span class="n">folded</span><span class="p">],</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">[</span><span class="n">folded</span><span class="p">,</span> <span class="kc">None</span><span class="p">]</span>
+            <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">observable_flips</span><span class="p">(</span><span class="n">dressed_paulis</span><span class="p">)[</span><span class="n">folded</span><span class="p">],</span>
+        <span class="p">)</span>
+        <span class="n">factors</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">anticommuting</span><span class="p">[</span><span class="o">~</span><span class="n">blocked</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+        <span class="n">reduced</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_subset</span><span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">generators</span><span class="p">)),</span>
+            <span class="o">~</span><span class="n">folded</span><span class="p">,</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">reduced</span><span class="p">,</span> <span class="n">factors</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_subset</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">kept</span><span class="p">,</span> <span class="n">relevant</span><span class="p">,</span> <span class="n">coherent</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CompiledNoise</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The rotations ``kept`` (indices), the faults and coherences marked in</span>
+<span class="sd">        the masks ``relevant`` and ``coherent``, and the locations they leave.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">old_locations</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">union1d</span><span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">fault_location</span><span class="p">[</span><span class="n">relevant</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">[</span><span class="n">coherent</span><span class="p">]</span>
-        <span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
+        <span class="p">)</span>
         <span class="n">location</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">searchsorted</span><span class="p">(</span><span class="n">old_locations</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">fault_location</span><span class="p">[</span><span class="n">relevant</span><span class="p">])</span>
         <span class="n">probs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">[</span><span class="n">relevant</span><span class="p">]</span>
-        <span class="n">location_probs</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span>
-            <span class="n">location</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">probs</span><span class="p">,</span> <span class="n">minlength</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">old_locations</span><span class="p">)</span>
-        <span class="p">)</span>
         <span class="k">return</span> <span class="n">replace</span><span class="p">(</span>
             <span class="bp">self</span><span class="p">,</span>
             <span class="n">generators</span><span class="o">=</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">generators</span><span class="p">[</span><span class="n">j</span><span class="p">]</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">],</span>
@@ -510,7 +615,9 @@
             <span class="n">fault_paulis</span><span class="o">=</span><span class="p">[</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span><span class="p">,</span> <span class="n">r</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">fault_paulis</span><span class="p">,</span> <span class="n">relevant</span><span class="p">)</span> <span class="k">if</span> <span class="n">r</span><span class="p">],</span>
             <span class="n">fault_probs</span><span class="o">=</span><span class="n">probs</span><span class="p">,</span>
             <span class="n">fault_location</span><span class="o">=</span><span class="n">location</span><span class="p">,</span>
-            <span class="n">location_probs</span><span class="o">=</span><span class="n">location_probs</span><span class="p">,</span>
+            <span class="n">location_probs</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span>
+                <span class="n">location</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">probs</span><span class="p">,</span> <span class="n">minlength</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">old_locations</span><span class="p">)</span>
+            <span class="p">),</span>
             <span class="n">flips</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">flips</span><span class="p">[</span><span class="n">relevant</span><span class="p">][:,</span> <span class="n">kept</span><span class="p">],</span>
             <span class="n">coherence_ket</span><span class="o">=</span><span class="p">[</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">coherence_ket</span><span class="p">,</span> <span class="n">coherent</span><span class="p">)</span> <span class="k">if</span> <span class="n">c</span><span class="p">],</span>
             <span class="n">coherence_bra</span><span class="o">=</span><span class="p">[</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">coherence_bra</span><span class="p">,</span> <span class="n">coherent</span><span class="p">)</span> <span class="k">if</span> <span class="n">c</span><span class="p">],</span>
@@ -525,27 +632,23 @@
                 <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">location_position</span> <span class="ow">is</span> <span class="kc">None</span>
                 <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">searchsorted</span><span class="p">(</span><span class="n">kept</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">location_position</span><span class="p">[</span><span class="n">old_locations</span><span class="p">])</span>
             <span class="p">),</span>
-        <span class="p">)</span></div>
-
-
-<div class="viewcode-block" id="CompiledNoise.reordered">
-<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.compile.CompiledNoise.reordered">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">reordered</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">order</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CompiledNoise</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The same circuit with its rotations in ``order``, valid when only the</span>
-<span class="sd">        product of each sign pattern&#39;s rotations matters and ``order`` only</span>
-<span class="sd">        swaps commuting rotations. ``location_position`` no longer applies.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span>
-            <span class="bp">self</span><span class="p">,</span>
-            <span class="n">generators</span><span class="o">=</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">generators</span><span class="p">[</span><span class="n">j</span><span class="p">]</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">order</span><span class="p">],</span>
-            <span class="n">angles</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">angles</span><span class="p">[</span><span class="n">order</span><span class="p">],</span>
-            <span class="n">flips</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">flips</span><span class="p">[:,</span> <span class="n">order</span><span class="p">],</span>
-            <span class="n">ket_flips</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">ket_flips</span><span class="p">[:,</span> <span class="n">order</span><span class="p">],</span>
-            <span class="n">bra_flips</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">bra_flips</span><span class="p">[:,</span> <span class="n">order</span><span class="p">],</span>
-            <span class="n">location_position</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-        <span class="p">)</span></div>
-
+            <span class="n">location_event</span><span class="o">=</span><span class="p">(</span>
+                <span class="kc">None</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">location_event</span> <span class="ow">is</span> <span class="kc">None</span>
+                <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">location_event</span><span class="p">[</span><span class="n">old_locations</span><span class="p">]</span>
+            <span class="p">),</span>
+            <span class="n">rotation_source</span><span class="o">=</span><span class="p">(</span>
+                <span class="kc">None</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">rotation_source</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">rotation_source</span><span class="p">[</span><span class="n">kept</span><span class="p">]</span>
+            <span class="p">),</span>
+            <span class="n">rotation_sign</span><span class="o">=</span><span class="p">(</span>
+                <span class="kc">None</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">rotation_sign</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">rotation_sign</span><span class="p">[</span><span class="n">kept</span><span class="p">]</span>
+            <span class="p">),</span>
+            <span class="n">fault_labels</span><span class="o">=</span><span class="p">[</span><span class="n">label</span> <span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="n">r</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">fault_labels</span><span class="p">,</span> <span class="n">relevant</span><span class="p">)</span> <span class="k">if</span> <span class="n">r</span><span class="p">],</span>
+            <span class="n">coherence_labels</span><span class="o">=</span><span class="p">[</span>
+                <span class="n">labels</span> <span class="k">for</span> <span class="n">labels</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">coherence_labels</span><span class="p">,</span> <span class="n">coherent</span><span class="p">)</span> <span class="k">if</span> <span class="n">c</span>
+            <span class="p">],</span>
+            <span class="n">coherence_signs</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">coherence_signs</span><span class="p">[</span><span class="n">coherent</span><span class="p">],</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_causal_cone</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dressed_paulis</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
@@ -555,7 +658,7 @@
 <span class="sd">        - a rotation is kept if it anticommutes with ``S``, and joins it;</span>
 <span class="sd">        - a fault is relevant if it anticommutes with ``S``;</span>
 <span class="sd">        - a location with coherences is active if any of its Paulis does, and</span>
-<span class="sd">          then their Paulis join ``S``, as ``B O A`` spreads ``O``.</span>
+<span class="sd">          then its coherences&#39; Paulis join ``S``, as ``B O A`` spreads ``O``.</span>
 
 <span class="sd">        Returns ``(kept rotations, relevant faults, coherences of active</span>
 <span class="sd">        locations)`` as an index array and two boolean masks.</span>
@@ -678,7 +781,7 @@
     <span class="n">queue</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="o">.</span><span class="n">queue</span>
 
     <span class="n">by_gate</span> <span class="o">=</span> <span class="n">defaultdict</span><span class="p">(</span><span class="nb">list</span><span class="p">)</span>
-    <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">events</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">event_index</span><span class="p">,</span> <span class="n">event</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">events</span><span class="p">):</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="p">(</span><span class="n">PauliChannel</span><span class="p">,</span> <span class="n">CoherentRotation</span><span class="p">,</span> <span class="n">KrausChannel</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">event</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> is not supported: compile_noise handles &quot;</span>
@@ -691,14 +794,14 @@
             <span class="p">)</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="n">CoherentRotation</span><span class="p">):</span>
             <span class="n">validate_pauli_string</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">generator</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
-        <span class="n">by_gate</span><span class="p">[</span><span class="n">event</span><span class="o">.</span><span class="n">after_gate</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">event</span><span class="p">)</span>
+        <span class="n">by_gate</span><span class="p">[</span><span class="n">event</span><span class="o">.</span><span class="n">after_gate</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">event_index</span><span class="p">,</span> <span class="n">event</span><span class="p">))</span>
 
     <span class="c1"># Everything to dress, as (pauli, number of Clifford gates before it).</span>
     <span class="n">to_dress</span><span class="p">,</span> <span class="n">breakpoints</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
-    <span class="n">rotations</span> <span class="o">=</span> <span class="p">[]</span>  <span class="c1"># (index into to_dress, angle), in chain order</span>
-    <span class="n">faults</span> <span class="o">=</span> <span class="p">[]</span>  <span class="c1"># (index into to_dress, probability, location, chain position)</span>
-    <span class="n">coherences</span> <span class="o">=</span> <span class="p">[]</span>  <span class="c1"># (ket index, bra index, weight, location, chain position)</span>
-    <span class="n">location_probs</span><span class="p">,</span> <span class="n">location_position</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+    <span class="n">rotations</span> <span class="o">=</span> <span class="p">[]</span>  <span class="c1"># (index into to_dress, angle, source), in chain order</span>
+    <span class="n">faults</span> <span class="o">=</span> <span class="p">[]</span>  <span class="c1"># (index into to_dress, probability, location, position, label)</span>
+    <span class="n">coherences</span> <span class="o">=</span> <span class="p">[]</span>  <span class="c1"># (ket index, bra index, weight, location, position, labels)</span>
+    <span class="n">location_probs</span><span class="p">,</span> <span class="n">location_position</span><span class="p">,</span> <span class="n">location_event</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[],</span> <span class="p">[]</span>
     <span class="n">magic_gates</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">n_cliffords</span> <span class="o">=</span> <span class="mi">0</span>
 
@@ -708,32 +811,43 @@
         <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">to_dress</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">add_events</span><span class="p">(</span><span class="n">index</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
-        <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">by_gate</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="p">()):</span>
+        <span class="k">for</span> <span class="n">event_index</span><span class="p">,</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">by_gate</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="p">()):</span>
             <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="n">CoherentRotation</span><span class="p">):</span>
-                <span class="n">rotations</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">dress</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">generator</span><span class="p">),</span> <span class="n">event</span><span class="o">.</span><span class="n">angle</span><span class="p">))</span>
+                <span class="n">rotations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="p">(</span><span class="n">dress</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">generator</span><span class="p">),</span> <span class="n">event</span><span class="o">.</span><span class="n">angle</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span> <span class="o">-</span> <span class="n">event_index</span><span class="p">)</span>
+                <span class="p">)</span>
                 <span class="k">continue</span>
             <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="n">KrausChannel</span><span class="p">):</span>
                 <span class="n">terms</span><span class="p">,</span> <span class="n">pairs</span> <span class="o">=</span> <span class="n">_kraus_terms</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
-                <span class="n">terms</span><span class="p">,</span> <span class="n">pairs</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">full_width_terms</span><span class="p">(</span><span class="n">nqubits</span><span class="p">),</span> <span class="p">[]</span>
-            <span class="n">terms</span> <span class="o">=</span> <span class="p">[(</span><span class="n">p</span><span class="p">,</span> <span class="n">prob</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span><span class="p">,</span> <span class="n">prob</span> <span class="ow">in</span> <span class="n">terms</span> <span class="k">if</span> <span class="n">prob</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">]</span>
+                <span class="n">terms</span> <span class="o">=</span> <span class="p">[</span>
+                    <span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">prob</span><span class="p">,</span> <span class="n">label</span><span class="p">)</span>
+                    <span class="k">for</span> <span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">prob</span><span class="p">),</span> <span class="n">label</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span>
+                        <span class="n">event</span><span class="o">.</span><span class="n">full_width_terms</span><span class="p">(</span><span class="n">nqubits</span><span class="p">),</span> <span class="n">event</span><span class="o">.</span><span class="n">probs</span>
+                    <span class="p">)</span>
+                <span class="p">]</span>
+                <span class="n">pairs</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="n">terms</span> <span class="o">=</span> <span class="p">[</span><span class="n">term</span> <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">terms</span> <span class="k">if</span> <span class="n">term</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">]</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">terms</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">pairs</span><span class="p">:</span>
                 <span class="k">continue</span>
             <span class="n">location</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">location_probs</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">prob</span> <span class="ow">in</span> <span class="n">terms</span><span class="p">:</span>
-                <span class="n">faults</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">dress</span><span class="p">(</span><span class="n">pauli</span><span class="p">),</span> <span class="n">prob</span><span class="p">,</span> <span class="n">location</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">)))</span>
-            <span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">weight</span> <span class="ow">in</span> <span class="n">pairs</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">prob</span><span class="p">,</span> <span class="n">label</span> <span class="ow">in</span> <span class="n">terms</span><span class="p">:</span>
+                <span class="n">faults</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">dress</span><span class="p">(</span><span class="n">pauli</span><span class="p">),</span> <span class="n">prob</span><span class="p">,</span> <span class="n">location</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">),</span> <span class="n">label</span><span class="p">))</span>
+            <span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">labels</span> <span class="ow">in</span> <span class="n">pairs</span><span class="p">:</span>
                 <span class="n">coherences</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                    <span class="p">(</span><span class="n">dress</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="n">dress</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="n">weight</span><span class="p">,</span> <span class="n">location</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">))</span>
+                    <span class="p">(</span><span class="n">dress</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="n">dress</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="n">weight</span><span class="p">,</span> <span class="n">location</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">),</span> <span class="n">labels</span><span class="p">)</span>
                 <span class="p">)</span>
-            <span class="n">location_probs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">prob</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">prob</span> <span class="ow">in</span> <span class="n">terms</span><span class="p">))</span>
+            <span class="n">location_probs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">prob</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">prob</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">terms</span><span class="p">))</span>
             <span class="n">location_position</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">rotations</span><span class="p">))</span>
+            <span class="n">location_event</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">event_index</span><span class="p">)</span>
 
     <span class="n">add_events</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span>
     <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">gate</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">queue</span><span class="p">):</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">gate</span><span class="o">.</span><span class="n">clifford</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">gates</span><span class="o">.</span><span class="n">M</span><span class="p">):</span>
             <span class="n">magic_gates</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">gate</span><span class="p">)</span>
-            <span class="n">rotations</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">dress</span><span class="p">(</span><span class="n">gate_generator</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)),</span> <span class="n">gate_angle</span><span class="p">(</span><span class="n">gate</span><span class="p">)))</span>
+            <span class="n">rotations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="p">(</span><span class="n">dress</span><span class="p">(</span><span class="n">gate_generator</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)),</span> <span class="n">gate_angle</span><span class="p">(</span><span class="n">gate</span><span class="p">),</span> <span class="n">index</span><span class="p">)</span>
+            <span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">n_cliffords</span> <span class="o">+=</span> <span class="mi">1</span>
         <span class="n">add_events</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
@@ -752,16 +866,15 @@
     <span class="n">dressed</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_at</span><span class="p">(</span>
         <span class="n">to_dress</span><span class="p">,</span> <span class="n">breakpoints</span><span class="p">,</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">clifford_circuit</span>
     <span class="p">)</span>
-    <span class="n">generators</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">]</span>
-    <span class="n">angles</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="n">angle</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">angle</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">]</span>
-    <span class="n">fault_paulis</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">]</span>
-    <span class="n">fault_position</span> <span class="o">=</span> <span class="p">[</span><span class="n">position</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">position</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">]</span>
-    <span class="n">kets</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">k</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">]</span>
-    <span class="n">bras</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">b</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">]</span>
-    <span class="n">weights</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="n">weight</span> <span class="o">*</span> <span class="n">dressed</span><span class="p">[</span><span class="n">k</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="n">dressed</span><span class="p">[</span><span class="n">b</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">coherences</span>
-    <span class="p">]</span>
-    <span class="n">coherence_position</span> <span class="o">=</span> <span class="p">[</span><span class="n">position</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">position</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">]</span>
+    <span class="n">generators</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">]</span>
+    <span class="n">angles</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="n">angle</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">angle</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">]</span>
+    <span class="n">fault_paulis</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">fault</span><span class="p">[</span><span class="mi">0</span><span class="p">]][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">fault</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">]</span>
+    <span class="n">fault_position</span> <span class="o">=</span> <span class="p">[</span><span class="n">fault</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="k">for</span> <span class="n">fault</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">]</span>
+    <span class="n">kets</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">coherence</span><span class="p">[</span><span class="mi">0</span><span class="p">]][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">coherence</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">]</span>
+    <span class="n">bras</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">coherence</span><span class="p">[</span><span class="mi">1</span><span class="p">]][</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">coherence</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">]</span>
+    <span class="n">signs</span> <span class="o">=</span> <span class="p">[</span><span class="n">dressed</span><span class="p">[</span><span class="n">k</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="n">dressed</span><span class="p">[</span><span class="n">b</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="o">*</span><span class="n">_</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">]</span>
+    <span class="n">weights</span> <span class="o">=</span> <span class="p">[</span><span class="n">sign</span> <span class="o">*</span> <span class="n">c</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">sign</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">signs</span><span class="p">,</span> <span class="n">coherences</span><span class="p">)]</span>
+    <span class="n">coherence_position</span> <span class="o">=</span> <span class="p">[</span><span class="n">coherence</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="k">for</span> <span class="n">coherence</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">]</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">later_flips</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">positions</span><span class="p">):</span>
         <span class="n">flips</span> <span class="o">=</span> <span class="n">anticommutation</span><span class="p">(</span><span class="n">paulis</span><span class="p">,</span> <span class="n">generators</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
@@ -775,53 +888,53 @@
         <span class="n">generators</span><span class="o">=</span><span class="n">generators</span><span class="p">,</span>
         <span class="n">angles</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">angles</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
         <span class="n">fault_paulis</span><span class="o">=</span><span class="n">fault_paulis</span><span class="p">,</span>
-        <span class="n">fault_probs</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">prob</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">prob</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
-        <span class="n">fault_location</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">loc</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">loc</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
+        <span class="n">fault_probs</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">fault</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">fault</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
+        <span class="n">fault_location</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">fault</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">fault</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
         <span class="n">location_probs</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">location_probs</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
         <span class="n">flips</span><span class="o">=</span><span class="n">later_flips</span><span class="p">(</span><span class="n">fault_paulis</span><span class="p">,</span> <span class="n">fault_position</span><span class="p">),</span>
         <span class="n">coherence_ket</span><span class="o">=</span><span class="n">kets</span><span class="p">,</span>
         <span class="n">coherence_bra</span><span class="o">=</span><span class="n">bras</span><span class="p">,</span>
         <span class="n">coherence_weights</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">weights</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">),</span>
-        <span class="n">coherence_location</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">loc</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">loc</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
+        <span class="n">coherence_location</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">c</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
         <span class="n">ket_flips</span><span class="o">=</span><span class="n">later_flips</span><span class="p">(</span><span class="n">kets</span><span class="p">,</span> <span class="n">coherence_position</span><span class="p">),</span>
         <span class="n">bra_flips</span><span class="o">=</span><span class="n">later_flips</span><span class="p">(</span><span class="n">bras</span><span class="p">,</span> <span class="n">coherence_position</span><span class="p">),</span>
         <span class="n">location_position</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">location_position</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
+        <span class="n">location_event</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">location_event</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
+        <span class="n">rotation_source</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">source</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">source</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">),</span>
+        <span class="n">rotation_sign</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">dressed</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
+        <span class="n">fault_labels</span><span class="o">=</span><span class="p">[</span><span class="n">fault</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="k">for</span> <span class="n">fault</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">],</span>
+        <span class="n">coherence_labels</span><span class="o">=</span><span class="p">[</span><span class="n">coherence</span><span class="p">[</span><span class="mi">5</span><span class="p">]</span> <span class="k">for</span> <span class="n">coherence</span> <span class="ow">in</span> <span class="n">coherences</span><span class="p">],</span>
+        <span class="n">coherence_signs</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">signs</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
     <span class="p">)</span></div>
 
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_full_label</span><span class="p">(</span><span class="n">qubits</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;``label`` on ``qubits`` as a full-width Pauli string.&quot;&quot;&quot;</span>
-    <span class="n">labels</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;I&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">nqubits</span>
-    <span class="k">for</span> <span class="n">qubit</span><span class="p">,</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">qubits</span><span class="p">,</span> <span class="n">label</span><span class="p">):</span>
-        <span class="n">labels</span><span class="p">[</span><span class="n">qubit</span><span class="p">]</span> <span class="o">=</span> <span class="n">pauli</span>
-    <span class="k">return</span> <span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">labels</span><span class="p">)</span>
-
-
 <span class="k">def</span><span class="w"> </span><span class="nf">_kraus_terms</span><span class="p">(</span><span class="n">event</span><span class="p">:</span> <span class="n">KrausChannel</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    A Kraus channel as full-width ``[(pauli, probability)]`` for the diagonal</span>
-<span class="sd">    of its process matrix and ``[(A, B, chi[A, B])]`` for each pair of</span>
-<span class="sd">    distinct Paulis with a nonzero off-diagonal entry, ``A`` before ``B``.</span>
+<span class="sd">    A Kraus channel as full-width ``[(pauli, probability, A)]`` for the</span>
+<span class="sd">    diagonal of its process matrix and ``[(A, B, chi[A, B], (a, b))]`` for each</span>
+<span class="sd">    pair of distinct Paulis with a nonzero off-diagonal entry, ``A`` before</span>
+<span class="sd">    ``B``; the lower-case labels are the event&#39;s own, on its qubits.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="nb">max</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">default</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">nqubits</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">&quot;KrausChannel acts on qubits </span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">qubits</span><span class="si">}</span><span class="s2">, outside a &quot;</span>
             <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">nqubits</span><span class="si">}</span><span class="s2">-qubit circuit.&quot;</span>
         <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">full</span><span class="p">(</span><span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="n">labels</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;I&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">nqubits</span>
+        <span class="k">for</span> <span class="n">qubit</span><span class="p">,</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">label</span><span class="p">):</span>
+            <span class="n">labels</span><span class="p">[</span><span class="n">qubit</span><span class="p">]</span> <span class="o">=</span> <span class="n">pauli</span>
+        <span class="k">return</span> <span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">labels</span><span class="p">)</span>
+
     <span class="n">terms</span><span class="p">,</span> <span class="n">pairs</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">),</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">event</span><span class="o">.</span><span class="n">chi</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
         <span class="k">if</span> <span class="n">a</span> <span class="o">==</span> <span class="n">b</span><span class="p">:</span>
             <span class="k">if</span> <span class="nb">set</span><span class="p">(</span><span class="n">a</span><span class="p">)</span> <span class="o">!=</span> <span class="p">{</span><span class="s2">&quot;I&quot;</span><span class="p">}:</span>
-                <span class="n">terms</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">_full_label</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">),</span> <span class="nb">float</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">real</span><span class="p">)))</span>
+                <span class="n">terms</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">full</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="nb">float</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">real</span><span class="p">),</span> <span class="n">a</span><span class="p">))</span>
         <span class="k">elif</span> <span class="n">a</span> <span class="o">&lt;</span> <span class="n">b</span><span class="p">:</span>
-            <span class="n">pairs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="p">(</span>
-                    <span class="n">_full_label</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">),</span>
-                    <span class="n">_full_label</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">qubits</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">),</span>
-                    <span class="nb">complex</span><span class="p">(</span><span class="n">value</span><span class="p">),</span>
-                <span class="p">)</span>
-            <span class="p">)</span>
+            <span class="n">pairs</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">full</span><span class="p">(</span><span class="n">a</span><span class="p">),</span> <span class="n">full</span><span class="p">(</span><span class="n">b</span><span class="p">),</span> <span class="nb">complex</span><span class="p">(</span><span class="n">value</span><span class="p">),</span> <span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)))</span>
     <span class="k">return</span> <span class="n">terms</span><span class="p">,</span> <span class="n">pairs</span>
 </pre></div>
         </article>
