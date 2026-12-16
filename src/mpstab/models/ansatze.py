@@ -1,7 +1,7 @@
 """Circuit templates to simulate: variational patterns and textbook algorithms."""
 
 import random
-from abc import ABC
+from abc import ABCMeta
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import ClassVar, List, Optional, Tuple
@@ -19,8 +19,43 @@ from mpstab.models.utils import (
 )
 
 
+def _layered(circuit: Circuit) -> Circuit:
+    """
+    The same circuit queued layer by layer: each gate in the earliest moment
+    after every gate before it on its qubits, gates of one moment in their
+    original order. Only gates on disjoint qubits change places, so the
+    unitary is the same.
+    """
+    depth = [0] * circuit.nqubits
+    moments = []
+    for gate in circuit.queue:
+        moment = max((depth[q] for q in gate.qubits), default=0)
+        for q in gate.qubits:
+            depth[q] = moment + 1
+        moments.append(moment)
+    layered = Circuit(circuit.nqubits)
+    for index in sorted(range(len(moments)), key=lambda i: moments[i]):
+        layered.add(circuit.queue[index])
+    return layered
+
+
+class _QueuedByLayer(ABCMeta):
+    """
+    Queues the circuit of every ansatz layer by layer once it is built
+    (:func:`_layered`), so that the moments of its queue are its layers, as on
+    a device: idle noise counts them. Ansatze that wrap a circuit given by the
+    user set ``_queue_by_layer = False`` and keep its order.
+    """
+
+    def __call__(cls, *args, **kwargs):
+        ansatz = super().__call__(*args, **kwargs)
+        if cls._queue_by_layer:
+            ansatz._circuit = _layered(ansatz._circuit)
+        return ansatz
+
+
 @dataclass
-class Ansatz(ABC):
+class Ansatz(metaclass=_QueuedByLayer):
     """
     Abstract ansatz to generate quantum states.
 
@@ -35,12 +70,17 @@ class Ansatz(ABC):
 
     A field may appear in both: a generic rotation angle sets the magic and,
     through the couplings, also the entangling power.
+
+    Once built, the circuit is queued layer by layer: gates on disjoint qubits
+    may come in another order than they were added, so the order of its
+    parameters and the index of each gate follow the layers.
     """
 
     nqubits: int
 
     magic_parameters: ClassVar[Tuple[str, ...]] = ()
     entanglement_parameters: ClassVar[Tuple[str, ...]] = ()
+    _queue_by_layer: ClassVar[bool] = True
 
     def __post_init__(self):
         self._circuit = Circuit(self.nqubits)
@@ -108,26 +148,6 @@ class Ansatz(ABC):
             full_circuit.add(gate)
 
         return (magic_gates, clifford_circuit), full_circuit
-
-
-def _layered(circuit: Circuit) -> Circuit:
-    """
-    The same circuit queued layer by layer: each gate in the earliest moment
-    after every gate before it on its qubits, gates of one moment in their
-    original order. Only gates on disjoint qubits change places, so the
-    unitary is the same.
-    """
-    depth = [0] * circuit.nqubits
-    moments = []
-    for gate in circuit.queue:
-        moment = max((depth[q] for q in gate.qubits), default=0)
-        for q in gate.qubits:
-            depth[q] = moment + 1
-        moments.append(moment)
-    layered = Circuit(circuit.nqubits)
-    for index in sorted(range(len(moments)), key=lambda i: moments[i]):
-        layered.add(circuit.queue[index])
-    return layered
 
 
 def _add_rzz(circuit: Circuit, a: int, b: int, theta: float) -> None:
@@ -232,9 +252,6 @@ class _KickedIsingBase(Ansatz):
                 for a, b in layer:
                     if self._keep_bond():
                         self._coupling(a, b)
-        # Built qubit by qubit; queued layer by layer, the same circuit has its
-        # layers as moments, which is what idle noise counts.
-        self._circuit = _layered(self._circuit)
 
     def _validate(self) -> None:
         """Check the fields before any gate is added."""
@@ -742,6 +759,8 @@ class CircuitAnsatz(Ansatz):
     qibo_circuit: Circuit
     # We set nqubits as init=False because we derive it from input_circuit
     nqubits: int = field(init=False)
+    # The user's circuit keeps its order.
+    _queue_by_layer: ClassVar[bool] = False
 
     def __post_init__(self):
         self.nqubits = self.qibo_circuit.nqubits
@@ -847,6 +866,8 @@ class TranspiledAnsatz(_CompiledAnsatz):
     # Always transpiled; nqubits is taken from the circuit.
     transpile: bool = field(default=True, init=False)
     nqubits: int = field(init=False)
+    # The transpiled user's circuit keeps its order.
+    _queue_by_layer: ClassVar[bool] = False
 
     def __post_init__(self):
         self.nqubits = self.original_circuit.nqubits

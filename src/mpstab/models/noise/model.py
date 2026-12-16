@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field, replace
 from itertools import product
 from typing import Iterable, Sequence, Union
@@ -487,6 +488,16 @@ def _moments(circuit: Circuit):
     return layers, history
 
 
+def _depth(circuit: Circuit) -> int:
+    """Depth of the circuit: each gate one moment after the last gate on its qubits."""
+    depth = [0] * circuit.nqubits
+    for _, gate in _gate_items(circuit):
+        moment = max((depth[q] for q in gate.qubits), default=0)
+        for q in gate.qubits:
+            depth[q] = moment + 1
+    return max(depth, default=0)
+
+
 def _last_before(history, q: int, moment: int) -> int:
     """Queue index of the last gate on ``q`` before ``moment``, or ``-1``."""
     previous = -1
@@ -570,6 +581,15 @@ class _Rule:
     def _idle_events(self, circuit: Circuit):
         n = circuit.nqubits
         layers, history = _moments(circuit)
+        depth = _depth(circuit)
+        if len(layers) > depth:
+            warnings.warn(
+                f"The gate queue has {len(layers)} moments in order but the circuit "
+                f"has depth {depth}: idle noise acts in every moment, so "
+                "it comes out larger than on a device running the circuit layer by "
+                "layer. Queue the gates layer by layer to avoid it.",
+                stacklevel=4,
+            )
         allowed = set(self._qubits(n))
         pairs = _single_or_pair(self.error, "Idle") == 2
         if pairs and self.coupling is None:
@@ -802,8 +822,11 @@ class NoiseModel:
         Moments are an in-order layering of the gate queue: a gate lands one
         moment after the last gate on any of its qubits, and never before the
         gate queued ahead of it, so a circuit queued layer by layer gets its
-        layers as moments. A single-qubit error acts on every idle qubit of
-        every moment, before its first gate and after its last one included. A two-qubit error,
+        layers as moments. The ansatze of :mod:`mpstab.models.ansatze` are
+        queued that way; for a circuit with more moments than its depth a
+        warning says so, and the circuit is not reordered. A single-qubit
+        error acts on every idle qubit of every moment, before its first gate
+        and after its last one included. A two-qubit error,
         such as an always-on ``ZZ`` coupling, acts on each ``coupling`` edge
         whose two qubits are both idle.
 

@@ -15,6 +15,7 @@ from mpstab import HSMPO
 from mpstab.engines import NativeTensorNetworkEngine, QuimbEngine
 from mpstab.engines.tensor_networks._core import kernels
 from mpstab.hamiltonians import pauli_terms
+from mpstab.models import ansatze
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
 from mpstab.models.noise import (
     AmplitudeDampingError,
@@ -45,7 +46,7 @@ from mpstab.models.noise.mc_noise_estimator import (
     _ControlVariates,
     noisy_expectation,
 )
-from mpstab.models.noise.model import _qibo_gate
+from mpstab.models.noise.model import _depth, _moments, _qibo_gate
 from mpstab.pauli import anticommutation, pauli_light_cone, pauli_matrix
 
 OBSERVABLE = {"ZZIII": 0.7, "IXIXI": -0.4, "IIYZI": 0.3}
@@ -1598,3 +1599,45 @@ def test_timed_idle_follows_gate_durations():
 
     with pytest.raises(ValueError, match="no duration"):
         NoiseModel().add_idle(error, durations={gates.CZ: 1.0}).events(circuit)
+
+
+LIBRARY_ANSATZE = [
+    lambda: ansatze.HardwareEfficient(nqubits=6, nlayers=2),
+    lambda: ansatze.HardwareEfficientBrickwork(nqubits=6, nlayers=2),
+    lambda: ansatze.KickedIsing(nqubits=6, n_steps=3),
+    lambda: ansatze.ParametricKickedIsing(nqubits=6, n_steps=3, delta_h=0.3),
+    lambda: ansatze.RampedKickedIsing(nqubits=6, n_steps=3),
+    lambda: ansatze.StarKickedIsing(nqubits=6, n_steps=3),
+    lambda: ansatze.HammingWeightPreserving(nqubits=6, nlayers=2),
+    lambda: ansatze.FloquetAnsatz(nqubits=6, nlayers=2),
+    lambda: ansatze.QFT(nqubits=4),
+    lambda: ansatze.QFTPhaseKernel(nqubits=3),
+    lambda: ansatze.Grover(nqubits=3),
+    lambda: ansatze.QPE(n_counting=3),
+    lambda: ansatze.QAE(n_counting=3),
+    lambda: ansatze.TrotterIsing(nqubits=4),
+]
+
+
+@pytest.mark.parametrize("make_ansatz", LIBRARY_ANSATZE)
+def test_ansatz_moments_are_its_layers(make_ansatz):
+    """Idle noise counts the moments of the queue: an ansatz has its depth."""
+    circuit = make_ansatz().circuit
+    layers, _ = _moments(circuit)
+    assert len(layers) == _depth(circuit)
+
+
+def test_idle_noise_warns_on_a_queue_deeper_than_the_circuit():
+    """A user's circuit queued qubit by qubit keeps its order, with a warning."""
+    circuit = Circuit(3)
+    for q in range(3):
+        circuit.add(gates.RX(q, theta=0.1 * (q + 1)))
+        circuit.add(gates.RZ(q, theta=0.2))
+    assert len(_moments(circuit)[0]) == 4 and _depth(circuit) == 2
+    noise = NoiseModel().add_idle(DepolarizingError(1e-3))
+    with pytest.warns(
+        UserWarning, match="4 moments in order but the circuit has depth 2"
+    ):
+        noise.events(circuit)
+    wrapped = ansatze.CircuitAnsatz(qibo_circuit=circuit).circuit
+    assert [g.qubits for g in wrapped.queue] == [g.qubits for g in circuit.queue]
