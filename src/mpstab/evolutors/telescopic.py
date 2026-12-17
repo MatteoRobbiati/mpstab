@@ -451,8 +451,18 @@ def telescopic_scan(
     ]
     light_cone = tuple(sorted(set().union(*cones)))
     chain = [rotations[index] for index in light_cone]
-    # sees[j][m]: whether string j folds the rotation at position m.
+    # sees[j][m]: whether string j's exact tail folds the rotation at position m.
     sees = [[index in cone for index in light_cone] for cone in cones]
+    # A rotation outside string j's own light cone commutes with its exact
+    # tail, not with a truncated one: truncation mixes the left and right
+    # Schmidt operators into strings the tail never had, and some anticommute
+    # with the skipped generator. Once string j's tail has truncated, it folds
+    # every rotation of the chain (a no-op where they still commute).
+    dirty = [False] * len(cones)
+
+    def folds(term, position):
+        return dirty[term] or sees[term][position]
+
     size = len(chain)
     step = 1 if checkpoint is None else max(1, int(checkpoint))
 
@@ -522,7 +532,7 @@ def telescopic_scan(
             state = head(position - 1)
             before = constant
             for term, (factor, tail) in enumerate(zip(factors, tails)):
-                if sees[term][position - 1]:
+                if folds(term, position - 1):
                     before += factor * pre_expectation(state, tail, chain[position - 1])
                 else:  # the rotation commutes with this tail
                     before += factor * expectation(state, tail)
@@ -543,7 +553,7 @@ def telescopic_scan(
         rotation = chain[position]
         folded, new_weights, truncated = [], [], []
         for term, (operator, weight) in enumerate(zip(operators, weights)):
-            if sees[term][position]:
+            if folds(term, position):
                 operator = engine.conjugate_operator_many(operator, [rotation], cap)
                 new_weight = fold_fidelity(
                     engine.operator_site_arrays(operator), model.nqubits
@@ -562,6 +572,7 @@ def telescopic_scan(
                     before = pre_expectation(state, operators[term], rotation)
                     tail_jumps[position] += factor * (before - term_values[term])
             bias += abs(tail_jumps[position])
+        dirty = [was or now for was, now in zip(dirty, truncated)]
         head_jump(position, folded)
         operators, weights = folded, new_weights
         tail_fidelity[:, position] = weights

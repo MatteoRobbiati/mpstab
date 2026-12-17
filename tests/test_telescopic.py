@@ -554,3 +554,40 @@ def test_recipe_rejects_a_split_whose_crossing_is_too_large():
     result = model.recipe(observable, epsilon=epsilon, max_shots=None)
     if result.verdict == "classical":
         assert abs(exact - result.classical_expectation) <= epsilon
+
+
+def _clifford_t(nqubits, depth, seed):
+    rng = np.random.default_rng(seed)
+    circuit = Circuit(nqubits)
+    for qubit in range(nqubits):
+        circuit.add(gates.H(qubit))
+    for layer in range(depth):
+        for qubit in range(nqubits):
+            choice = rng.integers(3)
+            if choice == 0:
+                circuit.add(gates.H(qubit))
+            elif choice == 1:
+                circuit.add(gates.S(qubit))
+        for qubit in range(layer % 2, nqubits - 1, 2):
+            if rng.random() < 0.8:
+                circuit.add(gates.CNOT(qubit, qubit + 1))
+        for qubit in range(nqubits):
+            if rng.random() < 0.2:
+                circuit.add(gates.T(qubit))
+    return circuit
+
+
+def test_multi_term_truncated_tail_folds_the_rotations_it_skipped():
+    # The head never truncates, so the telescopic sum is an identity. The tail
+    # of ZZ on qubits 5, 6 truncates, and a later fold of the chain is outside
+    # that string's own light cone: it commutes with the exact tail, not with
+    # the truncated one. Skipping it lost 3e-3 that no jump recorded.
+    circuit = _clifford_t(10, 24, seed=32)
+    observable = SymbolicHamiltonian(
+        Z(0) * Z(1) - Z(5) * Z(6) + Z(8) * Z(9) - 0.5 * X(1) - 0.5 * X(6)
+    )
+    scan = _model(circuit, 16).telescopic_scan(observable)
+    assert not scan.head_truncated.any()
+    assert scan.tail_truncated.any()
+    exact = _exact_observable(circuit, observable, 10)
+    assert np.allclose(scan.values + scan.signed_errors, exact, atol=1e-9)
