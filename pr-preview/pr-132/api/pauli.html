@@ -558,10 +558,102 @@ stay with their engine.</p>
 <section id="module-mpstab.hamiltonians">
 <span id="observables"></span><h2>Observables<a class="headerlink" href="#module-mpstab.hamiltonians" title="Link to this heading">¶</a></h2>
 <p>Observables, normalised into the one form mpstab works with.</p>
-<p>Everything downstream – MPO construction, Clifford backpropagation,
-measurement planning – consumes a constant offset plus a
-<code class="docutils literal notranslate"><span class="pre">{pauli_string:</span> <span class="pre">coefficient}</span></code> map. <a class="reference internal" href="#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a> is the single place
-that produces it, from any of the observable formats the public API accepts.</p>
+<p>The expectation and gradient methods of <code class="xref py py-class docutils literal notranslate"><span class="pre">HSMPO</span></code>, with and
+without noise, take their <code class="docutils literal notranslate"><span class="pre">observable</span></code> argument in one of three forms:</p>
+<ul class="simple">
+<li><p>a Pauli string, such as <code class="docutils literal notranslate"><span class="pre">&quot;ZZII&quot;</span></code>: one observable, one result;</p></li>
+<li><p>a <code class="docutils literal notranslate"><span class="pre">{pauli_string:</span> <span class="pre">coefficient}</span></code> dict, such as
+<code class="docutils literal notranslate"><span class="pre">{&quot;ZZII&quot;:</span> <span class="pre">0.5,</span> <span class="pre">&quot;IXXI&quot;:</span> <span class="pre">-1.0}</span></code>, or a qibo <code class="docutils literal notranslate"><span class="pre">SymbolicHamiltonian</span></code>: one
+observable, the weighted sum of its terms, one result;</p></li>
+<li><p>a list of observables, each a Pauli string, a dict or a
+<code class="docutils literal notranslate"><span class="pre">SymbolicHamiltonian</span></code>, such as
+<code class="docutils literal notranslate"><span class="pre">[&quot;ZZII&quot;,</span> <span class="pre">&quot;IXXI&quot;,</span> <span class="pre">{&quot;ZZII&quot;:</span> <span class="pre">0.5,</span> <span class="pre">&quot;IXXI&quot;:</span> <span class="pre">-1.0}]</span></code>: several observables, one
+result per entry, in the same order.</p></li>
+</ul>
+<p>A dict is a sum, a list is several observables. Methods about one observable
+only, such as <code class="xref py py-meth docutils literal notranslate"><span class="pre">minimize_expectation()</span></code>, take the first two
+forms. <a class="reference internal" href="#mpstab.hamiltonians.observable_list" title="mpstab.hamiltonians.observable_list"><code class="xref py py-func docutils literal notranslate"><span class="pre">observable_list()</span></code></a> reads the argument by this rule, and
+<a class="reference internal" href="#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a> turns one observable into
+the <code class="docutils literal notranslate"><span class="pre">{pauli_string:</span> <span class="pre">coefficient}</span></code> map plus constant that everything
+downstream – MPO construction, Clifford backpropagation, measurement planning
+– works with.</p>
+<p>Example:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">KickedIsing</span>
+
+<span class="n">hsmpo</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">KickedIsing</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">n_steps</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">theta_h</span><span class="o">=</span><span class="mf">0.7</span><span class="p">))</span>
+
+<span class="c1"># A Pauli string: one value.</span>
+<span class="n">value</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">)</span>
+
+<span class="c1"># A dict: one value, 0.5 &lt;ZZII&gt; - &lt;IXXI&gt;.</span>
+<span class="n">value</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;ZZII&quot;</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">,</span> <span class="s2">&quot;IXXI&quot;</span><span class="p">:</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">})</span>
+
+<span class="c1"># A list: an array, [&lt;ZZII&gt;, &lt;IXXI&gt;, 0.5 &lt;ZZII&gt; - &lt;IXXI&gt;].</span>
+<span class="n">values</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span>
+    <span class="n">observable</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="s2">&quot;IXXI&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;ZZII&quot;</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">,</span> <span class="s2">&quot;IXXI&quot;</span><span class="p">:</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">}]</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.hamiltonians.Observable">
+<span class="sig-prename descclassname"><span class="pre">mpstab.hamiltonians.</span></span><span class="sig-name descname"><span class="pre">Observable</span></span><a class="headerlink" href="#mpstab.hamiltonians.Observable" title="Link to this definition">¶</a></dt>
+<dd><p>a Pauli string, a <code class="docutils literal notranslate"><span class="pre">{pauli_string:</span> <span class="pre">coefficient}</span></code> dict or a
+qibo <code class="docutils literal notranslate"><span class="pre">SymbolicHamiltonian</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>One observable</p>
+</dd>
+</dl>
+<p>alias of <code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code> | <code class="xref py py-class docutils literal notranslate"><span class="pre">dict</span></code> | <code class="xref py py-class docutils literal notranslate"><span class="pre">SymbolicHamiltonian</span></code></p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="mpstab.hamiltonians.Observables">
+<span class="sig-prename descclassname"><span class="pre">mpstab.hamiltonians.</span></span><span class="sig-name descname"><span class="pre">Observables</span></span><a class="headerlink" href="#mpstab.hamiltonians.Observables" title="Link to this definition">¶</a></dt>
+<dd><p>one <a class="reference internal" href="#mpstab.hamiltonians.Observable" title="mpstab.hamiltonians.Observable"><code class="xref py py-data docutils literal notranslate"><span class="pre">Observable</span></code></a>, or a list of
+them for one result per entry.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>What an <code class="docutils literal notranslate"><span class="pre">observable=</span></code> argument takes</p>
+</dd>
+</dl>
+<p>alias of <code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code> | <code class="xref py py-class docutils literal notranslate"><span class="pre">dict</span></code> | <code class="xref py py-class docutils literal notranslate"><span class="pre">SymbolicHamiltonian</span></code> | <code class="xref py py-class docutils literal notranslate"><span class="pre">List</span></code>[<code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code> | <code class="xref py py-class docutils literal notranslate"><span class="pre">dict</span></code> | <code class="xref py py-class docutils literal notranslate"><span class="pre">SymbolicHamiltonian</span></code>]</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="mpstab.hamiltonians.observable_list">
+<span class="sig-prename descclassname"><span class="pre">mpstab.hamiltonians.</span></span><span class="sig-name descname"><span class="pre">observable_list</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">observable</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">list</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">bool</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/mpstab/hamiltonians.html#observable_list"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.hamiltonians.observable_list" title="Link to this definition">¶</a></dt>
+<dd><p>The observables an <code class="docutils literal notranslate"><span class="pre">observable=</span></code> argument stands for, and whether it is a
+list of them.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>observable</strong> – one observable, a Pauli string, a
+<code class="docutils literal notranslate"><span class="pre">{pauli_string:</span> <span class="pre">coefficient}</span></code> dict or a qibo
+<code class="docutils literal notranslate"><span class="pre">SymbolicHamiltonian</span></code>; or a list of them.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">([observable],</span> <span class="pre">False)</span></code> for one observable, and
+<code class="docutils literal notranslate"><span class="pre">(list(observable),</span> <span class="pre">True)</span></code> for a list, so that a method can compute
+one result per entry and return the only one, or all of them.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – for an empty list, or a list with an entry that is not one
+    observable, such as a list inside the list: a sum of Pauli
+    strings is one observable, a dict.</p>
+</dd>
+</dl>
+<p>Example:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">observable_list</span>
+
+<span class="n">observable_list</span><span class="p">(</span><span class="s2">&quot;ZZII&quot;</span><span class="p">)</span>                        <span class="c1"># ([&quot;ZZII&quot;], False)</span>
+<span class="n">observable_list</span><span class="p">({</span><span class="s2">&quot;ZZII&quot;</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">,</span> <span class="s2">&quot;IXXI&quot;</span><span class="p">:</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">})</span>   <span class="c1"># ([{...}], False)</span>
+<span class="n">observable_list</span><span class="p">([</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="s2">&quot;IXXI&quot;</span><span class="p">])</span>              <span class="c1"># ([&quot;ZZII&quot;, &quot;IXXI&quot;], True)</span>
+<span class="n">observable_list</span><span class="p">([</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;IXXI&quot;</span><span class="p">:</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">}])</span>      <span class="c1"># ([&quot;ZZII&quot;, {...}], True)</span>
+</pre></div>
+</div>
+</dd></dl>
+
 <dl class="py function">
 <dt class="sig sig-object py" id="mpstab.hamiltonians.pauli_string_to_hamiltonian">
 <span class="sig-prename descclassname"><span class="pre">mpstab.hamiltonians.</span></span><span class="sig-name descname"><span class="pre">pauli_string_to_hamiltonian</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pauli</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backend</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Backend</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">SymbolicHamiltonian</span></span></span><a class="reference internal" href="../_modules/mpstab/hamiltonians.html#pauli_string_to_hamiltonian"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.hamiltonians.pauli_string_to_hamiltonian" title="Link to this definition">¶</a></dt>
@@ -570,18 +662,23 @@ that produces it, from any of the observable formats the public API accepts.</p>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="mpstab.hamiltonians.pauli_terms">
-<span class="sig-prename descclassname"><span class="pre">mpstab.hamiltonians.</span></span><span class="sig-name descname"><span class="pre">pauli_terms</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">observable</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/mpstab/hamiltonians.html#pauli_terms"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.hamiltonians.pauli_terms" title="Link to this definition">¶</a></dt>
-<dd><p>Normalise an observable into <code class="docutils literal notranslate"><span class="pre">(constant,</span> <span class="pre">{pauli_string:</span> <span class="pre">coefficient})</span></code>.</p>
+<span class="sig-prename descclassname"><span class="pre">mpstab.hamiltonians.</span></span><span class="sig-name descname"><span class="pre">pauli_terms</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">observable</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nqubits</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/mpstab/hamiltonians.html#pauli_terms"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.hamiltonians.pauli_terms" title="Link to this definition">¶</a></dt>
+<dd><p>Normalise one observable into <code class="docutils literal notranslate"><span class="pre">(constant,</span> <span class="pre">{pauli_string:</span> <span class="pre">coefficient})</span></code>.</p>
 <p>Accepted formats:</p>
 <ul class="simple">
 <li><p>a Pauli string, e.g. <code class="docutils literal notranslate"><span class="pre">&quot;XZIZ&quot;</span></code>, taken with coefficient 1;</p></li>
-<li><p>a list of Pauli strings, each taken with coefficient 1;</p></li>
 <li><p>a <code class="docutils literal notranslate"><span class="pre">{pauli_string:</span> <span class="pre">coefficient}</span></code> mapping, returned as given;</p></li>
 <li><p>a qibo <code class="docutils literal notranslate"><span class="pre">SymbolicHamiltonian</span></code>, whose terms are padded with identities to
 the full width and summed when two terms share a string.</p></li>
 </ul>
 <p>The constant offset is returned separately rather than as an all-identity
 term, so callers add it once instead of measuring it.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – for a list, which is several observables
+    (<a class="reference internal" href="#mpstab.hamiltonians.observable_list" title="mpstab.hamiltonians.observable_list"><code class="xref py py-func docutils literal notranslate"><span class="pre">observable_list()</span></code></a>), or any other type.</p>
+</dd>
+</dl>
 </dd></dl>
 
 </section>
@@ -677,6 +774,9 @@ term, so callers add it once instead of measuring it.</p>
 </ul>
 </li>
 <li><a class="reference internal" href="#module-mpstab.hamiltonians">Observables</a><ul>
+<li><a class="reference internal" href="#mpstab.hamiltonians.Observable"><code class="docutils literal notranslate"><span class="pre">Observable</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.hamiltonians.Observables"><code class="docutils literal notranslate"><span class="pre">Observables</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.hamiltonians.observable_list"><code class="docutils literal notranslate"><span class="pre">observable_list()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.hamiltonians.pauli_string_to_hamiltonian"><code class="docutils literal notranslate"><span class="pre">pauli_string_to_hamiltonian()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.hamiltonians.pauli_terms"><code class="docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a></li>
 </ul>

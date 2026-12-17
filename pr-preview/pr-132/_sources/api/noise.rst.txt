@@ -57,11 +57,14 @@ keep the one with the smaller ``truncation_error``, as in the example below.
 
 :meth:`~mpstab.HSMPO.noisy_gradient` gives, from the same matrix product
 operators, the derivative with respect to every gate angle and every noise
-parameter, and the change when each error is removed. Its ``observable=``
-is one observable, in any format, sums of Pauli strings included. Its
-``observables=`` is a list of Pauli strings, such as ``["ZIIZ", "XIIX"]``, and
-gives one gradient per string: the strings share the forward pass of the
-density matrix, and each has its own backward pass.
+parameter, and the change when each error is removed.
+
+Both take ``observable=`` in the three forms of :mod:`mpstab.hamiltonians`: a
+Pauli string, a ``{pauli_string: coefficient}`` dict for a weighted sum, or a
+list of observables, such as ``["ZIIZ", "XIIX", {"ZIIZ": 0.5, "XIIX": 0.5}]``,
+for one result per entry. With a list, the observables share the compilation
+of the noise, and the gradients share the forward pass of the density matrix,
+each with its own backward pass.
 
 For the Monte Carlo method, a Pauli fault pulled into the Clifford frame leaves
 the tableau unchanged: it
@@ -153,8 +156,8 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
     print(gradient.gate_derivatives, gradient.event_derivatives)
     print(gradient.removal_changes)
 
-    # One gradient per Pauli string, sharing the forward pass:
-    gradients = surrogate.noisy_gradient(observables=["ZIIZ", "XIIX"], noise=noise)
+    # A list: one gradient per entry, sharing the forward pass:
+    gradients = surrogate.noisy_gradient(observable=["ZIIZ", "XIIX"], noise=noise)
     print([gradient.mean for gradient in gradients])
 
     # Noise-strength sweeps, e.g. for zero-noise extrapolation:

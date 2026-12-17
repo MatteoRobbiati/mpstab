@@ -361,6 +361,28 @@
 </pre></div>
 </div>
 </section>
+<section id="one-observable-or-many">
+<h2>One Observable or Many<a class="headerlink" href="#one-observable-or-many" title="Link to this heading">¶</a></h2>
+<p>Every expectation and gradient method of <code class="docutils literal notranslate"><span class="pre">HSMPO</span></code> takes <code class="docutils literal notranslate"><span class="pre">observable=</span></code> in
+one of three forms: a dict is a sum, a list is several observables:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">mpstab</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">HardwareEfficient</span>
+
+<span class="n">simulator</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="o">=</span><span class="n">HardwareEfficient</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">nlayers</span><span class="o">=</span><span class="mi">2</span><span class="p">))</span>
+
+<span class="c1"># A Pauli string: one value, &lt;ZZII&gt;.</span>
+<span class="n">value</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">)</span>
+
+<span class="c1"># A dict: one value, the weighted sum 0.5 &lt;ZZII&gt; - &lt;IXXI&gt;.</span>
+<span class="n">value</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;ZZII&quot;</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">,</span> <span class="s2">&quot;IXXI&quot;</span><span class="p">:</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">})</span>
+
+<span class="c1"># A list of observables: one value per entry, in order.</span>
+<span class="n">values</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span>
+    <span class="n">observable</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="s2">&quot;IXXI&quot;</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;ZZII&quot;</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">,</span> <span class="s2">&quot;IXXI&quot;</span><span class="p">:</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">}]</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</section>
 <section id="measure-complex-observables">
 <h2>Measure Complex Observables<a class="headerlink" href="#measure-complex-observables" title="Link to this heading">¶</a></h2>
 <p>Beyond simple Pauli strings, you can measure complex observables using Qibo’s symbolic Hamiltonians:</p>
@@ -412,7 +434,9 @@
 </dd>
 <dt><strong>Clifford Circuits</strong></dt><dd><p>Simulated exactly and efficiently, even for large systems</p>
 </dd>
-<dt><strong>Observable</strong></dt><dd><p>Pauli string defining the measurement (e.g., “ZXIY”)</p>
+<dt><strong>Observable</strong></dt><dd><p>A Pauli string (e.g., “ZXIY”), a <code class="docutils literal notranslate"><span class="pre">{pauli_string:</span> <span class="pre">coefficient}</span></code> dict or a
+qibo <code class="docutils literal notranslate"><span class="pre">SymbolicHamiltonian</span></code> for a weighted sum, or a list of them for one
+result each</p>
 </dd>
 </dl>
 </section>
@@ -494,6 +518,7 @@
 <li><a class="reference internal" href="#your-first-mpstab-program">Your First MPSTAB Program</a></li>
 <li><a class="reference internal" href="#simulate-with-bond-dimension-limit">Simulate with Bond Dimension Limit</a></li>
 <li><a class="reference internal" href="#use-an-ansatz">Use an Ansatz</a></li>
+<li><a class="reference internal" href="#one-observable-or-many">One Observable or Many</a></li>
 <li><a class="reference internal" href="#measure-complex-observables">Measure Complex Observables</a><ul>
 <li><a class="reference internal" href="#key-concepts">Key Concepts</a></li>
 <li><a class="reference internal" href="#next-steps">Next Steps</a></li>
