@@ -78,6 +78,15 @@ stay exact; with several locations the sampled weights become a
 quasi-probability, whose total exceeds 1 by about the summed ``|chi|`` of the
 coherences.
 
+``DepolarizingError(lam)`` follows qibo: on the ``k`` qubits of its gate it
+is ``(1 - lam) rho + lam I / 2**k``, probability ``lam / 4**k`` on each
+non-identity Pauli. ``lam`` is therefore not the probability of an error,
+which is ``3 lam / 4`` on one qubit and ``15 lam / 16`` on two. From the
+average gate fidelity ``F`` that randomized benchmarking reports, build it with
+:meth:`~mpstab.models.noise.DepolarizingError.from_average_gate_fidelity`,
+which sets ``lam = 2 (1 - F)`` for one qubit and ``lam = 4 (1 - F) / 3`` for
+two.
+
 Readout noise flips a measured ``0`` with probability ``p0`` and a ``1`` with
 probability ``p1``: every non-identity factor of a Pauli term on that qubit
 becomes ``(1 - p0 - p1) P + (p1 - p0) I``.

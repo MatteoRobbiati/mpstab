@@ -744,6 +744,38 @@ def test_kraus_validation():
         NoiseModel().add(KrausError([np.eye(4)]), gates.H).events(_hand_circuit())
 
 
+@pytest.mark.parametrize("nqubits", [1, 2])
+def test_depolarizing_from_average_gate_fidelity(nqubits):
+    fidelity = 0.97
+    error = DepolarizingError.from_average_gate_fidelity(
+        fidelity=fidelity, nqubits=nqubits
+    )
+    assert error.lam == pytest.approx({1: 2 * 0.03, 2: 4 * 0.03 / 3}[nqubits])
+    # The average gate fidelity of the qibo channel, from its Choi state:
+    # half of a maximally entangled state goes through the noisy identity,
+    # and F = (d F_e + 1) / (d + 1) with F_e the overlap with the input.
+    circuit = Circuit(2 * nqubits)
+    for qubit in range(nqubits):
+        circuit.add(gates.H(qubit))
+        circuit.add(gates.CNOT(qubit, qubit + nqubits))
+    maximally_entangled = np.asarray(circuit.copy()().state())
+    circuit.add(gates.I(*range(nqubits)))
+    choi = np.asarray(NoiseModel().add(error, gates.I).apply(circuit)().state())
+    entanglement_fidelity = np.real(
+        maximally_entangled.conj() @ choi @ maximally_entangled
+    )
+    dimension = 2**nqubits
+    assert (dimension * entanglement_fidelity + 1) / (dimension + 1) == pytest.approx(
+        fidelity, abs=1e-12
+    )
+    with pytest.raises(ValueError, match="outside"):
+        DepolarizingError.from_average_gate_fidelity(fidelity=1.01, nqubits=nqubits)
+    with pytest.raises(ValueError, match="outside"):
+        DepolarizingError.from_average_gate_fidelity(
+            fidelity=0.9 / (dimension + 1), nqubits=nqubits
+        )
+
+
 def test_new_errors_scaled():
     noise = NoiseModel().add(AmplitudeDampingError(0.01))
     noise.add(ThermalRelaxationError(1.0, 1.0, 0.1)).add(ReadoutError(0.01, 0.03))

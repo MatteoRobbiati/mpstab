@@ -75,6 +75,13 @@ class DepolarizingError:
     the gate, with qibo's convention: probability ``lam / 4**k`` on each of the
     ``4**k - 1`` non-identity Paulis.
 
+    ``lam`` is not the probability of an error. Some non-identity Pauli acts
+    with probability ``lam (4**k - 1) / 4**k``, ``3 lam / 4`` after a
+    one-qubit gate and ``15 lam / 16`` after a two-qubit one, and the average
+    gate fidelity is ``F = 1 - lam (2**k - 1) / 2**k``. To build the error
+    from the fidelity that randomized benchmarking reports, use
+    :meth:`from_average_gate_fidelity`.
+
     For independent single-qubit depolarizing on every qubit of a multi-qubit
     gate, use ``PauliError({"X": p / 3, "Y": p / 3, "Z": p / 3})``. On idle
     qubits and spectators (:meth:`NoiseModel.add_idle`,
@@ -88,6 +95,12 @@ class DepolarizingError:
         from mpstab import DepolarizingError
 
         error = DepolarizingError(0.01)
+        # From the average gate fidelity of a CZ, e.g. by interleaved
+        # randomized benchmarking: lam = 4 (1 - F) / 3.
+        cz_error = DepolarizingError.from_average_gate_fidelity(
+            fidelity=0.995, nqubits=2
+        )
+        print(cz_error.lam)  # 0.00666...
     """
 
     lam: float
@@ -95,6 +108,56 @@ class DepolarizingError:
     def __post_init__(self):
         if not 0 <= self.lam <= 4 / 3:
             raise ValueError(f"DepolarizingError lam={self.lam} outside [0, 4/3].")
+
+    @classmethod
+    def from_average_gate_fidelity(
+        cls, fidelity: float, nqubits: int
+    ) -> DepolarizingError:
+        """
+        The depolarizing error of a gate on ``nqubits`` qubits whose average
+        gate fidelity is ``fidelity``.
+
+        With ``d = 2**nqubits``, the channel ``(1 - lam) rho + lam I / d`` has
+        average gate fidelity ``F = 1 - lam (d - 1) / d``, so ``lam = d (1 -
+        F) / (d - 1)``: ``2 (1 - F)`` for one qubit, ``4 (1 - F) / 3`` for
+        two. The error acts on all the qubits of the gate it is added to, so
+        add it only to gates on ``nqubits`` qubits.
+
+        Args:
+            fidelity: average gate fidelity, in ``[1 / (d + 1), 1]``; the lower
+                end is the completely depolarizing channel.
+            nqubits: number of qubits of the gate.
+
+        Returns:
+            The :class:`DepolarizingError`.
+
+        Raises:
+            ValueError: on ``nqubits < 1`` or a fidelity outside the range.
+
+        Example::
+
+            from qibo import gates
+            from mpstab import DepolarizingError, NoiseModel
+
+            noise = NoiseModel()
+            noise.add(
+                DepolarizingError.from_average_gate_fidelity(fidelity=0.999, nqubits=1),
+                gates.RX,
+            )
+            noise.add(
+                DepolarizingError.from_average_gate_fidelity(fidelity=0.995, nqubits=2),
+                gates.CZ,
+            )
+        """
+        if nqubits < 1:
+            raise ValueError(f"nqubits={nqubits}: a gate acts on at least one qubit.")
+        dimension = 2**nqubits
+        if not 1 / (dimension + 1) <= fidelity <= 1:
+            raise ValueError(
+                f"Average gate fidelity {fidelity} outside [1/{dimension + 1}, 1], "
+                f"the range of depolarizing channels on {nqubits} qubit(s)."
+            )
+        return cls(dimension * (1 - fidelity) / (dimension - 1))
 
     #: Always acts on the whole gate.
     width = None
