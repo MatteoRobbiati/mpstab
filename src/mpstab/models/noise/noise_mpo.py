@@ -171,8 +171,10 @@ def noise_mpo_expectations(
 
     Args:
         compiled: the noisy circuit, from :func:`~mpstab.models.noise.compile_noise`.
-        observables: the observables, each a Pauli string or any other format
-            :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+        observables: a list with one entry per result, each one observable in
+            any format :func:`~mpstab.hamiltonians.pauli_terms` accepts:
+            ``["ZII", {"ZZI": 0.5, "IZZ": 0.5}]`` gives two results, ``<ZII>``
+            and ``0.5 <ZZI> + 0.5 <IZZ>``.
         split: fraction of the rotation chain the shared density matrix
             covers, as in :class:`NoiseMPO`.
 

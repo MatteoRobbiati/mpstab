@@ -55,9 +55,11 @@ same value up to truncation; they differ in the bond dimension they need:
 To choose on a given circuit, run both at the same ``max_bond_dimension`` and
 keep the one with the smaller ``truncation_error``, as in the example below.
 
-Many observables of one circuit, as a fit needs, go in one call with
-``observables=[...]``, which returns arrays of values and errors. The split
-then also sets what they share: with ``split=0`` each observable has its own
+Many Pauli strings of one circuit, as a fit needs, go in one call with
+``observables=``, a list of Pauli strings such as ``["ZIIZ", "XIIX"]``, which
+returns arrays with one value and one error per string; ``observable=`` stays
+one observable, in any format, sums of Pauli strings included. The split
+then also sets what the strings share: with ``split=0`` each one has its own
 Heisenberg pass over its own light cone, with ``split=1`` one density matrix
 serves them all and each costs only a trace. The shared density matrix is
 much cheaper for many observables but holds the whole state, so it needs a
@@ -156,6 +158,15 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
         return_error=True,
     )
     print(f"sampled   {value:+.4f} +- {error:.1e}")
+
+    # One value per Pauli string, from one density matrix for all of them:
+    values, errors = surrogate.noisy_expectation(
+        observables=["ZIIZ", "XIIX", "ZZII"],
+        noise=noise,
+        method=NoiseMPO(split=1.0),
+        return_error=True,
+    )
+    print(values, errors)
 
     # Derivatives, and the change when each error is removed:
     gradient = surrogate.noisy_gradient(observable="ZIIZ", noise=noise)
