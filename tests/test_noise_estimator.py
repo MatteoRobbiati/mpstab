@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from qibo import Circuit, gates
+from utils import monte_carlo_noisy_expectation
 
 from mpstab import HSMPO
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
@@ -52,8 +53,8 @@ def test_clifford_circuits_are_exact():
     observable = {"XXYX": 0.6, "ZIZI": -0.3}
     exact = _exact(noise, circuit, observable)
     hsmpo = HSMPO(circuit)
-    result = hsmpo.noisy_expectation(
-        observable, noise, method=MonteCarloNoiseSampling(n_samples=500, seed=0)
+    result = monte_carlo_noisy_expectation(
+        hsmpo, observable, noise, n_samples=500, seed=0
     )
     assert result.stratum_weights[2] == 0.0 and result.n_samples == 0
     assert result.mean == pytest.approx(exact, abs=1e-10)
@@ -69,8 +70,8 @@ def test_control_variates_are_unbiased_and_reduce_variance(seed):
         .add(PauliError({"ZZ": 0.01}), gates.CZ)
     )
     exact = _exact(noise, ansatz.circuit, OBSERVABLE)
-    result = HSMPO(ansatz).noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=400, seed=seed)
+    result = monte_carlo_noisy_expectation(
+        HSMPO(ansatz), OBSERVABLE, noise, n_samples=400, seed=seed
     )
     # The sampled stratum matters, even after folding the observable-only faults.
     assert result.stratum_weights[2] > 0.02
@@ -82,10 +83,13 @@ def test_control_variates_with_coherences_are_unbiased():
     ansatz = _kicked_ising()
     noise = NoiseModel().add(AmplitudeDampingError(0.03)).add(DepolarizingError(0.01))
     exact = _exact(noise, ansatz.circuit, OBSERVABLE)
-    result = HSMPO(ansatz).noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=1500, seed=5)
+    value, error = HSMPO(ansatz).noisy_expectation(
+        OBSERVABLE,
+        noise,
+        method=MonteCarloNoiseSampling(n_samples=1500, seed=5),
+        return_error=True,
     )
-    assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+    assert abs(value - exact) <= 4 * error + 1e-10
 
 
 # -- Evaluation --------------------------------------------------------------------------
@@ -95,13 +99,11 @@ def test_parallel_evaluation_matches_serial():
     ansatz = _kicked_ising()
     noise = NoiseModel().add(AmplitudeDampingError(0.02)).add(DepolarizingError(0.01))
     hsmpo = HSMPO(ansatz)
-    serial = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=200, seed=2)
+    serial = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, n_samples=200, seed=2
     )
-    parallel = hsmpo.noisy_expectation(
-        OBSERVABLE,
-        noise,
-        method=MonteCarloNoiseSampling(n_samples=200, seed=2, n_workers=2),
+    parallel = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, n_samples=200, seed=2, n_workers=2
     )
     assert parallel.mean == pytest.approx(serial.mean, abs=1e-13)
     assert parallel.stderr == pytest.approx(serial.stderr, abs=1e-13)

@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import stim
 from qibo import Circuit, gates
+from utils import monte_carlo_noisy_expectation
 
 import mpstab.models.noise
 from mpstab import HSMPO
@@ -464,11 +465,14 @@ def test_noise_model_matches_densitypauli_matrix(make_ansatz):
     noise.add(CoherentError("ZZ", 0.03), (gates.CZ, gates.CNOT))
     noise.add(CoherentError("X", -0.02), gates.RY, qubits=[0, 2])
 
-    result = HSMPO(ansatz).noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=1500, seed=4)
+    value, error = HSMPO(ansatz).noisy_expectation(
+        OBSERVABLE,
+        noise,
+        method=MonteCarloNoiseSampling(n_samples=1500, seed=4),
+        return_error=True,
     )
     exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
-    assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+    assert abs(value - exact) <= 4 * error + 1e-10
 
 
 def test_noise_model_matches_events():
@@ -488,7 +492,7 @@ def test_noise_model_matches_events():
         n_samples=300,
         seed=1,
     )
-    assert new.mean == pytest.approx(old.mean, abs=1e-12)
+    assert new == pytest.approx(old.mean, abs=1e-12)
 
 
 def test_noise_model_rules():
@@ -537,11 +541,11 @@ def test_noise_model_scaled():
 def test_noisy_expectation_without_noise():
 
     hsmpo = HSMPO(_kicked_ising())
-    result = hsmpo.noisy_expectation(
-        OBSERVABLE, NoiseModel(), method=MonteCarloNoiseSampling()
+    value, error = hsmpo.noisy_expectation(
+        OBSERVABLE, NoiseModel(), method=MonteCarloNoiseSampling(), return_error=True
     )
-    assert result.mean == pytest.approx(hsmpo.expectation(OBSERVABLE), abs=1e-10)
-    assert result.stderr == 0.0
+    assert value == pytest.approx(hsmpo.expectation(OBSERVABLE), abs=1e-10)
+    assert error == 0.0
 
 
 def test_readout_matches_bit_flips_before_measurement():
@@ -561,10 +565,13 @@ def test_readout_matches_bit_flips_before_measurement():
         c * np.real(np.trace(rho @ pauli_matrix(p))) for p, c in observable.items()
     )
 
-    result = HSMPO(circuit).noisy_expectation(
-        observable, noise, method=MonteCarloNoiseSampling(n_samples=1500, seed=2)
+    value, error = HSMPO(circuit).noisy_expectation(
+        observable,
+        noise,
+        method=MonteCarloNoiseSampling(n_samples=1500, seed=2),
+        return_error=True,
     )
-    assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+    assert abs(value - exact) <= 4 * error + 1e-10
 
 
 def test_readout_only_attenuates_terms():
@@ -579,10 +586,8 @@ def test_readout_only_attenuates_terms():
         {"ZZIII": 0.7 * 0.8, "IXIXI": -0.4, "IIYZI": 0.3 * 0.8}
     )
 
-    result = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling()
-    )
-    assert result.mean == pytest.approx(hsmpo.expectation(terms), abs=1e-10)
+    value = hsmpo.noisy_expectation(OBSERVABLE, noise, method=MonteCarloNoiseSampling())
+    assert value == pytest.approx(hsmpo.expectation(terms), abs=1e-10)
     assert noise.scaled(0.5).readout_attenuation(5)[0] == pytest.approx(0.9)
 
     with pytest.raises(ValueError, match="without a gate"):
@@ -592,13 +597,11 @@ def test_readout_only_attenuates_terms():
 def test_parallel_patterns_match_serial():
     hsmpo = HSMPO(_kicked_ising(), max_bond_dimension=4)
     noise = NoiseModel().add(PauliError({"X": 0.01, "Z": 0.02}))
-    serial = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=200, seed=5)
+    serial = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, n_samples=200, seed=5
     )
-    parallel = hsmpo.noisy_expectation(
-        OBSERVABLE,
-        noise,
-        method=MonteCarloNoiseSampling(n_samples=200, seed=5, n_workers=3),
+    parallel = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, n_samples=200, seed=5, n_workers=3
     )
     assert parallel.mean == pytest.approx(serial.mean, abs=1e-12)
     assert parallel.stderr == pytest.approx(serial.stderr, abs=1e-12)
@@ -703,8 +706,8 @@ def test_relaxation_matches_density_matrix(make_ansatz):
     )
     noise.add(AmplitudeDampingError(0.02), (gates.CZ, gates.CNOT))
     noise.add(PauliError({"X": 0.002, "Z": 0.004}))
-    result = HSMPO(ansatz).noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=2000, seed=3)
+    result = monte_carlo_noisy_expectation(
+        HSMPO(ansatz), OBSERVABLE, noise, n_samples=2000, seed=3
     )
     exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
     assert result.stratum_weights[2] > 0.05  # the sampled stratum matters
@@ -720,11 +723,14 @@ def test_random_two_qubit_kraus_matches_density_matrix():
     noise = NoiseModel()
     weak = [np.sqrt(0.97) * np.eye(4)] + [np.sqrt(0.03) * k for k in _random_kraus(rng)]
     noise.add(KrausError(weak), gates.CZ)
-    result = HSMPO(circuit).noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=2000, seed=4)
+    value, error = HSMPO(circuit).noisy_expectation(
+        OBSERVABLE,
+        noise,
+        method=MonteCarloNoiseSampling(n_samples=2000, seed=4),
+        return_error=True,
     )
     exact = _model_expectation_exact(noise, circuit, OBSERVABLE)
-    assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+    assert abs(value - exact) <= 4 * error + 1e-10
 
 
 def test_kraus_validation():
@@ -868,11 +874,14 @@ def test_crosstalk_and_idle_match_density_matrix(make_ansatz):
     noise.add_idle(AmplitudeDampingError(0.01))
     noise.add(StatePreparationError(0.01))
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
-    result = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=2000, seed=5)
+    value, error = hsmpo.noisy_expectation(
+        OBSERVABLE,
+        noise,
+        method=MonteCarloNoiseSampling(n_samples=2000, seed=5),
+        return_error=True,
     )
     exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
-    assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+    assert abs(value - exact) <= 4 * error + 1e-10
 
 
 def test_coherent_twirled():
@@ -942,10 +951,13 @@ def test_asymmetric_readout_matches_confusion_matrices():
     )
     assert folded == pytest.approx(exact, abs=1e-12)
 
-    result = HSMPO(circuit).noisy_expectation(
-        observable, noise, method=MonteCarloNoiseSampling(n_samples=1500, seed=6)
+    value, error = HSMPO(circuit).noisy_expectation(
+        observable,
+        noise,
+        method=MonteCarloNoiseSampling(n_samples=1500, seed=6),
+        return_error=True,
     )
-    assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+    assert abs(value - exact) <= 4 * error + 1e-10
 
 
 def test_causal_cone_drops_unreachable_kraus_locations():
@@ -972,15 +984,18 @@ def test_causal_cone_drops_unreachable_kraus_locations():
 
     # Damping after the last gate on qubits 2, 3 only: exactly noiseless for ZZII.
     late = NoiseModel().add(AmplitudeDampingError(0.3), gates.CNOT, qubits=[2, 3])
-    result = hsmpo.noisy_expectation("ZZII", late, method=MonteCarloNoiseSampling())
+    result = monte_carlo_noisy_expectation(hsmpo, "ZZII", late)
     assert result.n_transitions == 0
     assert result.mean == pytest.approx(hsmpo.expectation("ZZII"), abs=1e-12)
 
-    result = hsmpo.noisy_expectation(
-        "ZZII", noise, method=MonteCarloNoiseSampling(n_samples=3000, seed=12)
+    value, error = hsmpo.noisy_expectation(
+        "ZZII",
+        noise,
+        method=MonteCarloNoiseSampling(n_samples=3000, seed=12),
+        return_error=True,
     )
     exact = _model_expectation_exact(noise, circuit, {"ZZII": 1.0})
-    assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+    assert abs(value - exact) <= 4 * error + 1e-10
 
 
 # -- Folding observable-only faults -----------------------------------------------
@@ -1091,10 +1106,13 @@ def test_folding_matches_density_matrix(kind):
     noise = _noise_models()[kind]
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
     exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
-    result = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=2000, seed=15)
+    value, error = hsmpo.noisy_expectation(
+        OBSERVABLE,
+        noise,
+        method=MonteCarloNoiseSampling(n_samples=2000, seed=15),
+        return_error=True,
     )
-    assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
+    assert abs(value - exact) <= 4 * error + 1e-10
 
 
 # -- First-order stratum by a forward and a backward pass --------------------------
@@ -1106,13 +1124,11 @@ def test_adjoint_first_order_matches_replay_and_density_matrix(kind):
     ansatz = _kicked_ising()
     noise = _noise_models()[kind]
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
-    replay = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=2000, seed=16)
+    replay = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, n_samples=2000, seed=16
     )
-    adjoint = hsmpo.noisy_expectation(
-        OBSERVABLE,
-        noise,
-        method=MonteCarloNoiseSampling(n_samples=2000, seed=16, first_order="adjoint"),
+    adjoint = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, n_samples=2000, seed=16, first_order="adjoint"
     )
     assert adjoint.mean == pytest.approx(replay.mean, abs=1e-10)
     assert adjoint.stderr == pytest.approx(replay.stderr, abs=1e-12)
@@ -1164,18 +1180,19 @@ def test_adjoint_operator_bond_cap():
     ansatz = KickedIsing(nqubits=6, n_steps=3, theta_h=0.8, theta_z=0.3, theta_j=0.4)
     noise = NoiseModel().add(DepolarizingError(0.01))
     observable = {"I" * q + "Z" + "I" * (5 - q): 1.0 for q in range(6)}
-    adjoint = MonteCarloNoiseSampling(n_samples=0, first_order="adjoint")
+    adjoint = dict(n_samples=0, first_order="adjoint")
     engine = QuimbEngine(svd_cutoff=0.0)
     hsmpo = HSMPO(ansatz, tn_engine=engine)
-    full = hsmpo.noisy_expectation(observable, noise, method=adjoint)
-    capped = HSMPO(ansatz, max_bond_dimension=4, tn_engine=engine).noisy_expectation(
-        observable, noise, method=adjoint
+    full = monte_carlo_noisy_expectation(hsmpo, observable, noise, **adjoint)
+    capped = monte_carlo_noisy_expectation(
+        HSMPO(ansatz, max_bond_dimension=4, tn_engine=engine),
+        observable,
+        noise,
+        **adjoint,
     )
     assert full.operator_bond > 4 and full.operator_fidelity == pytest.approx(1.0)
     assert capped.operator_bond == 4 and capped.operator_fidelity < 1.0
-    replay = hsmpo.noisy_expectation(
-        observable, noise, method=MonteCarloNoiseSampling(n_samples=0)
-    )
+    replay = monte_carlo_noisy_expectation(hsmpo, observable, noise, n_samples=0)
     assert full.mean == pytest.approx(replay.mean, abs=1e-10)
 
 
@@ -1183,13 +1200,11 @@ def test_adjoint_falls_back_without_a_site_view():
     ansatz = _kicked_ising()
     noise = NoiseModel().add(DepolarizingError(0.01))
     hsmpo = HSMPO(ansatz, tn_engine=NativeTensorNetworkEngine())
-    replay = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(n_samples=200, seed=21)
+    replay = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, n_samples=200, seed=21
     )
-    adjoint = hsmpo.noisy_expectation(
-        OBSERVABLE,
-        noise,
-        method=MonteCarloNoiseSampling(n_samples=200, seed=21, first_order="adjoint"),
+    adjoint = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, n_samples=200, seed=21, first_order="adjoint"
     )
     assert adjoint.mean == replay.mean
     assert np.isnan(adjoint.operator_fidelity)
@@ -1264,10 +1279,8 @@ def test_control_variates_match_density_matrix(kind):
     noise = _noise_models()[kind]
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
     exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
-    result = hsmpo.noisy_expectation(
-        OBSERVABLE,
-        noise,
-        method=MonteCarloNoiseSampling(n_samples=2000, seed=23, first_order="adjoint"),
+    result = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, n_samples=2000, seed=23, first_order="adjoint"
     )
     assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
     # The residuals vary less than the samples themselves.
@@ -1281,16 +1294,16 @@ def test_target_stderr_draws_what_it_needs():
     exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
     options = dict(n_samples=3000, seed=24)
 
-    loose = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(target_stderr=1.0, **options)
+    loose = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, target_stderr=1.0, **options
     )
     assert loose.n_samples == PILOT_SAMPLES
-    tight = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(target_stderr=1e-9, **options)
+    tight = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, target_stderr=1e-9, **options
     )
     assert tight.n_samples == 3000
-    middle = hsmpo.noisy_expectation(
-        OBSERVABLE, noise, method=MonteCarloNoiseSampling(target_stderr=5e-4, **options)
+    middle = monte_carlo_noisy_expectation(
+        hsmpo, OBSERVABLE, noise, target_stderr=5e-4, **options
     )
     assert PILOT_SAMPLES < middle.n_samples < 3000
     assert middle.stderr == pytest.approx(5e-4, rel=0.5)
@@ -1314,7 +1327,9 @@ def test_noise_mpo_matches_density_matrix(make_ansatz, kind):
     ansatz = make_ansatz()
     noise = _noise_models()[kind]
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
-    result = hsmpo.noisy_expectation(OBSERVABLE, noise, method=NoiseMPO())
+    result = noise_mpo_expectation(
+        compile_noise(hsmpo, noise.events(ansatz.circuit)), OBSERVABLE
+    )
     exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
     assert result.mean == pytest.approx(exact, abs=1e-8)
     assert result.stderr == 0 and result.n_samples == 0
@@ -1400,12 +1415,10 @@ def test_mpo_truncation_error_bounds_the_error(split, theta_j):
     observable = {"IIZZII": 0.7, "XIIIII": -0.3}
     exact = _model_expectation_exact(noise, ansatz.circuit, observable)
     for bond in (2, 4, 8, None):
-        result = HSMPO(ansatz, max_bond_dimension=bond).noisy_expectation(
-            observable, noise, method=NoiseMPO(split=split)
+        value, error = HSMPO(ansatz, max_bond_dimension=bond).noisy_expectation(
+            observable, noise, method=NoiseMPO(split=split), return_error=True
         )
-        assert result.stderr == 0.0
-        assert result.total_error == result.truncation_error
-        assert abs(result.mean - exact) <= result.truncation_error
+        assert abs(value - exact) <= error
 
 
 # -- Forward density matrix, meeting in the middle, removals ------------------------
@@ -1418,13 +1431,11 @@ def test_split_passes_match_density_matrix(kind):
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
     exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
     for split in (0.3, 0.5, 1.0):
-        result = hsmpo.noisy_expectation(
-            OBSERVABLE, noise, method=NoiseMPO(split=split)
-        )
+        value = hsmpo.noisy_expectation(OBSERVABLE, noise, method=NoiseMPO(split=split))
         # Even at cutoff 0 the backends drop singular values below roundoff,
         # s / s_max ~ 1e-7 (linalg.base._numerical_rank): harmless for an
         # operator, but a nearly pure density matrix keeps real weight there.
-        assert result.mean == pytest.approx(exact, abs=1e-7)
+        assert value == pytest.approx(exact, abs=1e-7)
 
 
 def _shifted(circuit, gate, shift):
@@ -1500,14 +1511,14 @@ def test_hsmpo_noisy_gradient_with_readout():
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
     (gradient,) = hsmpo.noisy_gradient([OBSERVABLE], noise, coefficients=True)
     value = hsmpo.noisy_expectation(OBSERVABLE, noise)
-    assert gradient.mean == pytest.approx(value.mean, abs=1e-12)
+    assert gradient.mean == pytest.approx(value, abs=1e-12)
     events = noise.events(ansatz.circuit)
     assert all(0 <= e < len(events) for e in gradient.removals)
     # Each term's value carries its readout error.
     assert set(gradient.coefficients) == set(OBSERVABLE)
     for pauli in OBSERVABLE:
         alone = hsmpo.noisy_expectation(pauli, noise)
-        assert gradient.coefficients[pauli] == pytest.approx(alone.mean, abs=1e-7)
+        assert gradient.coefficients[pauli] == pytest.approx(alone, abs=1e-7)
 
 
 # -- Gradients with respect to every noise parameter ------------------------------

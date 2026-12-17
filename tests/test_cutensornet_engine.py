@@ -18,7 +18,7 @@ import pickle
 import numpy as np
 import pytest
 from qibo import Circuit, gates
-from utils import small_entangled_circuit
+from utils import monte_carlo_noisy_expectation, small_entangled_circuit
 
 from mpstab import HQSMPO, HSMPO
 from mpstab.engines import CuTensorNetEngine, QuimbEngine, SiteMPO, SiteMPS
@@ -247,7 +247,7 @@ def test_noisy_expectation_with_transitions(make_engine):
     result = model.noisy_expectation(
         observable, noise, method=MonteCarloNoiseSampling(n_samples=50, seed=1)
     )
-    assert result.mean == pytest.approx(expected.mean, abs=1e-10)
+    assert result == pytest.approx(expected, abs=1e-10)
 
 
 def test_copies_are_independent(make_engine):
@@ -357,11 +357,11 @@ def test_noisy_expectation_on_spawned_workers():
         ansatz, functools.partial(CuTensorNetEngine, cuquantum=_NUMPY_CUQUANTUM)
     )
     noise = NoiseModel().add(DepolarizingError(0.05))
-    expected = reference.noisy_expectation(
-        "ZZZZ", noise, method=MonteCarloNoiseSampling(n_samples=20, seed=2)
+    expected = monte_carlo_noisy_expectation(
+        reference, "ZZZZ", noise, n_samples=20, seed=2
     )
     assert expected.n_patterns > 1  # so there is work to split across workers
-    result = model.noisy_expectation(
-        "ZZZZ", noise, method=MonteCarloNoiseSampling(n_samples=20, seed=2, n_workers=2)
+    result = monte_carlo_noisy_expectation(
+        model, "ZZZZ", noise, n_samples=20, seed=2, n_workers=2
     )
     assert result.mean == pytest.approx(expected.mean, abs=1e-10)

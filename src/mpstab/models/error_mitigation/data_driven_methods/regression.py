@@ -109,11 +109,12 @@ def noisy_value(
         amplification: ``"scale"`` or ``"fold"``, as in
             :func:`~mpstab.models.error_mitigation.vncdr`.
     """
-    return float(_noisy_result(hsmpo, observable, noise, level, amplification).mean)
+    value, _ = _noisy_result(hsmpo, observable, noise, level, amplification)
+    return float(value)
 
 
 def _noisy_result(hsmpo, observable, noise, level, amplification):
-    """:func:`noisy_value`, as the full :class:`~mpstab.models.noise.NoisyExpectation`."""
+    """:func:`noisy_value` and its estimated error."""
     if amplification == "fold" and level != 1:
         hsmpo = HSMPO(
             fold_circuit(hsmpo.ansatz.circuit, level),
@@ -128,7 +129,7 @@ def _noisy_result(hsmpo, observable, noise, level, amplification):
             f"Unknown amplification {amplification!r}, expected 'scale' or 'fold'."
         )
     return hsmpo.noisy_expectation(
-        observable=observable, noise=noise, method=NoiseMPO()
+        observable=observable, noise=noise, method=NoiseMPO(), return_error=True
     )
 
 
@@ -212,11 +213,11 @@ def _evaluate(
     noisy, error = [], []
     for level in levels or (None,):
         if isinstance(noise, NoiseModel):
-            result = _noisy_result(
+            value, value_error = _noisy_result(
                 hsmpo, observable, noise, 1 if level is None else level, amplification
             )
-            noisy.append(float(result.mean))
-            error.append(float(result.total_error))
+            noisy.append(float(value))
+            error.append(float(value_error))
         else:
             full = hsmpo.initial_state + hsmpo.ansatz.circuit
             value = noise(full) if level is None else noise(full, level)

@@ -10,7 +10,11 @@ import numpy as np
 import pytest
 from qibo import Circuit, gates
 from qibo.quantum_info import meyer_wallach_entanglement
-from utils import expectation_with_qibo, small_entangled_circuit
+from utils import (
+    expectation_with_qibo,
+    monte_carlo_noisy_expectation,
+    small_entangled_circuit,
+)
 
 from mpstab import HSMPO
 from mpstab.engines import (
@@ -58,11 +62,15 @@ def test_noisy_expectation_matches_quimb():
     ansatz = KickedIsing(nqubits=5)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
-    quimb = HSMPO(ansatz).noisy_expectation(
-        observable, noise, method=MonteCarloNoiseSampling(n_samples=200, seed=9)
+    quimb = monte_carlo_noisy_expectation(
+        HSMPO(ansatz), observable, noise, n_samples=200, seed=9
     )
-    native = HSMPO(ansatz, tn_engine=NativeTensorNetworkEngine()).noisy_expectation(
-        observable, noise, method=MonteCarloNoiseSampling(n_samples=200, seed=9)
+    native = monte_carlo_noisy_expectation(
+        HSMPO(ansatz, tn_engine=NativeTensorNetworkEngine()),
+        observable,
+        noise,
+        n_samples=200,
+        seed=9,
     )
     assert native.n_patterns == quimb.n_patterns
     assert native.mean == pytest.approx(quimb.mean, abs=1e-10)
@@ -92,11 +100,15 @@ def test_noise_with_native_stabilizers_matches_stim():
     ansatz = KickedIsing(nqubits=5)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
-    stim = HSMPO(ansatz).noisy_expectation(
-        observable, noise, method=MonteCarloNoiseSampling(n_samples=200, seed=9)
+    stim = monte_carlo_noisy_expectation(
+        HSMPO(ansatz), observable, noise, n_samples=200, seed=9
     )
-    native = HSMPO(ansatz, stab_engine=NativeStabilizersEngine()).noisy_expectation(
-        observable, noise, method=MonteCarloNoiseSampling(n_samples=200, seed=9)
+    native = monte_carlo_noisy_expectation(
+        HSMPO(ansatz, stab_engine=NativeStabilizersEngine()),
+        observable,
+        noise,
+        n_samples=200,
+        seed=9,
     )
     assert native.n_patterns == stim.n_patterns
     assert native.mean == pytest.approx(stim.mean, abs=1e-10)

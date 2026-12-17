@@ -64,17 +64,20 @@ def main():
     for p in NOISE_STRENGTHS:
         noise = noise_model(p)
         # Deterministic: every noise channel applied to matrix product operators.
-        mpo = surrogate.noisy_expectation(observable=OBSERVABLE, noise=noise)
+        mpo, mpo_error = surrogate.noisy_expectation(
+            observable=OBSERVABLE, noise=noise, return_error=True
+        )
         # An average over realizations of the noise.
-        monte_carlo = surrogate.noisy_expectation(
+        monte_carlo, monte_carlo_error = surrogate.noisy_expectation(
             observable=OBSERVABLE,
             noise=noise,
             method=MonteCarloNoiseSampling(n_samples=N_SAMPLES, seed=0),
+            return_error=True,
         )
         exact = exact_noisy_expectation(circuit, noise, OBSERVABLE)
         print(
-            f"{p:>6} | {mpo.mean:+.5f} +- {mpo.total_error:.1e} | "
-            f"{monte_carlo.mean:+.5f} +- {monte_carlo.stderr:.1e}    | {exact:+.5f}"
+            f"{p:>6} | {mpo:+.5f} +- {mpo_error:.1e} | "
+            f"{monte_carlo:+.5f} +- {monte_carlo_error:.1e}    | {exact:+.5f}"
         )
 
 

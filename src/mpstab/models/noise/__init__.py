@@ -6,11 +6,12 @@ Build a :class:`NoiseModel` with :meth:`NoiseModel.add`, as in qibo, then call
     noise_model = NoiseModel()
     noise_model.add(DepolarizingError(1e-3))
     noise_model.add(PauliError({"ZZ": 5e-4}), gates.CNOT)
-    result = hs.noisy_expectation(observable="ZIIZ", noise=noise_model)
-    result = hs.noisy_expectation(
+    value = hs.noisy_expectation(observable="ZIIZ", noise=noise_model)
+    value, error = hs.noisy_expectation(
         observable="ZIIZ",
         noise=noise_model,
         method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
+        return_error=True,
     )
 
 :meth:`~mpstab.HSMPO.noisy_gradient` adds the derivatives with respect to the

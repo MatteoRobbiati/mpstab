@@ -26,10 +26,11 @@ Two methods compute the noisy value, each with its own options:
 - :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every gate and
   every noise channel exactly to matrix product operators. It is
   deterministic; its only error is their truncation to ``max_bond_dimension``,
-  estimated by ``truncation_error``.
+  which ``return_error=True`` estimates.
 - :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over
   realizations of the noise, each a noiseless circuit computed exactly, with
-  no shots. Its error is the statistical ``stderr``.
+  no shots. Its error, which ``return_error=True`` also returns, is mostly
+  statistical.
 
 ``NoiseMPO(split=...)`` sets where the two halves of its computation meet.
 The noisy density matrix is carried forward from the initial state through
@@ -117,25 +118,31 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
     noise.add(ReadoutError(0.01, 0.03))                      # 1 -> 0 likelier
 
     # Deterministic, with NoiseMPO by default:
-    result = surrogate.noisy_expectation(observable="ZIIZ", noise=noise)
-    print(f"noiseless {surrogate.expectation('ZIIZ'):+.4f}")
-    print(f"noisy     {result.mean:+.4f} +- {result.total_error:.1e}")
+    value, error = surrogate.noisy_expectation(
+        observable="ZIIZ", noise=noise, return_error=True
+    )
+    print(f"noiseless {surrogate.expectation(observable='ZIIZ'):+.4f}")
+    print(f"noisy     {value:+.4f} +- {error:.1e}")
 
     # Where the backward observable meets the forward density matrix:
     # the same value, keep the split with the smaller truncation error.
     for split in (0.0, 0.5):
-        result = surrogate.noisy_expectation(
-            observable="ZIIZ", noise=noise, method=NoiseMPO(split=split)
+        value, error = surrogate.noisy_expectation(
+            observable="ZIIZ",
+            noise=noise,
+            method=NoiseMPO(split=split),
+            return_error=True,
         )
-        print(f"split {split}: {result.mean:+.4f} +- {result.truncation_error:.1e}")
+        print(f"split {split}: {value:+.4f} +- {error:.1e}")
 
     # The same value as an average over realizations of the noise:
-    result = surrogate.noisy_expectation(
+    value, error = surrogate.noisy_expectation(
         observable="ZIIZ",
         noise=noise,
         method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
+        return_error=True,
     )
-    print(f"sampled   {result.mean:+.4f} +- {result.stderr:.1e}")
+    print(f"sampled   {value:+.4f} +- {error:.1e}")
 
     # Derivatives, and the change when each error is removed:
     (gradient,) = surrogate.noisy_gradient(observables=["ZIIZ"], noise=noise)

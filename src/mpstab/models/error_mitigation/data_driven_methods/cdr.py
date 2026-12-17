@@ -57,7 +57,7 @@ def cdr(
             seed=0,
         )
         noisy = HSMPO(ansatz).noisy_expectation(observable="ZZII", noise=noise_model)
-        mitigated = noise_map(noisy.mean)
+        mitigated = noise_map(noisy)
 
     Args:
         ansatz: the circuit to mitigate.

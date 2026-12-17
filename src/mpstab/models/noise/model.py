@@ -734,8 +734,10 @@ class NoiseModel:
 
         hs = HSMPO(KickedIsing(nqubits=4, n_steps=1, theta_h=0.7))
         ideal = hs.expectation("ZIIZ")
-        noisy = hs.noisy_expectation(observable="ZIIZ", noise=noise)
-        print(f"{ideal:+.4f} -> {noisy.mean:+.4f} +- {noisy.total_error:.4f}")
+        noisy, error = hs.noisy_expectation(
+            observable="ZIIZ", noise=noise, return_error=True
+        )
+        print(f"{ideal:+.4f} -> {noisy:+.4f} +- {error:.4f}")
     """
 
     rules: list[_Rule] = field(default_factory=list)

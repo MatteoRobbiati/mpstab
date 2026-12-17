@@ -527,28 +527,30 @@ class HSMPO:
         observable: Observable,
         noise,
         method: NoiseMPO | MonteCarloNoiseSampling = NoiseMPO(),
+        return_error: bool = False,
     ):
         """
-        Expectation value of ``observable`` on the circuit with ``noise``.
+        Expectation value of ``observable`` on the circuit with ``noise``, the
+        noisy counterpart of :meth:`expectation`.
 
         Two methods, each with its own options:
 
         - :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every
           gate and every noise channel exactly to matrix product operators.
           It is deterministic; its only error is their truncation to
-          :attr:`max_bond_dimension`, estimated by ``truncation_error``. Its
-          ``split`` sets where the observable, carried backward, meets the
-          density matrix, carried forward: ``0`` carries the observable alone
-          and is the safe default, ``0.5`` can need a smaller bond on deep
-          circuits (see :class:`~mpstab.models.noise.NoiseMPO`).
+          :attr:`max_bond_dimension`. Its ``split`` sets where the
+          observable, carried backward, meets the density matrix, carried
+          forward: ``0`` carries the observable alone and is the safe
+          default, ``0.5`` can need a smaller bond on deep circuits (see
+          :class:`~mpstab.models.noise.NoiseMPO`).
         - :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over
           realizations of the noise: each set of Pauli faults only flips the
           signs of some dressed-rotation angles, so the noisy value is an
           average of noiseless HSMPO values, those with zero and one fault
-          summed exactly and those with more sampled. Its error is the
-          statistical ``stderr``. A general channel, such as amplitude
-          damping, adds transition amplitudes between two sign patterns, one
-          for the ket and one for the bra.
+          summed exactly and those with more sampled. Its error is mostly
+          statistical. A general channel, such as amplitude damping, adds
+          transition amplitudes between two sign patterns, one for the ket
+          and one for the bra.
 
         Both keep only the rotations and errors in the observable's light
         cone, which is exact, and fold readout errors into the observable's
@@ -561,12 +563,17 @@ class HSMPO:
             method: :class:`~mpstab.models.noise.NoiseMPO` or
                 :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, with
                 the options of that method.
+            return_error: also return the estimated error of the value: the
+                truncation error of the MPOs and, with
+                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, the
+                statistical standard error, in quadrature.
 
         Returns:
-            :class:`~mpstab.models.noise.NoisyExpectation`, with the value in
-            ``mean`` and the error to compare against in ``total_error``: the
-            statistical ``stderr`` and the ``truncation_error`` of the MPOs in
-            quadrature.
+            The noisy expectation value, or ``(value, error)`` with
+            ``return_error``. The full report of each method, with the
+            statistical and truncation errors apart, comes from
+            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and
+            :func:`~mpstab.models.noise.mc_noise_estimator.noisy_expectation`.
 
         Example::
 
@@ -582,15 +589,14 @@ class HSMPO:
             hs = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))
             noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
 
-            result = hs.noisy_expectation(observable="ZIIZ", noise=noise_model)
-            print(result.mean, result.total_error)
+            value = hs.noisy_expectation(observable="ZIIZ", noise=noise_model)
 
-            result = hs.noisy_expectation(
+            value, error = hs.noisy_expectation(
                 observable="ZIIZ",
                 noise=noise_model,
                 method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
+                return_error=True,
             )
-            print(result.mean, result.stderr)
         """
         if self.frame != "full":
             raise ValueError(
@@ -615,7 +621,10 @@ class HSMPO:
             raise TypeError(
                 f"method={method!r}: use NoiseMPO(...) or MonteCarloNoiseSampling(...)."
             )
-        return replace(result, mean=result.mean + constant)
+        value = result.mean + constant
+        if return_error:
+            return value, result.total_error
+        return value
 
     def noisy_gradient(
         self, observables: list[Observable], noise, coefficients: bool = False

@@ -128,16 +128,17 @@ noise.add(DepolarizingError(0.01), gates.CNOT)
 noise.add(ReadoutError(0.01, 0.03))
 
 # Deterministic: every noise channel applied to matrix product operators
-result = surrogate.noisy_expectation(observable="ZIIZ", noise=noise)
-print(f"{result.mean:+.4f} ± {result.total_error:.1e}")
+value = surrogate.noisy_expectation(observable="ZIIZ", noise=noise)
+print(f"{value:+.4f}")
 
-# Monte Carlo: an average over realizations of the noise
-result = surrogate.noisy_expectation(
+# Monte Carlo: an average over realizations of the noise, with its error
+value, error = surrogate.noisy_expectation(
     observable="ZIIZ",
     noise=noise,
     method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
+    return_error=True,
 )
-print(f"{result.mean:+.4f} ± {result.stderr:.1e}")
+print(f"{value:+.4f} ± {error:.1e}")
 ```
 
 </details>
