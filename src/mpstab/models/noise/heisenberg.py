@@ -52,11 +52,33 @@ class NoiseMPO:
     :attr:`~mpstab.models.noise.NoisyExpectation.truncation_error`.
 
     Attributes:
-        split: fraction of the rotation chain the noisy density matrix covers
-            forward before it meets the observable, which covers the rest
-            backward. ``0`` carries the observable alone. ``0.5`` halves the
-            depth each one sees, which can keep both bonds smaller on deep
-            circuits; ``truncation_error`` tells which one needs less.
+        split: where the two halves of the computation meet, as a fraction
+            of the rotation chain. The noisy density matrix is carried
+            forward from the initial state through the first ``split`` of the
+            chain, the observable backward through the rest, and the value is
+            the trace of their product. Every split gives the same value up
+            to truncation; they differ in the bond dimension they need.
+
+            - ``0``, the default, carries the observable alone, in the
+              Heisenberg picture. Its MPO starts as a few Pauli strings and
+              grows only inside the observable's light cone, so local
+              observables and shallow cones keep it small, and the noise
+              damps it further. It never has to hold the state, which makes
+              it the safe choice.
+            - ``0.5`` halves the depth each MPO crosses. On deep circuits the
+              observable's MPO grows with the depth it crosses, and two
+              half-depth MPOs can need a smaller bond than one full-depth
+              MPO. The price is the density matrix: for a nearly pure state
+              it needs about the square of the state's bond dimension. So
+              this loses when the state becomes entangled early and the noise
+              is weak, as on narrow, deep circuits with Clifford two-qubit
+              couplings.
+            - ``1`` carries the density matrix alone, in the Schrödinger
+              picture.
+
+            To choose on a given circuit, run both at the same
+            ``max_bond_dimension`` and keep the one with the smaller
+            ``truncation_error``.
     """
 
     split: float = 0.0
@@ -80,9 +102,9 @@ def heisenberg_expectation(
             :func:`~mpstab.hamiltonians.pauli_terms` accepts.
         split: fraction of the rotation chain the density matrix covers
             forward before it meets the observable, which covers the rest
-            backward. ``0`` is the Heisenberg picture alone, ``1`` the
-            Schrödinger picture alone. Splitting pays off when the bond
-            dimension of either grows with the depth it covers.
+            backward: ``0`` is the Heisenberg picture alone, ``1`` the
+            Schrödinger picture alone. :class:`NoiseMPO` explains how to
+            choose it.
 
     Returns:
         A :class:`~mpstab.models.noise.NoisyExpectation` with ``stderr``

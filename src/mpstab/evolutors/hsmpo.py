@@ -536,7 +536,11 @@ class HSMPO:
         - :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every
           gate and every noise channel exactly to matrix product operators.
           It is deterministic; its only error is their truncation to
-          :attr:`max_bond_dimension`, estimated by ``truncation_error``.
+          :attr:`max_bond_dimension`, estimated by ``truncation_error``. Its
+          ``split`` sets where the observable, carried backward, meets the
+          density matrix, carried forward: ``0`` carries the observable alone
+          and is the safe default, ``0.5`` can need a smaller bond on deep
+          circuits (see :class:`~mpstab.models.noise.NoiseMPO`).
         - :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over
           realizations of the noise: each set of Pauli faults only flips the
           signs of some dressed-rotation angles, so the noisy value is an

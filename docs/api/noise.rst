@@ -31,6 +31,29 @@ Two methods compute the noisy value, each with its own options:
   realizations of the noise, each a noiseless circuit computed exactly, with
   no shots. Its error is the statistical ``stderr``.
 
+``NoiseMPO(split=...)`` sets where the two halves of its computation meet.
+The noisy density matrix is carried forward from the initial state through
+the first ``split`` of the rotation chain, the observable backward through
+the rest, and the value is the trace of their product. Every split gives the
+same value up to truncation; they differ in the bond dimension they need:
+
+- ``split=0``, the default, carries the observable alone, in the Heisenberg
+  picture. Its MPO starts as a few Pauli strings and grows only inside the
+  observable's light cone, so local observables and shallow cones keep it
+  small, and the noise damps it further. It never has to hold the state,
+  which makes it the safe choice.
+- ``split=0.5`` halves the depth each MPO crosses. On deep circuits the
+  observable's MPO grows with the depth it crosses, and two half-depth MPOs
+  can need a smaller bond than one full-depth MPO. The price is the density
+  matrix: for a nearly pure state it needs about the square of the state's
+  bond dimension. So this loses when the state becomes entangled early and
+  the noise is weak, as on narrow, deep circuits with Clifford two-qubit
+  couplings.
+- ``split=1`` carries the density matrix alone, in the Schrödinger picture.
+
+To choose on a given circuit, run both at the same ``max_bond_dimension`` and
+keep the one with the smaller ``truncation_error``, as in the example below.
+
 :meth:`~mpstab.HSMPO.noisy_gradient` gives, from the same matrix product
 operators, the derivative with respect to every gate angle and every noise
 parameter, and the change when each error is removed.
@@ -67,6 +90,7 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
         DepolarizingError,
         MonteCarloNoiseSampling,
         NoiseModel,
+        NoiseMPO,
         PauliError,
         ReadoutError,
         StatePreparationError,
@@ -96,6 +120,14 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
     result = surrogate.noisy_expectation(observable="ZIIZ", noise=noise)
     print(f"noiseless {surrogate.expectation('ZIIZ'):+.4f}")
     print(f"noisy     {result.mean:+.4f} +- {result.total_error:.1e}")
+
+    # Where the backward observable meets the forward density matrix:
+    # the same value, keep the split with the smaller truncation error.
+    for split in (0.0, 0.5):
+        result = surrogate.noisy_expectation(
+            observable="ZIIZ", noise=noise, method=NoiseMPO(split=split)
+        )
+        print(f"split {split}: {result.mean:+.4f} +- {result.truncation_error:.1e}")
 
     # The same value as an average over realizations of the noise:
     result = surrogate.noisy_expectation(
