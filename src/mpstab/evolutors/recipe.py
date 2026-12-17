@@ -117,8 +117,9 @@ _VARIANCES = ("best", "pauli", "shadows", "biased_shadows")
 _CLASSICAL_CHECKS = ("telescopic", "forward", "bounds")
 
 #: The default ``classical_safety`` of each check. The telescopic error of the
-#: corrected value already carries a margin (it stayed within 0.94 of the
-#: estimate on held-out circuits), so it is held to ``epsilon`` itself; the
+#: corrected value already carries a margin (it stayed within 0.43 of the
+#: estimate on every cut of the circuits checked), so it is held to
+#: ``epsilon`` itself; the
 #: forward check's ``|<O>_chi - <O>_{chi/2}|`` measures the error only roughly
 #: and keeps half of it. ``"bounds"`` uses no estimate.
 _DEFAULT_SAFETY = {"telescopic": 1.0, "forward": 0.5, "bounds": 0.5}

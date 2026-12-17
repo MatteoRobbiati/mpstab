@@ -391,14 +391,14 @@ def test_scan_rejects_an_unknown_frame():
 
 def test_recipe_takes_the_better_frame():
     # At chi = 4 the full frame's best classical cut has a robust estimate of
-    # 2.4e-2, the local frame's 1.3e-2 (true error 2.4e-3): at epsilon =
-    # 1.8e-2 only the local one is within epsilon.
+    # 4.0e-2, the local frame's 1.9e-2 (true error of its corrected value
+    # 1.7e-4): at epsilon = 2.5e-2 only the local one is within epsilon.
     circuit, observable = _twelve_qubits(0.3)
     model = _model(circuit, 4)
-    full = model.recipe(observable, epsilon=1.8e-2, clifford_frame="full")
+    full = model.recipe(observable, epsilon=2.5e-2, clifford_frame="full")
     assert full.verdict != "classical"
     assert full.telescopic_local is None
-    auto = model.recipe(observable, epsilon=1.8e-2)
+    auto = model.recipe(observable, epsilon=2.5e-2)
     assert auto.verdict == "classical" and auto.certified is False
     assert auto.classical_method == "telescopic"
     assert auto.classical_frame == "local"
@@ -450,7 +450,8 @@ def test_crossing_vanishes_without_truncation():
     circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
     scan = _model(circuit, 64).telescopic_scan("IIIZII")
     assert np.all(scan.crossing_errors == 0)
-    assert np.array_equal(scan.robust_errors, scan.conservative_errors)
+    assert np.all(scan.second_order_errors < 1e-12)
+    assert np.allclose(scan.robust_errors, scan.conservative_errors, atol=1e-12)
     assert np.allclose(scan.tail_fidelity, 1)
 
 
@@ -598,3 +599,48 @@ def test_multi_term_truncated_tail_folds_the_rotations_it_skipped():
     assert scan.tail_truncated.any()
     exact = _exact_observable(circuit, observable, 10)
     assert np.allclose(scan.values + scan.signed_errors, exact, atol=1e-9)
+
+
+def _near_clifford(nqubits, depth, seed):
+    rng = np.random.default_rng(seed)
+    circuit = Circuit(nqubits)
+    for layer in range(depth):
+        for qubit in range(nqubits):
+            circuit.add([gates.H, gates.S, gates.I][rng.integers(3)](qubit))
+            circuit.add(gates.RZ(qubit, rng.normal(0, 0.25)))
+        for qubit in range(layer % 2, nqubits - 1, 2):
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+    return circuit
+
+
+def _causal_cone_exact(circuit, pauli):
+    """<pauli> from the gates in its backward causal cone, on those qubits."""
+    cone = {qubit for qubit, letter in enumerate(pauli) if letter != "I"}
+    kept = []
+    for gate in reversed(circuit.queue):
+        if set(gate.qubits) & cone:
+            cone |= set(gate.qubits)
+            kept.append(gate)
+    order = sorted(cone)
+    remap = {qubit: index for index, qubit in enumerate(order)}
+    small = Circuit(len(order))
+    for gate in reversed(kept):
+        small.add(gate.on_qubits(remap))
+    return _exact(small, "".join(pauli[qubit] for qubit in order))
+
+
+def test_robust_errors_cover_a_collapsed_scan():
+    # 36 qubits at chi = 2: head and tail each lose a little weight, the
+    # split is ~0 at every cut while <O> = 6.7e-3, and at k = 23 the jumps and
+    # the crossing term add up to 1e-5. Only the second-order term, head
+    # error against tail error at the cut, covers it.
+    circuit = _near_clifford(36, 6, seed=61)
+    observable = "I" * 17 + "ZXZ" + "I" * 16
+    exact = _causal_cone_exact(circuit, observable)
+    assert abs(exact) > 5e-3
+    scan = _model(circuit, 2).telescopic_scan(observable, frame="full")
+    corrected = np.abs(exact - scan.corrected_values)
+    assert np.max(corrected) > 5e-3
+    assert np.min(scan.conservative_errors + scan.crossing_errors) < 1e-4
+    assert np.all(corrected <= scan.robust_errors)
+    assert scan.best_error > np.abs(exact - scan.best_value)

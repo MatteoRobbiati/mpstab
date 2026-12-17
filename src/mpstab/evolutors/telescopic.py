@@ -57,7 +57,11 @@ head's squared norm, string ``j``'s fold fidelity). It vanishes where the
 truncations of the two sides do not interleave, which is where the
 first-order estimate holds. ``robust_errors`` adds it to the conservative
 estimate: looser, typically by an order of magnitude, but covering the cuts
-where head and tail truncations interleave.
+where head and tail truncations interleave. It also adds
+``second_order_errors``, ``2 sqrt(1 - F_head(m)) sum_j |c_j| sqrt(1 - F_j(m))``,
+the head error against the tail error at the cut itself, which no jump sees:
+where both sides lose a little weight the split can collapse with vanishing
+jumps.
 Jumps are computed only at steps that lose weight, so an untruncated chain
 costs two sweeps and ``M + 1`` contractions. The ``pre`` objects are never
 built: both jumps need only ``<psi| R^dag O R |psi>`` with ``psi`` and ``O`` the
@@ -304,10 +308,29 @@ class TelescopicScan:
         return crossing
 
     @property
+    def second_order_errors(self) -> np.ndarray:
+        """
+        ``2 sqrt(1 - F_head(m)) sum_j |c_j| sqrt(1 - F_j(m))``: the residual
+        the jumps cannot see at all, even where the truncations do not
+        interleave. With every jump measured against the other side's capped
+        object, ``<O> - v_m - signed_m = <psi|dO|psi> - <phi_m|dO|phi_m>``,
+        ``dO`` the error of the capped tail ``O_m``: a head error against a
+        tail error. Both sides can drift a little each, with jumps that
+        vanish, while the split collapses: on a 36-qubit chain at chi = 2,
+        ``<O> = 6.7e-3`` and ``v_m ~ 0`` at every cut, with jumps and
+        crossing below 1e-5.
+        """
+        head = np.sqrt(np.clip(1 - np.asarray(self.head_fidelity), 0, 1))
+        tails = np.sqrt(np.clip(1 - np.asarray(self.tail_fidelity, dtype=float), 0, 1))
+        weights = np.asarray(self.term_weights, dtype=float)[:, None]
+        return 2 * head * np.sum(weights * tails, axis=0)
+
+    @property
     def robust_errors(self) -> np.ndarray:
-        """``conservative_errors + crossing_errors``: the estimate that also
-        covers the cuts where head and tail truncations interleave."""
-        return self.conservative_errors + self.crossing_errors
+        """``conservative_errors + crossing_errors + second_order_errors``:
+        the estimate that also covers the cuts where head and tail
+        truncations interleave, and the residual no jump sees."""
+        return self.conservative_errors + self.crossing_errors + self.second_order_errors
 
     @cached_property
     def robust_tail_bias(self) -> np.ndarray:
@@ -370,12 +393,10 @@ class TelescopicScan:
         """``v_m + signed_errors``: each split with its jumps put back, the
         first-order estimate of ``<O>``, exact where one side is exact.
         Elsewhere it misses by a second-order residual; where a head and a
-        tail jump remove the same component it counts it twice. Like
-        ``robust_errors`` for the raw split, this is measured, not proved:
-        against exact values (~1800 cases to tune, ~1500 held out) the
-        residual stayed below ``robust_errors`` at every cut, at most 0.94 of
-        it, while the raw split exceeded it at a few hundred cuts, by up to
-        1.1x."""
+        tail jump remove the same component it counts it twice. That it stays
+        within ``robust_errors`` is measured, not proved: against exact
+        values (~1800 cases to tune, ~1500 held out at 12-16 qubits, ~570 at
+        36) the residual stayed below 0.43 of it at every cut."""
         return self.values + self.signed_errors
 
     @property
