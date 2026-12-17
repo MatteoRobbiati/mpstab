@@ -153,7 +153,10 @@ the MPS needs a larger bond dimension than the plain circuit's state would.
   cannot win. The choice is in ``last_frame``.
 
 All three give the same values without truncation; they differ in how much
-bond dimension, and so how much time, a given accuracy costs::
+bond dimension, and so how much time, a given accuracy costs. The example asks
+for ``method="mps_evolution"``, the truncated MPS whose fidelity it compares;
+by default an expectation value that would be truncated is contracted exactly
+instead, see :doc:`exact_light_cone_contraction`::
 
     from qibo import Circuit, gates
     from mpstab import HSMPO
@@ -169,7 +172,9 @@ bond dimension, and so how much time, a given accuracy costs::
 
     for frame in ("full", "local", "auto"):
         simulator = HSMPO(circuit, max_bond_dimension=8, clifford_frame=frame)
-        value, fidelity = simulator.expectation(zbar, return_fidelity=True)
+        value, fidelity = simulator.expectation(
+            zbar, return_fidelity=True, method="mps_evolution"
+        )
         print(frame, simulator.last_frame, round(value, 6), round(fidelity, 6))
 
 Noisy expectation values place the noise on the circuit's own gates, so they

@@ -92,7 +92,7 @@ def test_auto_picks_local_when_cliffords_entangle():
     # over many sites and overflow the bond cap, in the local one they do not.
     zbar = {"I" * q + "Z" + "I" * (9 - q): 0.1 for q in range(10)}
     hsmpo = HSMPO(kicked_ising(10, 4, 0.3), max_bond_dimension=8, clifford_frame="auto")
-    _, fidelity = hsmpo.expectation(zbar, return_fidelity=True)
+    _, fidelity = hsmpo.expectation(zbar, return_fidelity=True, method="mps_evolution")
     assert hsmpo.last_frame == "local"
     assert fidelity == pytest.approx(1.0, abs=1e-10)
 
@@ -100,7 +100,7 @@ def test_auto_picks_local_when_cliffords_entangle():
 def test_auto_keeps_full_for_a_narrow_light_cone():
     # One central Z sees few dressed rotations in the full frame.
     hsmpo = HSMPO(kicked_ising(10, 5, 0.3), max_bond_dimension=8, clifford_frame="auto")
-    hsmpo.expectation("I" * 5 + "Z" + "I" * 4)
+    hsmpo.expectation("I" * 5 + "Z" + "I" * 4, method="mps_evolution")
     assert hsmpo.last_frame == "full"
 
 
@@ -108,7 +108,7 @@ def test_auto_picks_full_on_t_doped_cliffords():
     circuit = t_doped_clifford(10, 12, np.random.default_rng(0))
     hsmpo = HSMPO(circuit, max_bond_dimension=4, clifford_frame="auto")
     pauli = "I" * 5 + "Z" + "I" * 4
-    value = hsmpo.expectation(pauli)
+    value = hsmpo.expectation(pauli, method="mps_evolution")
     assert hsmpo.last_frame == "full"
     assert value == pytest.approx(exact_expectation(circuit, pauli), abs=1e-10)
 
@@ -120,7 +120,7 @@ def test_auto_is_never_less_accurate_than_full():
     errors = {
         frame: abs(
             HSMPO(circuit, max_bond_dimension=8, clifford_frame=frame).expectation(
-                pauli
+                pauli, method="mps_evolution"
             )
             - exact
         )

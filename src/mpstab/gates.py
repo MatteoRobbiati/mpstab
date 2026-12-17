@@ -28,8 +28,13 @@ GATE_GENERATORS = {
 #: Rotation angles of magic gates that carry no parameter.
 FIXED_ANGLES = {"t": np.pi / 4}
 
+#: Gates that multiply the whole state by a phase, which no expectation value
+#: sees: qibo's transpiler adds them since qibo 0.3.7. They are dropped from the
+#: partition, the circuit MPS and the QASM a device runs.
+PHASE_GATES = ("global_phase",)
+
 #: Gates that leave the Pauli frame untouched and are simply dropped.
-IGNORED_GATES = ("measure", "id", "barrier")
+IGNORED_GATES = ("measure", "id", "barrier") + PHASE_GATES
 
 #: Gate matrices are read on qibo's numpy backend, whatever the global one.
 _QIBO_NUMPY = NumpyBackend()

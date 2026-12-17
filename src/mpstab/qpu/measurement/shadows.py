@@ -15,6 +15,15 @@ to ``O``'s Pauli-coefficient MPS it gives, at ``O``'s own bond dimension, the
 MPS ``omega`` of per-outcome estimator values (:func:`canonical_omega_seed`).
 Estimating is then a batched lookup of ``omega`` at every measured outcome
 (:func:`evaluate_omega`).
+
+Locally biased shadows (Hadfield et al., arXiv:2006.15788) measure qubit ``q``
+in basis ``s`` with probability ``beta_q(s)`` instead of ``1/3``. The effects
+become ``beta_q(s) (I +- P_s) / 2`` and the dual keeps the identity and puts
+``+-1 / beta_q(s)`` on the measured axis, still site by site
+(:func:`local_dual_map`): the estimate stays unbiased, and its variance is
+``sum_P c_P**2 prod_q 1 / beta_q(P_q)``, which
+:func:`~mpstab.qpu.measurement.pauli_expansion.optimal_shadow_probabilities`
+minimises for the folded tail.
 """
 
 from __future__ import annotations
@@ -34,6 +43,7 @@ from mpstab.qpu.measurement.abstract import (
 from mpstab.qpu.measurement.pauli_expansion import (
     fold_truncation_l2,
     mpo_to_pauli_mps,
+    optimal_shadow_probabilities,
     shadow_variance_from_mpo,
 )
 from mpstab.qpu.synthesis.utils import head_to_qibo_circuit
@@ -70,6 +80,16 @@ LOCAL_EFFECT_MAP = _local_effect_map()
 #: it site-wise to a Pauli-coefficient MPS gives the canonical-dual ``omega``,
 #: see :func:`canonical_omega_seed`.
 LOCAL_CANONICAL_DUAL_MAP = 6 * LOCAL_EFFECT_MAP @ np.diag([1.0, 3.0, 3.0, 3.0])
+
+
+def local_dual_map(probabilities) -> np.ndarray:
+    """
+    ``(6, 4)`` dual of one qubit measured in the ``X``, ``Y``, ``Z`` bases with
+    ``probabilities``: 1 on the identity and ``+-1 / beta(s)`` on the measured
+    axis. ``(1/3, 1/3, 1/3)`` gives :data:`LOCAL_CANONICAL_DUAL_MAP`.
+    """
+    beta_x, beta_y, beta_z = probabilities
+    return 6 * LOCAL_EFFECT_MAP @ np.diag([1.0, 1 / beta_x, 1 / beta_y, 1 / beta_z])
 
 
 def real_pauli_mps(pauli_mps: list) -> list:
@@ -138,9 +158,9 @@ def _compress_real_mps(mps: list, rtol: float = 1e-12) -> list:
     return mps
 
 
-def canonical_omega_seed(pauli_mps: list) -> list:
+def canonical_omega_seed(pauli_mps: list, probabilities=None) -> list:
     """
-    The canonical-dual ``omega`` MPS of an operator: site tensors shaped
+    The dual ``omega`` MPS of an operator: site tensors shaped
     ``(6, left, right)`` whose value at an outcome string is the classical-shadow
     estimate of the operator from that single shot.
 
@@ -148,10 +168,20 @@ def canonical_omega_seed(pauli_mps: list) -> list:
         pauli_mps: the operator's Pauli-coefficient MPS, as
             :func:`~mpstab.qpu.measurement.pauli_expansion.mpo_to_pauli_mps`
             returns it; made real by :func:`real_pauli_mps` first.
+        probabilities: ``(n, 3)`` basis probabilities of biased shadows,
+            ordered ``X, Y, Z``; ``None`` for uniform, the canonical dual.
     """
     return [
-        np.einsum("kp,plr->klr", LOCAL_CANONICAL_DUAL_MAP, site)
-        for site in real_pauli_mps(pauli_mps)
+        np.einsum(
+            "kp,plr->klr",
+            (
+                LOCAL_CANONICAL_DUAL_MAP
+                if probabilities is None
+                else local_dual_map(probabilities[site])
+            ),
+            tensor,
+        )
+        for site, tensor in enumerate(real_pauli_mps(pauli_mps))
     ]
 
 
@@ -207,7 +237,7 @@ def estimate_with_omega(
         omega_of: maps a term's Pauli-coefficient MPS to its ``omega`` MPS.
         n_shots: the shots to report, including any not averaged over.
     """
-    mpo_terms, _ = plan.recombination
+    mpo_terms = plan.recombination[0]
     n = float(weights.sum())
     value, variance = plan.constant, 0.0
     for _, coefficient, sign, mpo in mpo_terms:
@@ -223,6 +253,9 @@ def estimate_with_omega(
 
 #: What :class:`ClassicalShadows` can do with a non-trivial Clifford residual.
 TAIL_HANDLINGS = ("append_to_head_circuit", "fold")
+
+#: How :class:`ClassicalShadows` draws the measurement basis of each qubit.
+BASIS_PROBABILITIES = ("uniform", "optimal")
 
 
 @dataclass(frozen=True)
@@ -242,13 +275,20 @@ class ClassicalShadows(MeasurementMethod):
             :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.build_post_head_mpo`),
             so the device runs the head alone at a possibly much higher shadow
             variance.
+        basis_probabilities: ``"uniform"`` (default) draws ``X``, ``Y``,
+            ``Z`` with probability ``1/3`` on every qubit; ``"optimal"``
+            draws them with the per-qubit probabilities that minimise the
+            shadow variance of the folded tail
+            (:func:`~mpstab.qpu.measurement.pauli_expansion.optimal_shadow_probabilities`):
+            locally biased shadows, never noisier than uniform.
 
     Raises:
-        ValueError: on an unknown ``tail_handling``.
+        ValueError: on an unknown ``tail_handling`` or ``basis_probabilities``.
     """
 
     shots_per_setting: int = 1
     tail_handling: str = "append_to_head_circuit"
+    basis_probabilities: str = "uniform"
 
     name: ClassVar[str] = "shadows"
 
@@ -257,6 +297,11 @@ class ClassicalShadows(MeasurementMethod):
             raise ValueError(
                 f"Unknown tail_handling {self.tail_handling!r}, expected one of "
                 f"{TAIL_HANDLINGS}."
+            )
+        if self.basis_probabilities not in BASIS_PROBABILITIES:
+            raise ValueError(
+                f"Unknown basis_probabilities {self.basis_probabilities!r}, "
+                f"expected one of {BASIS_PROBABILITIES}."
             )
 
     def build_plan(
@@ -304,15 +349,31 @@ class ClassicalShadows(MeasurementMethod):
                 list(resynthesis.residual_gates), nqubits
             )
 
+        probabilities = None
+        if self.basis_probabilities == "optimal":
+            probabilities = optimal_shadow_probabilities(
+                [mpo for _, _, _, mpo in mpo_terms],
+                weights=[abs(c) ** 2 for _, c, _, _ in mpo_terms],
+            )
+
         if epsilon is not None:
             variance = sum(
-                c**2 * shadow_variance_from_mpo(mpo) for _, c, _, mpo in mpo_terms
+                abs(c) ** 2 * shadow_variance_from_mpo(mpo, probabilities)
+                for _, c, _, mpo in mpo_terms
             )
             n_shots = int(np.ceil(variance / epsilon**2))
 
         n_settings = int(np.ceil(n_shots / self.shots_per_setting))
         rng = np.random.default_rng(seed)
-        basis_indices = rng.integers(0, 3, size=(n_settings, nqubits), dtype=np.uint8)
+        if probabilities is None:
+            basis_indices = rng.integers(
+                0, 3, size=(n_settings, nqubits), dtype=np.uint8
+            )
+        else:
+            draws = rng.random((n_settings, nqubits, 1))
+            basis_indices = (draws > np.cumsum(probabilities, axis=1)[:, :2]).sum(
+                axis=2
+            )
         bases = ["".join("XYZ"[b] for b in row) for row in basis_indices]
         shots = [self.shots_per_setting] * n_settings
         if n_settings:
@@ -329,7 +390,7 @@ class ClassicalShadows(MeasurementMethod):
             method=self.name,
             circuits=tuple(circuits[basis] for basis in bases),
             shots=tuple(shots),
-            recombination=(tuple(mpo_terms), tuple(bases)),
+            recombination=(tuple(mpo_terms), tuple(bases), probabilities),
             constant=constant,
             truncation_l1=None,
             truncation_l2=float(truncation_l2),
@@ -337,11 +398,16 @@ class ClassicalShadows(MeasurementMethod):
 
     def estimate(self, plan, frequencies, seed=None) -> ExpectationResult:
         """
-        The canonical-dual estimate over every shot; ``seed`` is unused, nothing
-        is random.
+        The dual estimate over every shot, for the basis probabilities the
+        plan drew with; ``seed`` is unused, nothing is random.
         """
-        _, bases = plan.recombination
+        _, bases, probabilities = plan.recombination
         outcomes, counts = shots_to_outcomes(bases, frequencies)
         return estimate_with_omega(
-            plan, frequencies, outcomes, counts, canonical_omega_seed, counts.sum()
+            plan,
+            frequencies,
+            outcomes,
+            counts,
+            lambda pauli_mps: canonical_omega_seed(pauli_mps, probabilities),
+            counts.sum(),
         )

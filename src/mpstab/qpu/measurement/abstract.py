@@ -34,11 +34,12 @@ class MeasurementPlan:
     - ``"pauli"``: ``(groups, coefficients)``, one :class:`~mpstab.qpu.measurement.pauli.QWCGroup` per circuit
       in the same order, plus the ``{pauli_string: c_P}`` map the groups came
       from.
-    - ``"shadows"``: ``(mpo_terms, bases)``, where ``mpo_terms``
+    - ``"shadows"``: ``(mpo_terms, bases, probabilities)``, where ``mpo_terms``
       holds ``(label, coefficient, sign, mpo)`` per Hamiltonian term, the
       folded tail ``mpo`` as its site arrays
       (:meth:`~mpstab.engines.TensorNetworkEngine.operator_site_arrays`), and
-      ``bases`` has one basis string per circuit.
+      ``bases`` has one basis string per circuit, drawn with the ``(n, 3)``
+      basis ``probabilities`` (``None`` for uniform).
 
     Attributes:
         retained_weight: ``"pauli"`` only, ``None`` for ``"shadows"``
