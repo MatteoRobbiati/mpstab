@@ -338,7 +338,6 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.engines.tensor_networks._core</span><span class="w"> </span><span class="kn">import</span> <span class="n">kernels</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.compile</span><span class="w"> </span><span class="kn">import</span> <span class="n">CompiledNoise</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">POWERS_OF_I</span><span class="p">,</span> <span class="n">multiply_codes</span><span class="p">,</span> <span class="n">pauli_codes</span><span class="p">,</span> <span class="n">pauli_labels</span>
@@ -370,19 +369,12 @@
 <span class="sd">        n_workers: processes evaluating the realizations in parallel. The</span>
 <span class="sd">            result does not depend on it; each extra process costs about a</span>
 <span class="sd">            second to start, so use it for large runs.</span>
-<span class="sd">        first_order: how the realizations with one fault are evaluated.</span>
-<span class="sd">            ``&quot;replay&quot;`` re-evolves the chain after each fault, which is cheap</span>
-<span class="sd">            for few noise locations; ``&quot;adjoint&quot;`` takes them all from one</span>
-<span class="sd">            forward pass of the state and one backward pass of the observable</span>
-<span class="sd">            as an MPO, which scales with the number of locations plus</span>
-<span class="sd">            rotations instead of their product.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span>
     <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">target_stderr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="n">n_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
-    <span class="n">first_order</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;replay&quot;</span></div>
+    <span class="n">n_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span></div>
 
 
 
@@ -411,12 +403,12 @@
 <span class="sd">        n_samples: configurations sampled for the ``k &gt;= 2`` stratum.</span>
 <span class="sd">        n_transitions: transition amplitudes evaluated for coherences, exact</span>
 <span class="sd">            and sampled.</span>
-<span class="sd">        operator_bond: largest bond dimension of the Heisenberg-evolved</span>
-<span class="sd">            observable, with ``first_order=&quot;adjoint&quot;``; ``0`` otherwise.</span>
-<span class="sd">        operator_fidelity: squared Frobenius norm of that operator after the</span>
-<span class="sd">            backward pass over the one it started from. Conjugation by a</span>
-<span class="sd">            rotation preserves it, so only truncation lowers it; ``nan``</span>
-<span class="sd">            without a backward pass.</span>
+<span class="sd">        operator_bond: largest bond dimension of the MPOs of</span>
+<span class="sd">            :class:`~mpstab.models.noise.noise_mpo.NoiseMPO`; ``0`` for the</span>
+<span class="sd">            Monte Carlo estimate.</span>
+<span class="sd">        operator_fidelity: product of the squared-norm fractions the</span>
+<span class="sd">            truncations of those MPOs kept; ``nan`` for the Monte Carlo</span>
+<span class="sd">            estimate.</span>
 <span class="sd">        variance_reduction: variance of the ``k &gt;= 2`` samples over that of</span>
 <span class="sd">            their residuals after the control variates; ``1`` when nothing is</span>
 <span class="sd">            sampled.</span>
@@ -462,7 +454,6 @@
     <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">target_stderr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">n_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
-    <span class="n">first_order</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;replay&quot;</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NoisyExpectation</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Expectation value of ``observable`` on the noisy circuit, by</span>
@@ -490,18 +481,6 @@
 <span class="sd">            (:attr:`~mpstab.engines.TensorNetworkEngine.process_start_method`):</span>
 <span class="sd">            ``&quot;spawn&quot;`` for a GPU engine, which needs the calling script&#39;s</span>
 <span class="sd">            ``if __name__ == &quot;__main__&quot;:`` guard.</span>
-<span class="sd">        first_order: how the ``k = 1`` stratum is evaluated. ``&quot;replay&quot;``</span>
-<span class="sd">            re-evolves the chain from the fault&#39;s position for every fault</span>
-<span class="sd">            pattern, ``O(L R)`` rotations for ``L`` locations and ``R``</span>
-<span class="sd">            rotations. ``&quot;adjoint&quot;`` evolves the state forward once, keeping</span>
-<span class="sd">            it at every location, and the dressed observable backward once as</span>
-<span class="sd">            an MPO, ``H_t = T_t^dag O T_t`` with ``T_t`` the rest of the chain;</span>
-<span class="sd">            a fault ``P&#39;`` at position ``t`` is then ``&lt;psi_t| P&#39; H_t P&#39;</span>
-<span class="sd">            |psi_t&gt;`` and a coherence ``&lt;psi_t| B&#39; H_t A&#39; |psi_t&gt;``, which is</span>
-<span class="sd">            ``O(L + R)``, with the observable capped at the surrogate&#39;s</span>
-<span class="sd">            ``max_bond_dimension``. It needs an engine with a site view and</span>
-<span class="sd">            falls back to ``&quot;replay&quot;`` otherwise. The two agree up to</span>
-<span class="sd">            truncation.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        The :class:`NoisyExpectation`. ``stratum_weights`` count only the</span>
@@ -544,14 +523,6 @@
 
     <span class="n">null</span><span class="p">,</span> <span class="n">order_one</span><span class="p">,</span> <span class="n">coherence_one</span><span class="p">,</span> <span class="n">tails</span><span class="p">,</span> <span class="n">weights</span> <span class="o">=</span> <span class="n">_strata</span><span class="p">(</span><span class="n">compiled</span><span class="p">)</span>
 
-    <span class="k">if</span> <span class="n">first_order</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;replay&quot;</span><span class="p">,</span> <span class="s2">&quot;adjoint&quot;</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;first_order=</span><span class="si">{</span><span class="n">first_order</span><span class="si">!r}</span><span class="s2">: use &#39;replay&#39; or &#39;adjoint&#39;.&quot;</span><span class="p">)</span>
-    <span class="n">adjoint</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="n">first_order</span> <span class="o">==</span> <span class="s2">&quot;adjoint&quot;</span>
-        <span class="ow">and</span> <span class="n">compiled</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">has_site_view</span>
-        <span class="ow">and</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_position</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
-    <span class="p">)</span>
-
     <span class="n">n_rotations</span><span class="p">,</span> <span class="n">n_terms</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">terms</span><span class="p">)</span>
     <span class="n">n_faults</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">)</span>
     <span class="n">n_coherences</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">)</span>
@@ -566,8 +537,7 @@
         <span class="n">samples</span> <span class="o">=</span> <span class="n">_Samples</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">,</span> <span class="n">n_terms</span><span class="p">)</span>
 
     <span class="c1"># One pass of the chains for the noiseless pattern, each single fault and</span>
-    <span class="c1"># coherence (unless the backward pass gives them) and the first samples.</span>
-    <span class="n">single</span> <span class="o">=</span> <span class="nb">slice</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="k">if</span> <span class="n">adjoint</span> <span class="k">else</span> <span class="nb">slice</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
+    <span class="c1"># coherence, and the first samples.</span>
     <span class="n">first_jobs</span> <span class="o">=</span> <span class="p">[</span>
         <span class="p">(</span>
             <span class="n">compiled</span><span class="o">.</span><span class="n">ket_flips</span><span class="p">[</span><span class="n">c</span><span class="p">],</span>
@@ -575,7 +545,7 @@
             <span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_ket</span><span class="p">[</span><span class="n">c</span><span class="p">]],</span>
             <span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_bra</span><span class="p">[</span><span class="n">c</span><span class="p">]],</span>
         <span class="p">)</span>
-        <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span> <span class="k">if</span> <span class="n">adjoint</span> <span class="k">else</span> <span class="n">n_coherences</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_coherences</span><span class="p">)</span>
     <span class="p">]</span>
     <span class="n">patterns</span><span class="p">,</span> <span class="n">observable_patterns</span><span class="p">,</span> <span class="n">jobs</span> <span class="o">=</span> <span class="n">_sample_rows</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span>
     <span class="n">outcomes</span><span class="p">,</span> <span class="n">transitions</span><span class="p">,</span> <span class="n">fidelities</span> <span class="o">=</span> <span class="n">_evaluate</span><span class="p">(</span>
@@ -584,28 +554,20 @@
         <span class="n">coefficients</span><span class="p">,</span>
         <span class="n">constant</span><span class="p">,</span>
         <span class="n">n_workers</span><span class="p">,</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">),</span> <span class="nb">bool</span><span class="p">),</span> <span class="n">compiled</span><span class="o">.</span><span class="n">flips</span><span class="p">[</span><span class="n">single</span><span class="p">],</span> <span class="n">patterns</span><span class="p">]),</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">),</span> <span class="nb">bool</span><span class="p">),</span> <span class="n">compiled</span><span class="o">.</span><span class="n">flips</span><span class="p">,</span> <span class="n">patterns</span><span class="p">]),</span>
         <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">(</span>
-            <span class="p">[</span>
-                <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_terms</span><span class="p">),</span> <span class="nb">bool</span><span class="p">),</span>
-                <span class="n">observable_flips</span><span class="p">[</span><span class="n">single</span><span class="p">],</span>
-                <span class="n">observable_patterns</span><span class="p">,</span>
-            <span class="p">]</span>
+            <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_terms</span><span class="p">),</span> <span class="nb">bool</span><span class="p">),</span> <span class="n">observable_flips</span><span class="p">,</span> <span class="n">observable_patterns</span><span class="p">]</span>
         <span class="p">),</span>
         <span class="n">first_jobs</span> <span class="o">+</span> <span class="n">jobs</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">noiseless</span> <span class="o">=</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="n">lead</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">+</span> <span class="p">(</span><span class="mi">0</span> <span class="k">if</span> <span class="n">adjoint</span> <span class="k">else</span> <span class="n">n_faults</span><span class="p">)</span>
-    <span class="n">backward</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="k">if</span> <span class="n">adjoint</span><span class="p">:</span>
-        <span class="n">fault_values</span><span class="p">,</span> <span class="n">coherence_values</span><span class="p">,</span> <span class="n">backward</span> <span class="o">=</span> <span class="n">_first_order_values</span><span class="p">(</span>
-            <span class="n">compiled</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">,</span> <span class="n">constant</span>
-        <span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">fault_values</span> <span class="o">=</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="n">lead</span><span class="p">]</span>
-        <span class="n">coherence_values</span> <span class="o">=</span> <span class="n">transitions</span><span class="p">[:</span><span class="n">n_coherences</span><span class="p">]</span>
-    <span class="n">sampled</span> <span class="o">=</span> <span class="n">_sampled_values</span><span class="p">(</span><span class="n">samples</span><span class="p">,</span> <span class="n">outcomes</span><span class="p">[</span><span class="n">lead</span><span class="p">:],</span> <span class="n">transitions</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">first_jobs</span><span class="p">)</span> <span class="p">:])</span>
-    <span class="n">n_transitions</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">first_jobs</span><span class="p">)</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">jobs</span><span class="p">)</span> <span class="o">+</span> <span class="p">(</span><span class="n">n_coherences</span> <span class="k">if</span> <span class="n">adjoint</span> <span class="k">else</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="c1"># outcomes: the noiseless pattern, one per single fault, then the samples.</span>
+    <span class="n">fault_values</span> <span class="o">=</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">1</span> <span class="p">:</span> <span class="mi">1</span> <span class="o">+</span> <span class="n">n_faults</span><span class="p">]</span>
+    <span class="n">coherence_values</span> <span class="o">=</span> <span class="n">transitions</span><span class="p">[:</span><span class="n">n_coherences</span><span class="p">]</span>
+    <span class="n">sampled</span> <span class="o">=</span> <span class="n">_sampled_values</span><span class="p">(</span>
+        <span class="n">samples</span><span class="p">,</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">1</span> <span class="o">+</span> <span class="n">n_faults</span> <span class="p">:],</span> <span class="n">transitions</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">first_jobs</span><span class="p">)</span> <span class="p">:]</span>
+    <span class="p">)</span>
+    <span class="n">n_transitions</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">first_jobs</span><span class="p">)</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">jobs</span><span class="p">)</span>
 
     <span class="n">mean</span> <span class="o">=</span> <span class="n">weights</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">noiseless</span> <span class="o">+</span> <span class="n">order_one</span> <span class="o">@</span> <span class="n">fault_values</span>
     <span class="n">mean</span> <span class="o">+=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">coherence_one</span> <span class="o">@</span> <span class="n">coherence_values</span><span class="p">))</span>
@@ -664,7 +626,6 @@
         <span class="n">n_samples</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">sampled</span><span class="p">)</span> <span class="k">if</span> <span class="n">sampling</span> <span class="k">else</span> <span class="mi">0</span><span class="p">,</span>
         <span class="n">n_transitions</span><span class="o">=</span><span class="n">n_transitions</span><span class="p">,</span>
         <span class="n">variance_reduction</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">reduction</span><span class="p">),</span>
-        <span class="o">**</span><span class="n">backward</span><span class="p">,</span>
     <span class="p">)</span></div>
 
 
@@ -728,88 +689,6 @@
     <span class="n">sampled</span><span class="p">[</span><span class="o">~</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">]</span> <span class="o">=</span> <span class="n">outcomes</span>
     <span class="n">sampled</span><span class="p">[</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">samples</span><span class="o">.</span><span class="n">phase</span><span class="p">[</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">]</span> <span class="o">*</span> <span class="n">transitions</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">sampled</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_first_order_values</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">,</span> <span class="n">constant</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The ``k = 1`` stratum by one forward and one backward pass.</span>
-
-<span class="sd">    The state is evolved along the chain once, keeping a checkpoint at every</span>
-<span class="sd">    position with a location (a shallow copy, as the kernels replace site</span>
-<span class="sd">    arrays rather than write into them). The dressed observable, its constant</span>
-<span class="sd">    included, is then built as an MPO and conjugated backward by each</span>
-<span class="sd">    rotation, ``H_t = R_t^dag H_{t+1} R_t``; at each position the faults and</span>
-<span class="sd">    coherences there are contracted with it,</span>
-<span class="sd">    :func:`~mpstab.engines.tensor_networks._core.kernels.operator_sandwiches`.</span>
-
-<span class="sd">    Returns:</span>
-<span class="sd">        ``(fault values, coherence values, backward)``: the outcome of each</span>
-<span class="sd">        fault, the transition amplitude of each coherence and the</span>
-<span class="sd">        :class:`NoisyExpectation` fields of the backward pass.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">hsmpo</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">hsmpo</span>
-    <span class="n">engine</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">tn_engine</span>
-    <span class="n">linalg</span><span class="p">,</span> <span class="n">cutoff</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">linalg</span><span class="p">,</span> <span class="n">engine</span><span class="o">.</span><span class="n">truncation_cutoff</span>
-    <span class="n">n</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span>
-    <span class="n">operator_bond</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">max_bond_dimension</span>
-    <span class="n">fault_position</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_position</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">]</span>
-    <span class="n">coherence_position</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_position</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">]</span>
-    <span class="n">needed</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">fault_position</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span> <span class="o">|</span> <span class="nb">set</span><span class="p">(</span><span class="n">coherence_position</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
-    <span class="n">fault_values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">))</span>
-    <span class="n">coherence_values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">needed</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">fault_values</span><span class="p">,</span> <span class="n">coherence_values</span><span class="p">,</span> <span class="p">{}</span>
-    <span class="n">earliest</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">needed</span><span class="p">)</span>
-
-    <span class="n">arrays</span><span class="p">,</span> <span class="n">center</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">site_arrays</span><span class="p">(</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">())</span>
-    <span class="n">checkpoints</span> <span class="o">=</span> <span class="p">{</span><span class="mi">0</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="n">arrays</span><span class="p">)}</span> <span class="k">if</span> <span class="mi">0</span> <span class="ow">in</span> <span class="n">needed</span> <span class="k">else</span> <span class="p">{}</span>
-    <span class="k">for</span> <span class="n">j</span><span class="p">,</span> <span class="p">(</span><span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">,</span> <span class="n">compiled</span><span class="o">.</span><span class="n">angles</span><span class="p">)):</span>
-        <span class="n">center</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">pauli_rotation</span><span class="p">(</span>
-            <span class="n">arrays</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">generator</span><span class="p">,</span> <span class="n">angle</span><span class="p">,</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">,</span> <span class="n">linalg</span>
-        <span class="p">)</span>
-        <span class="k">if</span> <span class="n">j</span> <span class="o">+</span> <span class="mi">1</span> <span class="ow">in</span> <span class="n">needed</span><span class="p">:</span>
-            <span class="n">checkpoints</span><span class="p">[</span><span class="n">j</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">arrays</span><span class="p">)</span>
-
-    <span class="n">paulis</span> <span class="o">=</span> <span class="p">[</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="n">n</span><span class="p">]</span>
-    <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-        <span class="n">coefficients</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">sign</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">sign</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span> <span class="n">constant</span>
-    <span class="p">)</span>
-    <span class="n">operator</span><span class="p">,</span> <span class="n">operator_center</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">pauli_sum_operator</span><span class="p">(</span>
-        <span class="n">paulis</span><span class="p">,</span> <span class="n">weights</span><span class="p">,</span> <span class="n">operator_bond</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">,</span> <span class="n">linalg</span>
-    <span class="p">)</span>
-    <span class="n">initial_norm</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">operator</span><span class="p">,</span> <span class="n">operator_center</span><span class="p">,</span> <span class="n">linalg</span><span class="p">)</span>
-    <span class="n">largest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">site</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="n">operator</span><span class="p">)</span>
-
-    <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">),</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">checkpoints</span><span class="p">:</span>
-            <span class="n">faults</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">fault_position</span> <span class="o">==</span> <span class="n">t</span><span class="p">)</span>
-            <span class="n">coherences</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">coherence_position</span> <span class="o">==</span> <span class="n">t</span><span class="p">)</span>
-            <span class="n">pairs</span> <span class="o">=</span> <span class="p">[(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_paulis</span><span class="p">[</span><span class="n">f</span><span class="p">],)</span> <span class="o">*</span> <span class="mi">2</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">faults</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span>
-                <span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_ket</span><span class="p">[</span><span class="n">c</span><span class="p">],</span> <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_bra</span><span class="p">[</span><span class="n">c</span><span class="p">])</span>
-                <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">coherences</span>
-            <span class="p">]</span>
-            <span class="n">values</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">operator_sandwiches</span><span class="p">(</span>
-                <span class="n">checkpoints</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">t</span><span class="p">),</span> <span class="n">operator</span><span class="p">,</span> <span class="n">pairs</span><span class="p">,</span> <span class="n">linalg</span>
-            <span class="p">)</span>
-            <span class="n">fault_values</span><span class="p">[</span><span class="n">faults</span><span class="p">]</span> <span class="o">=</span> <span class="n">values</span><span class="p">[:</span> <span class="nb">len</span><span class="p">(</span><span class="n">faults</span><span class="p">)]</span><span class="o">.</span><span class="n">real</span>
-            <span class="n">coherence_values</span><span class="p">[</span><span class="n">coherences</span><span class="p">]</span> <span class="o">=</span> <span class="n">values</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">faults</span><span class="p">)</span> <span class="p">:]</span>
-        <span class="k">if</span> <span class="n">t</span> <span class="o">&gt;</span> <span class="n">earliest</span><span class="p">:</span>
-            <span class="n">operator_center</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">operator_conjugation</span><span class="p">(</span>
-                <span class="n">operator</span><span class="p">,</span>
-                <span class="n">operator_center</span><span class="p">,</span>
-                <span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">[</span><span class="n">t</span> <span class="o">-</span> <span class="mi">1</span><span class="p">],</span>
-                <span class="nb">float</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">angles</span><span class="p">[</span><span class="n">t</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]),</span>
-                <span class="n">operator_bond</span><span class="p">,</span>
-                <span class="n">cutoff</span><span class="p">,</span>
-                <span class="n">linalg</span><span class="p">,</span>
-            <span class="p">)</span>
-            <span class="n">largest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">largest</span><span class="p">,</span> <span class="nb">max</span><span class="p">(</span><span class="n">site</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="n">operator</span><span class="p">))</span>
-    <span class="n">final_norm</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">operator</span><span class="p">,</span> <span class="n">operator_center</span><span class="p">,</span> <span class="n">linalg</span><span class="p">)</span>
-    <span class="n">backward</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">&quot;operator_bond&quot;</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">largest</span><span class="p">),</span>
-        <span class="s2">&quot;operator_fidelity&quot;</span><span class="p">:</span> <span class="n">final_norm</span> <span class="o">/</span> <span class="n">initial_norm</span> <span class="k">if</span> <span class="n">initial_norm</span> <span class="k">else</span> <span class="mf">1.0</span><span class="p">,</span>
-    <span class="p">}</span>
-    <span class="k">return</span> <span class="n">fault_values</span><span class="p">,</span> <span class="n">coherence_values</span><span class="p">,</span> <span class="n">backward</span>
 
 
 <span class="c1">#: Samples drawn before the variance is estimated, with ``target_stderr``.</span>
