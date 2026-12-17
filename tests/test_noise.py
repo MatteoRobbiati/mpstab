@@ -1600,6 +1600,11 @@ def test_hsmpo_noisy_expectation_of_several_observables(split):
     )
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
     observables = ["ZZIII", "IXIXI", "IIYZI", "XIIII", "IIIXX", "IIIXZ"]
+    # Even at svd_cutoff=0 the MPO passes drop singular values below about
+    # sqrt(n * eps) of the largest, which their Gram-matrix splits cannot tell
+    # from zero: the values agree with the exact ones, and with each other, to
+    # about 1e-10, the digits depending on the BLAS.
+    tolerance = 1e-8
     values, errors = hsmpo.noisy_expectation(
         observable=observables,
         noise=noise,
@@ -1615,13 +1620,13 @@ def test_hsmpo_noisy_expectation_of_several_observables(split):
             method=NoiseMPO(split=split),
             return_error=True,
         )
-        assert value == pytest.approx(alone, abs=1e-10)
+        assert value == pytest.approx(alone, abs=tolerance)
         assert error == pytest.approx(alone_error, abs=1e-6)
         constant, terms = noise.readout_observable(observable, 5)
         exact = constant + sum(
             c * np.real(np.trace(rho @ pauli_matrix(p))) for p, c in terms.items()
         )
-        assert value == pytest.approx(exact, abs=1e-10)
+        assert value == pytest.approx(exact, abs=tolerance)
 
     # A list is one value per Pauli string; a dict of the same strings is one
     # value, their weighted sum.
@@ -1631,12 +1636,12 @@ def test_hsmpo_noisy_expectation_of_several_observables(split):
     assert isinstance(summed, float)
     assert summed == pytest.approx(
         sum(c * values[observables.index(p)] for p, c in OBSERVABLE.items()),
-        abs=1e-10,
+        abs=tolerance,
     )
     without_errors = hsmpo.noisy_expectation(
         observable=observables, noise=noise, method=NoiseMPO(split=split)
     )
-    assert np.array_equal(without_errors, values)
+    np.testing.assert_allclose(without_errors, values, atol=tolerance)
 
     # The low-level function takes one observable per entry, in any format.
     compiled = compile_noise(hsmpo, noise.events(ansatz.circuit))
