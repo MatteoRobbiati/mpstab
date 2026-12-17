@@ -850,7 +850,11 @@
 <span class="sd">        - :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every</span>
 <span class="sd">          gate and every noise channel exactly to matrix product operators.</span>
 <span class="sd">          It is deterministic; its only error is their truncation to</span>
-<span class="sd">          :attr:`max_bond_dimension`, estimated by ``truncation_error``.</span>
+<span class="sd">          :attr:`max_bond_dimension`, estimated by ``truncation_error``. Its</span>
+<span class="sd">          ``split`` sets where the observable, carried backward, meets the</span>
+<span class="sd">          density matrix, carried forward: ``0`` carries the observable alone</span>
+<span class="sd">          and is the safe default, ``0.5`` can need a smaller bond on deep</span>
+<span class="sd">          circuits (see :class:`~mpstab.models.noise.NoiseMPO`).</span>
 <span class="sd">        - :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over</span>
 <span class="sd">          realizations of the noise: each set of Pauli faults only flips the</span>
 <span class="sd">          signs of some dressed-rotation angles, so the noisy value is an</span>

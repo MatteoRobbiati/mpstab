@@ -349,11 +349,33 @@
 <span class="sd">    :attr:`~mpstab.models.noise.NoisyExpectation.truncation_error`.</span>
 
 <span class="sd">    Attributes:</span>
-<span class="sd">        split: fraction of the rotation chain the noisy density matrix covers</span>
-<span class="sd">            forward before it meets the observable, which covers the rest</span>
-<span class="sd">            backward. ``0`` carries the observable alone. ``0.5`` halves the</span>
-<span class="sd">            depth each one sees, which can keep both bonds smaller on deep</span>
-<span class="sd">            circuits; ``truncation_error`` tells which one needs less.</span>
+<span class="sd">        split: where the two halves of the computation meet, as a fraction</span>
+<span class="sd">            of the rotation chain. The noisy density matrix is carried</span>
+<span class="sd">            forward from the initial state through the first ``split`` of the</span>
+<span class="sd">            chain, the observable backward through the rest, and the value is</span>
+<span class="sd">            the trace of their product. Every split gives the same value up</span>
+<span class="sd">            to truncation; they differ in the bond dimension they need.</span>
+
+<span class="sd">            - ``0``, the default, carries the observable alone, in the</span>
+<span class="sd">              Heisenberg picture. Its MPO starts as a few Pauli strings and</span>
+<span class="sd">              grows only inside the observable&#39;s light cone, so local</span>
+<span class="sd">              observables and shallow cones keep it small, and the noise</span>
+<span class="sd">              damps it further. It never has to hold the state, which makes</span>
+<span class="sd">              it the safe choice.</span>
+<span class="sd">            - ``0.5`` halves the depth each MPO crosses. On deep circuits the</span>
+<span class="sd">              observable&#39;s MPO grows with the depth it crosses, and two</span>
+<span class="sd">              half-depth MPOs can need a smaller bond than one full-depth</span>
+<span class="sd">              MPO. The price is the density matrix: for a nearly pure state</span>
+<span class="sd">              it needs about the square of the state&#39;s bond dimension. So</span>
+<span class="sd">              this loses when the state becomes entangled early and the noise</span>
+<span class="sd">              is weak, as on narrow, deep circuits with Clifford two-qubit</span>
+<span class="sd">              couplings.</span>
+<span class="sd">            - ``1`` carries the density matrix alone, in the Schrödinger</span>
+<span class="sd">              picture.</span>
+
+<span class="sd">            To choose on a given circuit, run both at the same</span>
+<span class="sd">            ``max_bond_dimension`` and keep the one with the smaller</span>
+<span class="sd">            ``truncation_error``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">split</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span></div>
@@ -380,9 +402,9 @@
 <span class="sd">            :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
 <span class="sd">        split: fraction of the rotation chain the density matrix covers</span>
 <span class="sd">            forward before it meets the observable, which covers the rest</span>
-<span class="sd">            backward. ``0`` is the Heisenberg picture alone, ``1`` the</span>
-<span class="sd">            Schrödinger picture alone. Splitting pays off when the bond</span>
-<span class="sd">            dimension of either grows with the depth it covers.</span>
+<span class="sd">            backward: ``0`` is the Heisenberg picture alone, ``1`` the</span>
+<span class="sd">            Schrödinger picture alone. :class:`NoiseMPO` explains how to</span>
+<span class="sd">            choose it.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A :class:`~mpstab.models.noise.NoisyExpectation` with ``stderr``</span>
