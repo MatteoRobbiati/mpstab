@@ -182,6 +182,26 @@ def test_noisy_expectation(opaque_engine):
     np.testing.assert_allclose(result.fidelities, expected.fidelities)
 
 
+def test_default_noisy_expectation_on_a_site_view():
+    """NoiseMPO, the default, runs on the shared operator methods of the engine."""
+    reference, opaque = _pair(KickedIsing(nqubits=5), SiteViewOpaqueEngine)
+    noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
+    expected = reference.noisy_expectation(observable="ZZIII", noise=noise)
+    result = opaque.noisy_expectation(observable="ZZIII", noise=noise)
+    assert result == pytest.approx(expected, abs=1e-12)
+
+
+def test_default_noisy_expectation_needs_density_matrices():
+    """
+    An engine without density matrices says so, and names the method that
+    runs on it instead.
+    """
+    _, opaque = _pair(KickedIsing(nqubits=5), OpaqueEngine)
+    noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
+    with pytest.raises(NotImplementedError, match="MonteCarloNoiseSampling"):
+        opaque.noisy_expectation(observable="ZZIII", noise=noise)
+
+
 def test_dmrg(opaque_engine):
     reference, opaque = _pair(HardwareEfficient(nqubits=4, nlayers=2), opaque_engine)
     options = dict(bond_dims=[4], max_sweeps=2, verbosity=0)

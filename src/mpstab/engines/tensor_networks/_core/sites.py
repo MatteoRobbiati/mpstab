@@ -102,6 +102,41 @@ class SiteMPO:
         return max((site.shape[2] for site in self.sites[:-1]), default=1)
 
 
+class CanonicalMPO:
+    """
+    An operator as ``(left_bond, 4, right_bond)`` site arrays, the middle index
+    ``2 * out + in``, in mixed canonical form around ``center`` for the
+    Frobenius inner product ``Tr(A^dag B)``: the operator seen as an MPS whose
+    physical dimension is 4.
+
+    The noisy MPO passes keep their density matrices and observables in this
+    form: a map ``O -> sum w L O R`` then touches only the sites its Pauli
+    strings act on, and the truncation after it is optimal, as for a state.
+    The shared kernels replace site arrays rather than write into them, so
+    :meth:`copy` shares the arrays and only copies the list.
+    """
+
+    __slots__ = ("sites", "center")
+
+    def __init__(self, sites: list, center: int):
+        """
+        Args:
+            sites: site arrays ``(left_bond, 4, right_bond)``; the list is
+                copied, the arrays are not.
+            center: orthogonality center the arrays are canonical around.
+        """
+        self.sites = list(sites)
+        self.center = center
+
+    def copy(self) -> CanonicalMPO:
+        """An independent copy sharing the (never written into) arrays."""
+        return CanonicalMPO(self.sites, self.center)
+
+    def max_bond(self) -> int:
+        """The largest bond dimension (the right bond of every site but the last)."""
+        return max((site.shape[2] for site in self.sites[:-1]), default=1)
+
+
 def pauli_mpo_sites(pauli: str) -> list[np.ndarray]:
     """Build the bond-1 MPO site arrays of a Pauli string, on numpy.
 

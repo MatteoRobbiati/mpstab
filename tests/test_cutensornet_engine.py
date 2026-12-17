@@ -235,6 +235,17 @@ def test_hqsmpo_matches_quimb(make_engine):
     )
 
 
+def test_default_noisy_expectation_matches_quimb(make_engine):
+    """NoiseMPO, the default, runs on the engine's operator methods."""
+    reference, model = _models(KickedIsing(nqubits=4), make_engine)
+    noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
+    noise.add(AmplitudeDampingError(0.05), gates.CNOT)
+    observable = {"ZZII": 0.7, "IXIX": -0.4}
+    expected = reference.noisy_expectation(observable=observable, noise=noise)
+    result = model.noisy_expectation(observable=observable, noise=noise)
+    assert result == pytest.approx(expected, abs=1e-10)
+
+
 def test_noisy_expectation_with_transitions(make_engine):
     """Amplitude damping needs transition amplitudes between two states."""
     reference, model = _models(KickedIsing(nqubits=4), make_engine)

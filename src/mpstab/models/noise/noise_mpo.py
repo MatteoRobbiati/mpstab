@@ -30,13 +30,11 @@ they need.
 from __future__ import annotations
 
 import math
-import weakref
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 
-from mpstab.engines.tensor_networks._core import kernels
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.noise.compile import CompiledNoise
 from mpstab.models.noise.mc_noise_estimator import NoisyExpectation, _strata
@@ -115,7 +113,9 @@ def noise_mpo_expectation(
         estimates the bias the truncation leaves in the value.
 
     Raises:
-        NotImplementedError: if the tensor-network engine has no site view.
+        NotImplementedError: if the tensor-network engine cannot build density
+            matrices
+            (:meth:`~mpstab.engines.TensorNetworkEngine.density_operator`).
 
     Example::
 
@@ -140,12 +140,8 @@ def noise_mpo_expectation(
     passes = _Passes(compiled, [observable])
     meet = int(round(np.clip(split, 0.0, 1.0) * passes.n_rotations))
     operator = passes.backward(meet)
-    if meet == 0:
-        state, _ = passes.engine.site_arrays(passes.hsmpo.initial_mps())
-        value = kernels.operator_expectation(state, operator, passes.linalg)
-    else:
-        density = passes.forward(meet)
-        value = kernels.operator_trace_product(density, operator, passes.linalg)
+    density = passes.forward(meet)
+    value = passes.engine.operator_trace_product(density, operator)
     fidelity = float(np.prod(passes.kept_squared_norm_fractions))
     _, terms = pauli_terms(observable, compiled.nqubits)
     scale = sum(abs(c) for c in terms.values())
@@ -156,7 +152,7 @@ def noise_mpo_expectation(
         fidelities=np.zeros(0),
         stratum_weights=_strata(passes.compiled)[-1],
         n_samples=0,
-        operator_bond=passes.largest,
+        operator_bond=passes.largest_bond_dimension,
         operator_fidelity=fidelity,
         truncation_error=scale * math.sqrt(max(1.0 - fidelity, 0.0)),
     )
@@ -384,7 +380,7 @@ def _noise_gradient(passes, result) -> NoiseGradient:
         events=events,
         removals=removals,
         coefficients=result.coefficients,
-        operator_bond=max(passes.largest, result.largest),
+        operator_bond=max(passes.largest_bond_dimension, result.largest_bond_dimension),
         operator_fidelity=result.fidelity,
     )
 
@@ -398,39 +394,38 @@ class _Passes:
     """
     The forward and backward MPO passes along one compiled circuit.
 
-    The chain is a list of elements, ``(_LOCATION, l)`` or ``(_ROTATION, j)``:
-    position ``t``, after ``t`` rotations, holds its locations in order and
-    then rotation ``t``. The density matrix crosses it forward from the
-    initial state, each observable backward from the end. The kernels
-    replace a site array whenever they change it, and never write into one,
-    so a shallow copy of a site list is a snapshot that shares every site
-    that has not changed since.
+    The chain is a list of elements, ``(_LOCATION, location)`` or
+    ``(_ROTATION, rotation)``: position ``t``, after ``t`` rotations, holds its
+    noise locations in order and then rotation ``t``. The density matrix
+    crosses it forward from the initial state, each observable backward from
+    the end. Every operation on the two goes through the tensor-network
+    engine (:meth:`~mpstab.engines.TensorNetworkEngine.density_operator`,
+    :meth:`~mpstab.engines.TensorNetworkEngine.apply_pauli_superoperator`,
+    ...), on the operators it hands back.
     """
 
     def __init__(self, compiled, observables):
         self.hsmpo = compiled.hsmpo
         self.engine = self.hsmpo.tn_engine
-        if not self.engine.has_site_view:
-            raise NotImplementedError(
-                f"{type(self.engine).__name__} has no site view, which the MPO "
-                "passes need."
-            )
-        self.linalg = self.engine.linalg
-        self.cutoff = self.engine.truncation_cutoff
-        self.bond = self.hsmpo.max_bond_dimension
-        n = compiled.nqubits
+        self.max_bond_dimension = self.hsmpo.max_bond_dimension
+        n_qubits = compiled.nqubits
         parsed = []
         for observable in observables:
-            constant, terms = pauli_terms(observable, n)
+            constant, terms = pauli_terms(observable, n_qubits)
             parsed.append((constant, terms, compiled.dress_observables(list(terms))))
         compiled = compiled.restricted_to(
             [pauli for _, _, dressed in parsed for pauli, _ in dressed]
         )
         self.compiled = compiled
+        # Each observable as (dressed Pauli strings, coefficients), with the
+        # identity string carrying its constant.
         self.observables = [
             (
-                [pauli for pauli, _ in dressed] + ["I" * n],
-                [c * sign for c, (_, sign) in zip(terms.values(), dressed)]
+                [pauli for pauli, _ in dressed] + ["I" * n_qubits],
+                [
+                    coefficient * sign
+                    for coefficient, (_, sign) in zip(terms.values(), dressed)
+                ]
                 + [constant],
             )
             for constant, terms, dressed in parsed
@@ -441,30 +436,36 @@ class _Passes:
         ]
         self.n_rotations = len(compiled.generators)
         self.channels = _channel_terms(compiled)
-        by_position = {}
+        locations_by_position = {}
         for location, position in enumerate(compiled.location_position):
-            by_position.setdefault(int(position), []).append(location)
-        self.elements, self.boundary = [], []
-        for t in range(self.n_rotations + 1):
-            self.boundary.append(len(self.elements))
-            self.elements += [(_LOCATION, l) for l in by_position.get(t, [])]
-            if t < self.n_rotations:
-                self.elements.append((_ROTATION, t))
-        self.boundary.append(len(self.elements))
+            locations_by_position.setdefault(int(position), []).append(location)
+        # first_element_of_position[t]: index in ``elements`` where position
+        # ``t`` starts; one more entry marks the end of the chain.
+        self.elements, self.first_element_of_position = [], []
+        for position in range(self.n_rotations + 1):
+            self.first_element_of_position.append(len(self.elements))
+            self.elements += [
+                (_LOCATION, location)
+                for location in locations_by_position.get(position, [])
+            ]
+            if position < self.n_rotations:
+                self.elements.append((_ROTATION, position))
+        self.first_element_of_position.append(len(self.elements))
         # Each observable's own cone inside the shared one, when they differ.
         self.cones = [None] * len(parsed)
         if len(parsed) > 1:
             self.cones = [
                 self._cone([pauli for pauli, _ in dressed]) for _, _, dressed in parsed
             ]
-        self.kept_squared_norm_fractions, self.largest = [], 1
+        self.kept_squared_norm_fractions = []
+        self.largest_bond_dimension = 1
 
     def _cone(self, dressed):
         """Which elements, faults and coherences can reach ``dressed``."""
         compiled = self.compiled
-        kept, relevant, coherent = compiled._causal_cone(dressed)
+        kept_rotations, relevant, coherent = compiled._causal_cone(dressed)
         rotations = np.zeros(self.n_rotations, dtype=bool)
-        rotations[kept] = True
+        rotations[kept_rotations] = True
         locations = np.zeros(len(self.channels), dtype=bool)
         locations[compiled.fault_location[relevant]] = True
         locations[compiled.coherence_location[coherent]] = True
@@ -477,60 +478,54 @@ class _Passes:
         )
         return active, relevant, coherent
 
-    def _track(self, sites):
-        self.largest = max(self.largest, _largest_bond(sites))
+    def _track(self, operator):
+        """Record the largest bond dimension the passes have reached."""
+        self.largest_bond_dimension = max(
+            self.largest_bond_dimension, self.engine.operator_bond_dimension(operator)
+        )
 
-    def _forward(self, density, center, element, kept_squared_norm_fractions) -> int:
-        """Carry the density matrix across one element, in place."""
+    def _forward(self, density, element) -> float:
+        """
+        Carry the density matrix across one element, in place.
+
+        Returns:
+            The fraction of its squared norm the truncation kept.
+        """
         kind, index = element
         if kind == _LOCATION:
             # Schrödinger picture: the terms with their two sides swapped.
-            terms = [(w, right, left) for w, left, right, _, _ in self.channels[index]]
-            return kernels.operator_channel(
-                density,
-                center,
-                terms,
-                self.bond,
-                self.cutoff,
-                self.linalg,
-                kept_squared_norm_fractions,
+            terms = [
+                (weight, right, left)
+                for weight, left, right, _, _ in self.channels[index]
+            ]
+        else:
+            # R rho R^dag is the conjugation by the opposite angle.
+            terms = _rotation_terms(
+                self.compiled.generators[index], -float(self.compiled.angles[index])
             )
-        # R rho R^dag is the conjugation by the opposite angle.
-        return kernels.operator_conjugation(
-            density,
-            center,
-            self.compiled.generators[index],
-            -float(self.compiled.angles[index]),
-            self.bond,
-            self.cutoff,
-            self.linalg,
-            kept_squared_norm_fractions,
+        return self.engine.apply_pauli_superoperator(
+            density, terms, self.max_bond_dimension
         )
 
-    def _backward(
-        self, operator, center, element, terms, kept_squared_norm_fractions
-    ) -> int:
-        """Carry an observable back across one element, in place."""
+    def _backward(self, operator, element, channel_terms) -> float:
+        """
+        Carry an observable back across one element, in place: the channel
+        ``channel_terms`` of a location, or the rotation of a rotation.
+
+        Returns:
+            The fraction of its squared norm the truncation kept.
+        """
         kind, index = element
         if kind == _LOCATION:
-            return kernels.operator_channel(
-                operator,
-                center,
-                [(w, left, right) for w, left, right, _, _ in terms],
-                self.bond,
-                self.cutoff,
-                self.linalg,
-                kept_squared_norm_fractions,
+            terms = [
+                (weight, left, right) for weight, left, right, _, _ in channel_terms
+            ]
+        else:
+            terms = _rotation_terms(
+                self.compiled.generators[index], float(self.compiled.angles[index])
             )
-        return kernels.operator_conjugation(
-            operator,
-            center,
-            self.compiled.generators[index],
-            float(self.compiled.angles[index]),
-            self.bond,
-            self.cutoff,
-            self.linalg,
-            kept_squared_norm_fractions,
+        return self.engine.apply_pauli_superoperator(
+            operator, terms, self.max_bond_dimension
         )
 
     def _channel(self, location, cone):
@@ -543,43 +538,41 @@ class _Passes:
         if cone is None:
             return terms
         _, relevant, coherent = cone
-        kept = [
+        reaching = [
             term
             for term in terms[1:]
             if (term[3] == _FAULT and relevant[term[4]])
             or (term[3] != _FAULT and coherent[term[4]])
         ]
-        faulty = sum(term[0] for term in kept if term[3] == _FAULT)
-        return [(1.0 - faulty,) + terms[0][1:]] + kept
+        fault_probability = sum(term[0] for term in reaching if term[3] == _FAULT)
+        return [(1.0 - fault_probability,) + terms[0][1:]] + reaching
 
-    def forward(self, stop: int) -> list:
+    def forward(self, stop: int):
         """
         The density matrix after positions ``0 .. stop - 1``: their
         locations and rotations, so position ``stop`` itself is not reached.
         ``stop = n_rotations + 1`` runs the whole chain.
         """
-        state, center = self.engine.site_arrays(self.hsmpo.initial_mps())
-        density = kernels.density_sites(state, self.linalg)
-        for element in self.elements[: self.boundary[stop]]:
-            center = self._forward(
-                density, center, element, self.kept_squared_norm_fractions
-            )
+        density = self.engine.density_operator(self.hsmpo.initial_mps())
+        for element in self.elements[: self.first_element_of_position[stop]]:
+            self.kept_squared_norm_fractions.append(self._forward(density, element))
             self._track(density)
         return density
 
-    def backward(self, stop: int) -> list:
+    def backward(self, stop: int):
         """
         The first observable after the locations at positions ``stop``
         onwards and the rotations ``stop`` onwards, in the Heisenberg picture.
         """
-        operator, center = kernels.pauli_sum_operator(
-            *self.observables[0], self.bond, self.cutoff, self.linalg
+        operator = self.engine.pauli_sum_operator(
+            *self.observables[0], self.max_bond_dimension
         )
         self._track(operator)
-        for element in reversed(self.elements[self.boundary[stop] :]):
-            terms = self.channels[element[1]] if element[0] == _LOCATION else None
-            center = self._backward(
-                operator, center, element, terms, self.kept_squared_norm_fractions
+        for element in reversed(self.elements[self.first_element_of_position[stop] :]):
+            kind, index = element
+            channel_terms = self.channels[index] if kind == _LOCATION else None
+            self.kept_squared_norm_fractions.append(
+                self._backward(operator, element, channel_terms)
             )
             self._track(operator)
         return operator
@@ -590,67 +583,66 @@ class _Passes:
         then every observable backward, recomputing the density matrices of
         one segment at a time to meet them: one :class:`_Sweep` each.
         """
+        engine = self.engine
         elements = self.elements
         n_elements = len(elements)
         if segment is None:
             segment = math.isqrt(max(n_elements - 1, 0)) + 1
         segment = max(1, int(segment))
-        starts = list(range(0, n_elements, segment))
-        last = starts[-1] if starts else 0
+        segment_starts = list(range(0, n_elements, segment))
+        last_segment_start = segment_starts[-1] if segment_starts else 0
 
-        state, center = self.engine.site_arrays(self.hsmpo.initial_mps())
-        density = kernels.density_sites(state, self.linalg)
+        # Forward: keep a checkpoint at the start of every segment, and every
+        # density matrix of the last one, which the backward pass meets first.
+        density = engine.density_operator(self.hsmpo.initial_mps())
         checkpoints, stored = {}, []
-        for e, element in enumerate(elements):
-            if e >= last:
-                stored.append(list(density))
-            elif e % segment == 0:
-                checkpoints[e] = (list(density), center)
-            if e < n_elements - 1 or coefficients:
-                center = self._forward(
-                    density, center, element, self.kept_squared_norm_fractions
-                )
+        for element_index, element in enumerate(elements):
+            if element_index >= last_segment_start:
+                stored.append(engine.copy_operator(density))
+            elif element_index % segment == 0:
+                checkpoints[element_index] = engine.copy_operator(density)
+            if element_index < n_elements - 1 or coefficients:
+                self.kept_squared_norm_fractions.append(self._forward(density, element))
                 self._track(density)
 
         results = [_Sweep(self, cone) for cone in self.cones]
         if coefficients:
+            # The final density matrix gives each Pauli term's noisy value.
             for result, terms in zip(results, self.terms):
                 for label, pauli, sign in terms:
-                    sites, _ = kernels.pauli_sum_operator(
-                        [pauli], [1.0], None, 0.0, self.linalg
-                    )
-                    value = kernels.operator_trace_product(density, sites, self.linalg)
+                    term_operator = engine.pauli_sum_operator([pauli], [1.0], None)
+                    value = engine.operator_trace_product(density, term_operator)
                     result.coefficients[label] = sign * float(np.real(value))
         del density
 
+        # Backward: each observable meets the density matrix just before every
+        # element, the segments recomputed from their checkpoints in turn.
         operators = [
-            list(
-                kernels.pauli_sum_operator(
-                    *observable, self.bond, self.cutoff, self.linalg
-                )
-            )
+            engine.pauli_sum_operator(*observable, self.max_bond_dimension)
             for observable in self.observables
         ]
-        for result, (sites, _) in zip(results, operators):
-            result.largest = max(result.largest, _largest_bond(sites))
-        for start in reversed(starts):
-            end = min(start + segment, n_elements)
-            if start != last:
-                density, center = checkpoints.pop(start)
+        for result, operator in zip(results, operators):
+            result.largest_bond_dimension = max(
+                result.largest_bond_dimension, engine.operator_bond_dimension(operator)
+            )
+        for segment_start in reversed(segment_starts):
+            segment_end = min(segment_start + segment, n_elements)
+            if segment_start != last_segment_start:
+                density = checkpoints.pop(segment_start)
                 stored = []
-                for e in range(start, end):
-                    stored.append(list(density))
-                    if e < end - 1:
-                        center = self._forward(density, center, elements[e], None)
-            for e in range(end - 1, start - 1, -1):
+                for element_index in range(segment_start, segment_end):
+                    stored.append(engine.copy_operator(density))
+                    if element_index < segment_end - 1:
+                        self._forward(density, elements[element_index])
+            for element_index in range(segment_end - 1, segment_start - 1, -1):
                 density = stored.pop()
                 for result, operator in zip(results, operators):
-                    self._visit(e, density, operator, result)
+                    self._visit(element_index, density, operator, result)
 
-        state, _ = self.engine.site_arrays(self.hsmpo.initial_mps())
-        for result, (sites, _) in zip(results, operators):
+        initial_density = engine.density_operator(self.hsmpo.initial_mps())
+        for result, operator in zip(results, operators):
             result.mean = float(
-                np.real(kernels.operator_expectation(state, sites, self.linalg))
+                np.real(engine.operator_trace_product(initial_density, operator))
             )
             result.fidelity = float(
                 np.prod(self.kept_squared_norm_fractions)
@@ -658,62 +650,62 @@ class _Passes:
             )
         return results
 
-    def _visit(self, e, density, operator, result):
+    def _visit(self, element_index, density, operator, result):
         """
-        One observable, just after element ``e``, meets the density matrix
-        just before it: record the element's derivatives, and the value
-        without it if it is noise, then carry the observable back across it.
+        One observable, just after element ``element_index``, meets the
+        density matrix just before it: record the element's derivatives, and
+        the value without it if it is noise, then carry the observable back
+        across it.
         """
         cone = result.cone
-        if cone is not None and not cone[0][e]:
+        if cone is not None and not cone[0][element_index]:
             return
-        kind, index = self.elements[e]
-        sites, center = operator
-        identity = "I" * len(sites)
+        engine = self.engine
+        element = self.elements[element_index]
+        kind, index = element
+        identity = "I" * self.compiled.nqubits
         if kind == _LOCATION:
             terms = self._channel(index, cone)
             # Tr(rho L O R) = Tr(R rho L O); a coherence's own term is the
             # conjugate of its partner's, so one of the two is enough.
             needed = [term for term in terms if term[3] != _COHERENCE]
-            values = result.traces(
-                density, sites, [(right, left) for _, left, right, _, _ in needed]
+            values = engine.operator_pauli_pair_traces(
+                density, operator, [(right, left) for _, left, right, _, _ in needed]
             )
             no_fault = values[0]
             result.location_removal[index] = no_fault.real
             result.seen_location[index] = True
-            for (_, _, _, term_kind, i), value in zip(needed[1:], values[1:]):
+            for (_, _, _, term_kind, term_index), value in zip(needed[1:], values[1:]):
                 if term_kind == _FAULT:
-                    result.fault[i] = (value - no_fault).real
-                    result.seen_fault[i] = True
+                    result.fault[term_index] = (value - no_fault).real
+                    result.seen_fault[term_index] = True
                 else:
                     # w = s chi, value = Tr(rho A' O B'): d/dchi = 2 s value.
-                    result.coherence[i] = 2.0 * self.compiled.coherence_signs[i] * value
-                    result.seen_coherence[i] = True
-            operator[1] = self._backward(
-                sites,
-                center,
-                self.elements[e],
-                terms,
-                result.kept_squared_norm_fractions,
+                    sign = self.compiled.coherence_signs[term_index]
+                    result.coherence[term_index] = 2.0 * sign * value
+                    result.seen_coherence[term_index] = True
+            result.kept_squared_norm_fractions.append(
+                self._backward(operator, element, terms)
             )
         else:
             if self.compiled.rotation_source[index] < 0:
-                (value,) = result.traces(density, sites, [(identity, identity)])
+                # A coherent error: the value without it is Tr(rho O).
+                (value,) = engine.operator_pauli_pair_traces(
+                    density, operator, [(identity, identity)]
+                )
                 result.rotation_removal[index] = value.real
-            operator[1] = self._backward(
-                sites,
-                center,
-                self.elements[e],
-                None,
-                result.kept_squared_norm_fractions,
+            result.kept_squared_norm_fractions.append(
+                self._backward(operator, element, None)
             )
             # d/dangle Tr(rho R^dag O R) = -i/2 Tr(rho [C, G]) = Im Tr(G rho C).
-            (value,) = result.traces(
-                density, sites, [(self.compiled.generators[index], identity)]
+            (value,) = engine.operator_pauli_pair_traces(
+                density, operator, [(self.compiled.generators[index], identity)]
             )
             result.rotation[index] = value.imag
             result.seen_rotation[index] = True
-        result.largest = max(result.largest, _largest_bond(sites))
+        result.largest_bond_dimension = max(
+            result.largest_bond_dimension, engine.operator_bond_dimension(operator)
+        )
 
 
 class _Sweep:
@@ -722,7 +714,6 @@ class _Sweep:
     def __init__(self, passes, cone):
         compiled = passes.compiled
         self.cone = cone
-        self.traces = _PairTraces(passes.linalg)
         self.mean = 0.0
         self.rotation = np.zeros(passes.n_rotations)
         self.rotation_removal = np.zeros(passes.n_rotations)
@@ -734,122 +725,27 @@ class _Sweep:
         self.coherence = np.zeros(len(compiled.coherence_weights), dtype=complex)
         self.seen_coherence = np.zeros(len(compiled.coherence_weights), dtype=bool)
         self.coefficients = {}
-        self.kept_squared_norm_fractions, self.largest, self.fidelity = [], 1, 1.0
+        self.kept_squared_norm_fractions = []
+        self.largest_bond_dimension = 1
+        self.fidelity = 1.0
 
 
-class _PairTraces:
+def _rotation_terms(generator: str, angle: float) -> list[tuple]:
     """
-    ``Tr(X rho Y O)`` for Pauli strings ``X`` and ``Y``, contracting only the
-    sites from their first to their last letter.
+    The conjugation ``O -> R^dag O R`` by ``R = exp(-i angle/2 G)`` as
+    ``(weight, L, R)`` terms of ``O -> sum w L O R``: with
+    ``c = cos(angle/2)`` and ``s = sin(angle/2)``,
 
-    The environments of ``Tr(rho O)`` on either side are kept between calls
-    and reused as long as the site arrays they were built from are still in
-    place: since the kernels never write into a site array, an unchanged site
-    is the same object.
+    ``R^dag O R = c^2 O + s^2 G O G + i c s G O - i c s O G``.
     """
-
-    def __init__(self, linalg):
-        self.linalg = linalg
-        self.left, self.left_from = [], []
-        self.right, self.right_from = [], []
-        self.paulis = {}
-
-    def __call__(self, density, operator, pairs) -> list[complex]:
-        xp = self.linalg.xp
-        n_sites = len(density)
-        _prune(self.left, self.left_from, density, operator, range(n_sites))
-        _prune(
-            self.right, self.right_from, density, operator, range(n_sites - 1, -1, -1)
-        )
-        values = []
-        for left_pauli, right_pauli in pairs:
-            ends = [
-                w
-                for w in (kernels.bounds(left_pauli), kernels.bounds(right_pauli))
-                if w
-            ]
-            start = min((w[0] for w in ends), default=0)
-            end = max((w[1] for w in ends), default=0)
-            environment = self._left(start, density, operator)
-            for site in range(start, end + 1):
-                tensor = density[site]
-                for side, label in ((0, left_pauli[site]), (1, right_pauli[site])):
-                    if label != "I":
-                        matrix = self._pauli(side, label, tensor.dtype)
-                        tensor = xp.einsum("pq,lqr->lpr", matrix, tensor)
-                environment = _trace_right(environment, tensor, operator[site], xp)
-            right = self._right(end + 1, density, operator)
-            values.append(complex(xp.sum(environment * right)))
-        return values
-
-    def _pauli(self, side, label, dtype):
-        key = (side, label, np.dtype(dtype).str)
-        if key not in self.paulis:
-            table = kernels._LEFT_PAULI if side == 0 else kernels._RIGHT_PAULI
-            self.paulis[key] = self.linalg.asarray(table[label].astype(dtype))
-        return self.paulis[key]
-
-    def _left(self, site, density, operator):
-        """Environment of the sites before ``site``."""
-        xp = self.linalg.xp
-        if not self.left:
-            dtype = np.result_type(density[0].dtype, operator[0].dtype)
-            self.left.append(xp.ones((1, 1), dtype=dtype))
-        while len(self.left) <= site:
-            k = len(self.left) - 1
-            self.left.append(_trace_right(self.left[-1], density[k], operator[k], xp))
-            self.left_from.append((_reference(density[k]), _reference(operator[k])))
-        return self.left[site]
-
-    def _right(self, site, density, operator):
-        """Environment of the sites from ``site`` on."""
-        xp = self.linalg.xp
-        n_sites = len(density)
-        if not self.right:
-            dtype = np.result_type(density[0].dtype, operator[0].dtype)
-            self.right.append(xp.ones((1, 1), dtype=dtype))
-        while len(self.right) <= n_sites - site:
-            k = n_sites - len(self.right)
-            self.right.append(_trace_left(self.right[-1], density[k], operator[k], xp))
-            self.right_from.append((_reference(density[k]), _reference(operator[k])))
-        return self.right[n_sites - site]
-
-
-def _prune(environments, built_from, density, operator, sites):
-    """Drop the environments built from sites that have since been replaced."""
-    valid = 0
-    for (density_ref, operator_ref), site in zip(built_from, sites):
-        if density_ref() is not density[site] or operator_ref() is not operator[site]:
-            break
-        valid += 1
-    del built_from[valid:]
-    del environments[valid + 1 :]
-
-
-def _reference(array):
-    """A weak reference where the array type allows one, else a strong one."""
-    try:
-        return weakref.ref(array)
-    except TypeError:
-        return lambda: array
-
-
-def _trace_right(environment, a_site, b_site, xp):
-    """Extend a left environment of ``Tr(A B)`` over one site."""
-    a_site = a_site.reshape(a_site.shape[0], 2, 2, a_site.shape[-1])
-    b_site = b_site.reshape(b_site.shape[0], 2, 2, b_site.shape[-1])
-    # (b_left, out, in, a_right); A's out meets B's in and A's in B's out.
-    partial = xp.tensordot(environment, a_site, axes=(0, 0))
-    return xp.tensordot(partial, b_site, axes=([0, 1, 2], [0, 2, 1]))
-
-
-def _trace_left(environment, a_site, b_site, xp):
-    """Extend a right environment of ``Tr(A B)`` over one site."""
-    a_site = a_site.reshape(a_site.shape[0], 2, 2, a_site.shape[-1])
-    b_site = b_site.reshape(b_site.shape[0], 2, 2, b_site.shape[-1])
-    # (a_left, out, in, b_right)
-    partial = xp.tensordot(a_site, environment, axes=(3, 0))
-    return xp.tensordot(partial, b_site, axes=([1, 2, 3], [2, 1, 3]))
+    identity = "I" * len(generator)
+    cos_half_angle, sin_half_angle = math.cos(angle / 2), math.sin(angle / 2)
+    return [
+        (cos_half_angle**2, identity, identity),
+        (sin_half_angle**2, generator, generator),
+        (1j * cos_half_angle * sin_half_angle, generator, identity),
+        (-1j * cos_half_angle * sin_half_angle, identity, generator),
+    ]
 
 
 def _channel_terms(compiled: CompiledNoise) -> list[list]:
@@ -878,7 +774,3 @@ def _channel_terms(compiled: CompiledNoise) -> list[list]:
         channels[location].append((weight, bra, ket, _COHERENCE, index))
         channels[location].append((np.conj(weight), ket, bra, _CONJUGATE, index))
     return channels
-
-
-def _largest_bond(operator) -> int:
-    return max((site.shape[2] for site in operator[:-1]), default=1)

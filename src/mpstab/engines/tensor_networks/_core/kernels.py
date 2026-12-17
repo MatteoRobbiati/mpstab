@@ -1335,15 +1335,122 @@ def operator_trace_product(a_sites, b_sites, linalg: Linalg = NUMPY) -> complex:
     array_module = linalg.xp
     environment = array_module.ones((1, 1), dtype=a_sites[0].dtype)
     for a_site, b_site in zip(a_sites, b_sites):
-        a_site = a_site.reshape(a_site.shape[0], 2, 2, a_site.shape[-1])
-        b_site = b_site.reshape(b_site.shape[0], 2, 2, b_site.shape[-1])
-        # (b_left, out, in, a_right)
-        partial = array_module.tensordot(environment, a_site, axes=(0, 0))
-        # A's out meets B's in, A's in meets B's out: (a_right, b_right)
-        environment = array_module.tensordot(
-            partial, b_site, axes=([0, 1, 2], [0, 2, 1])
-        )
+        environment = _trace_transfer_right(environment, a_site, b_site, array_module)
     return complex(environment[0, 0])
+
+
+def pauli_pair_traces(
+    a_sites, b_sites, pauli_pairs, linalg: Linalg = NUMPY
+) -> list[complex]:
+    """Compute ``Tr(X A Y B)`` for each pair ``(X, Y)`` of Pauli strings.
+
+    The environments of ``Tr(A B)`` are built once from each end of the
+    chain. A pair then changes only the sites where ``X`` or ``Y`` is not the
+    identity, so its trace contracts just the window from the first to the
+    last of them, between the left environment before the window and the
+    right environment after it.
+
+    Args:
+        a_sites: site tensors ``(left_bond, 4, right_bond)`` of ``A``, the
+            middle index ``2 * out + in``.
+        b_sites: site tensors of ``B``, as many as ``A``'s.
+        pauli_pairs: ``(X, Y)`` pairs of Pauli strings, one letter per site.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        One ``Tr(X A Y B)`` per pair, in order.
+    """
+    array_module = linalg.xp
+    n_sites = len(a_sites)
+    dtype = np.result_type(a_sites[0].dtype, b_sites[0].dtype)
+    # left_environments[site]: the sites before ``site``;
+    # right_environments[site]: the sites from ``site`` on.
+    left_environments = [array_module.ones((1, 1), dtype=dtype)]
+    for a_site, b_site in zip(a_sites, b_sites):
+        left_environments.append(
+            _trace_transfer_right(left_environments[-1], a_site, b_site, array_module)
+        )
+    right_environments = [array_module.ones((1, 1), dtype=dtype)]
+    for a_site, b_site in zip(reversed(a_sites), reversed(b_sites)):
+        right_environments.append(
+            _trace_transfer_left(right_environments[-1], a_site, b_site, array_module)
+        )
+    right_environments.reverse()
+
+    letters = {letter for pair in pauli_pairs for pauli in pair for letter in pauli}
+    letters -= {"I"}
+    complex_dtype = np.result_type(dtype, np.complex64)
+    left_matrices = {
+        letter: linalg.asarray(_LEFT_PAULI[letter].astype(complex_dtype))
+        for letter in letters
+    }
+    right_matrices = {
+        letter: linalg.asarray(_RIGHT_PAULI[letter].astype(complex_dtype))
+        for letter in letters
+    }
+    values = []
+    for left_pauli, right_pauli in pauli_pairs:
+        windows = [w for w in (bounds(left_pauli), bounds(right_pauli)) if w]
+        if not windows:  # Tr(A B) itself
+            values.append(complex(left_environments[n_sites][0, 0]))
+            continue
+        window_start = min(start for start, _ in windows)
+        window_end = max(end for _, end in windows)
+        environment = left_environments[window_start]
+        for site in range(window_start, window_end + 1):
+            a_site = a_sites[site]
+            if left_pauli[site] != "I":
+                matrix = left_matrices[left_pauli[site]]
+                a_site = array_module.einsum("pq,lqr->lpr", matrix, a_site)
+            if right_pauli[site] != "I":
+                matrix = right_matrices[right_pauli[site]]
+                a_site = array_module.einsum("pq,lqr->lpr", matrix, a_site)
+            environment = _trace_transfer_right(
+                environment, a_site, b_sites[site], array_module
+            )
+        right_environment = right_environments[window_end + 1]
+        values.append(complex(array_module.sum(environment * right_environment)))
+    return values
+
+
+def _trace_transfer_right(environment, a_site, b_site, array_module=np):
+    """Extend a left environment of ``Tr(A B)`` over one more site.
+
+    Args:
+        environment: ``(a_bond, b_bond)``, the sites before this one contracted.
+        a_site: ``A``'s site tensor ``(left_bond, 4, right_bond)``.
+        b_site: ``B``'s site tensor at the same site.
+        array_module: the array module of the tensors.
+
+    Returns:
+        The environment ``(a_right_bond, b_right_bond)`` including this site.
+    """
+    a_site = a_site.reshape(a_site.shape[0], 2, 2, a_site.shape[-1])
+    b_site = b_site.reshape(b_site.shape[0], 2, 2, b_site.shape[-1])
+    # (b_left, out, in, a_right)
+    partial = array_module.tensordot(environment, a_site, axes=(0, 0))
+    # A's out meets B's in, A's in meets B's out: (a_right, b_right)
+    return array_module.tensordot(partial, b_site, axes=([0, 1, 2], [0, 2, 1]))
+
+
+def _trace_transfer_left(environment, a_site, b_site, array_module=np):
+    """Extend a right environment of ``Tr(A B)`` over one more site.
+
+    Args:
+        environment: ``(a_bond, b_bond)``, the sites after this one contracted.
+        a_site: ``A``'s site tensor ``(left_bond, 4, right_bond)``.
+        b_site: ``B``'s site tensor at the same site.
+        array_module: the array module of the tensors.
+
+    Returns:
+        The environment ``(a_left_bond, b_left_bond)`` including this site.
+    """
+    a_site = a_site.reshape(a_site.shape[0], 2, 2, a_site.shape[-1])
+    b_site = b_site.reshape(b_site.shape[0], 2, 2, b_site.shape[-1])
+    # (a_left, out, in, b_right)
+    partial = array_module.tensordot(a_site, environment, axes=(3, 0))
+    # A's out meets B's in, A's in meets B's out: (a_left, b_left)
+    return array_module.tensordot(partial, b_site, axes=([1, 2, 3], [2, 1, 3]))
 
 
 def multiply_pauli(sites, pauli: str, left: bool, linalg: Linalg = NUMPY) -> list:
