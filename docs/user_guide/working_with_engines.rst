@@ -100,6 +100,36 @@ Engines that handle the non-Clifford effects via MPO:
 The engine runs on CuPy's current device; ``cupy.cuda.Device(1).use()``
 selects another GPU.
 
+**TeNPy Engine**
+  - States and operators as numpy site arrays, so circuits evolve and
+    observables are measured by the same algorithms as the Quimb engine
+  - DMRG by `TeNPy <https://tenpy.readthedocs.io/>`_: two-site DMRG with a
+    mixer (subspace expansion), and the Hamiltonian's MPO built by TeNPy's MPO
+    graph, with a bond dimension set by the terms crossing each bond
+  - Best for: ``minimize_expectation`` on Hamiltonians with terms on three or
+    more qubits, or with conserved sectors, where two-site DMRG without a
+    mixer stops near its starting state
+  - Install: ``pip install "mpstab[tenpy]"``
+
+::
+
+    from qibo import Circuit, gates
+
+    from mpstab import HSMPO
+    from mpstab.engines import TenpyEngine
+
+    nqubits = 8
+    hamiltonian = {
+        "".join("Z" if q in (i, i + 1, i + 2) else "I" for q in range(nqubits)): -1.0
+        for i in range(nqubits - 2)
+    }
+    hamiltonian.update(
+        {"".join("X" if q == i else "I" for q in range(nqubits)): -0.5 for i in range(nqubits)}
+    )
+    simulator = HSMPO(Circuit(nqubits), tn_engine=TenpyEngine())
+    result = simulator.minimize_expectation(hamiltonian, bond_dims=[8, 16], verbosity=0)
+    print(result["energy"])
+
 Native Engines
 ~~~~~~~~~~~~~~
 

@@ -28,7 +28,7 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --group test --extra pytorch --extra jax
+        run: uv sync --group test --extra pytorch --extra jax --extra tenpy
 
       - name: Run Pytest
         run: uv run pytest --cov=mpstab --cov-report=xml -v --tb=short

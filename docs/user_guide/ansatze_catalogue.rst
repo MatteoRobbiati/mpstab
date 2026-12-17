@@ -101,6 +101,10 @@ Summary
      - Quantum amplitude estimation
      - ``theta_A``
      - ``n_counting``
+   * - ``ToricCode``
+     - Toric code, the deconfined limit of the :math:`\mathbb{Z}_2` gauge theory
+     - none (Clifford)
+     - ``nx``, ``ny``
    * - ``CircuitAnsatz``, ``TranspiledAnsatz``
      - Any user circuit
      - set by the circuit
@@ -118,6 +122,7 @@ Class hierarchy
     ├── HardwareEfficientBrickwork
     ├── HammingWeightPreserving
     ├── FloquetAnsatz
+    ├── ToricCode
     ├── CircuitAnsatz
     ├── _KickedIsingBase              step loop: kicks, then couplings layer by layer
     │   ├── KickedIsing               whole angles as gates
@@ -388,6 +393,42 @@ three counting qubits; HSMPO runs on their transpiled form.
    :align: center
 
    ``QAE(n_counting=3)``: three counting qubits and the work qubit.
+
+Stabilizer states
+-----------------
+
+ToricCode
+~~~~~~~~~
+
+The toric code on the links of an ``nx`` x ``ny`` grid of vertices with open
+boundaries, the ground state of the :math:`\mathbb{Z}_2` lattice gauge theory
+in its deconfined limit. Every link is a qubit. The plaquettes
+:math:`B_p = ZZZZ` on the four links around each face and the stars
+:math:`A_v = \prod X` on the links that meet at each vertex commute, and the
+circuit prepares the only state with all of them equal to +1. It has only
+``H`` and ``CNOT`` gates: there is no magic, and HSMPO stores the state with
+bond dimension 1, while a plain MPS needs a bond dimension that grows
+exponentially with ``nx``.
+
+Each face gets a qubit, its left link; every other link belongs to a vertex,
+the one at its left or bottom end. The circuit is a Hadamard on every vertex
+link, then three CNOTs into the left link of each face, from its other three
+links. Read backwards, it turns every plaquette into a single :math:`Z` on the
+left link of its face, and every star into :math:`Z` on its vertex links. A
+Hamiltonian of plaquettes, stars and single-link :math:`X`, like the
+:math:`\mathbb{Z}_2` gauge theory's, becomes an Ising model on the face
+qubits, with the vertex qubits frozen in :math:`|0\rangle` by Gauss's law.
+This is why the circuit is a good starting point for DMRG.
+
+The attributes ``links``, ``plaquettes`` and ``stars`` give the geometry,
+enough to write the gauge theory's Hamiltonian; the
+:doc:`../tutorials/z2_gauge_theory` tutorial runs DMRG on top of the circuit.
+
+.. themed-figure:: ../_static/ansatze/toric_code.svg
+   :align: center
+
+   ``ToricCode(nx=3, ny=2)``: :math:`v_{xy}` is the link of vertex
+   :math:`(x, y)` and :math:`f_{xy}` the left link of face :math:`(x, y)`.
 
 Wrappers
 --------
