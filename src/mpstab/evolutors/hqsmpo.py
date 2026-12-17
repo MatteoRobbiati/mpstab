@@ -247,7 +247,7 @@ class HQSMPO(HSMPO):
         shot_tolerance: float = 2.0,
         max_shots: Union[float, None] = 1e8,
         classical_check: str = "telescopic",
-        classical_safety: float = 0.5,
+        classical_safety: Union[float, None] = None,
         classical_min_fidelity: float = 0.99,
         tail_bias: float = 0.0,
         checkpoint: Union[int, None] = None,
@@ -320,9 +320,11 @@ class HQSMPO(HSMPO):
                 ``k*``; ``"bounds"`` relies on the bounds and the backward
                 fold alone.
             classical_safety: the check is classical when its error estimate
-                (telescopic: of the best classical cut; forward:
-                ``|<O>_chi - <O>_{chi/2}|``) is at most
-                ``classical_safety * epsilon``.
+                (telescopic: ``robust_errors`` of the best classical cut, for
+                its corrected value; forward: ``|<O>_chi - <O>_{chi/2}|``) is
+                at most ``classical_safety * epsilon``. ``None`` (default):
+                1.0 for the telescopic check, whose estimate already carries a
+                margin, 0.5 for the forward one.
             classical_min_fidelity: the forward check also needs the
                 truncation fidelity of the run at ``chi_max`` to be at least
                 this. Two runs that both lose most of the state can agree on a

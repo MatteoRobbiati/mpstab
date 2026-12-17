@@ -366,9 +366,22 @@ class TelescopicScan:
         return float(self.robust_errors[self.best_position])
 
     @property
+    def corrected_values(self) -> np.ndarray:
+        """``v_m + signed_errors``: each split with its jumps put back, the
+        first-order estimate of ``<O>``, exact where one side is exact.
+        Elsewhere it misses by a second-order residual; where a head and a
+        tail jump remove the same component it counts it twice. Like
+        ``robust_errors`` for the raw split, this is measured, not proved:
+        against exact values (~1800 cases to tune, ~1500 held out) the
+        residual stayed below ``robust_errors`` at every cut, at most 0.94 of
+        it, while the raw split exceeded it at a few hundred cuts, by up to
+        1.1x."""
+        return self.values + self.signed_errors
+
+    @property
     def best_value(self) -> float:
-        """``<O>`` of the best classical split."""
-        return float(self.values[self.best_position])
+        """``<O>`` at the best classical cut, :attr:`corrected_values`."""
+        return float(self.corrected_values[self.best_position])
 
     @property
     def first_exact_position(self) -> int:

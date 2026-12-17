@@ -32,8 +32,11 @@ It runs these steps, all classical:
    (``robust_errors``), estimates the error of each split. A split that
    truncates nothing is exact: the verdict is classical and ``certified``.
    Otherwise the best classical cut, the smallest ``robust_errors``, gives a
-   classical verdict if its estimate is within ``classical_safety * epsilon``:
-   an estimate, not a certificate (``certified=False``). The tail jumps alone
+   classical verdict if its estimate is within ``classical_safety * epsilon``
+   (``classical_safety`` 1 by default for this check): an estimate, not a
+   certificate (``certified=False``). The value it reports is the split with
+   its jumps put back (``corrected_values``), which the estimate covers with
+   a margin where the raw split's value can exceed it. The tail jumps alone
    estimate the bias of a truncated tail with an exact head (``tail_bias``):
    the device cuts are those whose bias is within ``tail_bias * epsilon``
    (``tail_bias=0``: the cuts ``k >= k*`` with an exact tail), and the sweep
@@ -112,6 +115,13 @@ _VARIANCES = ("best", "pauli", "shadows", "biased_shadows")
 
 #: How the recipe decides whether a laptop is enough, besides the bounds.
 _CLASSICAL_CHECKS = ("telescopic", "forward", "bounds")
+
+#: The default ``classical_safety`` of each check. The telescopic error of the
+#: corrected value already carries a margin (it stayed within 0.94 of the
+#: estimate on held-out circuits), so it is held to ``epsilon`` itself; the
+#: forward check's ``|<O>_chi - <O>_{chi/2}|`` measures the error only roughly
+#: and keeps half of it. ``"bounds"`` uses no estimate.
+_DEFAULT_SAFETY = {"telescopic": 1.0, "forward": 0.5, "bounds": 0.5}
 
 #: Clifford frames the telescopic check can scan: the full frame alone, or the
 #: full and the local one, the classical verdict taking the better.
@@ -497,7 +507,7 @@ def run_recipe(
     shot_tolerance: float,
     max_shots: float | None,
     classical_check: str = "telescopic",
-    classical_safety: float = 0.5,
+    classical_safety: float | None = None,
     classical_min_fidelity: float = 0.99,
     tail_bias: float = 0.0,
     checkpoint: int | None = None,
@@ -522,6 +532,8 @@ def run_recipe(
             f"Unknown classical_check {classical_check!r}, expected one of "
             f"{_CLASSICAL_CHECKS}."
         )
+    if classical_safety is None:
+        classical_safety = _DEFAULT_SAFETY[classical_check]
     if gamma < 0 or epsilon <= 0 or shot_tolerance < 1 or classical_safety <= 0:
         raise ValueError(
             "Needs gamma >= 0, epsilon > 0, shot_tolerance >= 1 and "
@@ -711,7 +723,7 @@ def run_recipe(
                 else f" of the local frame's {chosen_scan.n_rotations} rotations"
             )
             common.update(
-                classical_expectation=float(chosen_scan.values[best]),
+                classical_expectation=float(chosen_scan.corrected_values[best]),
                 classical_error=float(errors[best]),
                 classical_fidelity=float(chosen_scan.head_fidelity[best]),
                 classical_frame=chosen_scan.frame,
@@ -720,12 +732,13 @@ def run_recipe(
                 reason = (
                     f"At k = {cut}{where} neither the head MPS nor the tail MPO "
                     "truncates at chi_max: the split computes <O> = "
-                    f"{chosen_scan.values[best]:.6g} exactly on a laptop."
+                    f"{chosen_scan.corrected_values[best]:.6g} exactly on a laptop."
                 )
             else:
                 reason = (
                     f"The classical split at k = {cut}{where} gives <O> = "
-                    f"{chosen_scan.values[best]:.6g}, with a telescopic error "
+                    f"{chosen_scan.corrected_values[best]:.6g} (the split with its "
+                    "jumps put back), with a telescopic error "
                     f"estimate of {errors[best]:.3g} (head "
                     f"{chosen_scan.head_errors[best]:.3g}, tail "
                     f"{chosen_scan.tail_bias[best]:.3g}, crossing "

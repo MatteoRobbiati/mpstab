@@ -186,15 +186,19 @@ def test_recipe_telescopic_finds_internal_split():
 
 def test_recipe_telescopic_is_not_fooled_by_agreeing_runs():
     # HSMPO at chi = 2 and chi = 1 agree to 1e-5 but miss <O> by 0.07: the
-    # telescopic estimate sees the error without a fidelity threshold.
+    # telescopic estimate sees the error without a fidelity threshold. The
+    # raw splits miss by more than epsilon; the corrected value is closer,
+    # and the estimate covers it, but it is too large for a verdict.
     circuit = RampedKickedIsing(
         nqubits=8, n_steps=8, delta_h=0.4, delta_h_last=0.02, disorder=0.2, seed=0
     ).circuit
     observable = "IIIIZIII"
+    exact = _exact(circuit, observable)
     result = _model(circuit, 2).recipe(observable, epsilon=0.03)
     assert result.verdict != "classical"
-    assert result.classical_error > 0.5 * result.epsilon
-    assert abs(result.classical_expectation - _exact(circuit, observable)) > 0.03
+    assert result.classical_error > result.epsilon
+    assert np.min(np.abs(result.telescopic.values - exact)) > 0.03
+    assert abs(result.classical_expectation - exact) <= result.classical_error
 
 
 def test_recipe_tail_bias_opens_earlier_cuts():
@@ -237,16 +241,19 @@ def test_recipe_verdict_and_summary_give_the_same_best_classical_cut():
     scan = model.telescopic_scan(observable)
     assert not scan.exact_positions.any()
     options = dict(max_shots=None, n_cuts=2, clifford_frame="full")
-    epsilon = 2.5 * scan.best_error
+    epsilon = 1.25 * scan.best_error
     result = model.recipe(observable, epsilon=epsilon, **options)
     assert result.verdict == "classical" and result.certified is False
     assert result.cut == scan.best_cut
     assert result.classical_error == pytest.approx(scan.best_error)
     assert result.classical_expectation == pytest.approx(scan.best_value)
+    assert scan.best_value == pytest.approx(
+        scan.values[scan.best_position] + scan.signed_errors[scan.best_position]
+    )
     assert f"k = {scan.best_cut}" in result.summary()
     assert "estimate, not a certificate" in result.reason
     assert "(estimated)" in result.summary()
-    strict = model.recipe(observable, epsilon=1.5 * scan.best_error, **options)
+    strict = model.recipe(observable, epsilon=0.8 * scan.best_error, **options)
     assert strict.verdict != "classical"
     assert strict.classical_error == pytest.approx(scan.best_error)
 
@@ -385,13 +392,13 @@ def test_scan_rejects_an_unknown_frame():
 def test_recipe_takes_the_better_frame():
     # At chi = 4 the full frame's best classical cut has a robust estimate of
     # 2.4e-2, the local frame's 1.3e-2 (true error 2.4e-3): at epsilon =
-    # 3.5e-2 only the local one is within 0.5 * epsilon.
+    # 1.8e-2 only the local one is within epsilon.
     circuit, observable = _twelve_qubits(0.3)
     model = _model(circuit, 4)
-    full = model.recipe(observable, epsilon=3.5e-2, clifford_frame="full")
+    full = model.recipe(observable, epsilon=1.8e-2, clifford_frame="full")
     assert full.verdict != "classical"
     assert full.telescopic_local is None
-    auto = model.recipe(observable, epsilon=3.5e-2)
+    auto = model.recipe(observable, epsilon=1.8e-2)
     assert auto.verdict == "classical" and auto.certified is False
     assert auto.classical_method == "telescopic"
     assert auto.classical_frame == "local"
