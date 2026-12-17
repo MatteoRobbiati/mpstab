@@ -55,6 +55,24 @@ same value up to truncation; they differ in the bond dimension they need:
 To choose on a given circuit, run both at the same ``max_bond_dimension`` and
 keep the one with the smaller ``truncation_error``, as in the example below.
 
+Many observables of one circuit, as a fit needs, go in one call as a list,
+which returns arrays with one value and one error per entry (see below). The
+split then also sets what they share: with ``split=0`` each one has its own
+Heisenberg pass over its own light cone, with ``split=1`` one density matrix
+serves them all and each costs only a trace. The shared density matrix is
+much cheaper for many observables but holds the whole state, so it needs a
+larger ``max_bond_dimension`` for the same accuracy, the more so the deeper
+the circuit: check its ``truncation_error`` before relying on it.
+
+``return_error=True`` estimates that truncation error in one of two ways, set
+by ``NoiseMPO(error_estimate=...)``. ``"norm"``, the default, takes it from
+the norm the truncations drop, in the same run: cheap and on the safe side,
+often by an order of magnitude. ``"doubled_bond"`` runs once more at twice
+``max_bond_dimension`` and gives the change of the value, close to its true
+error. To choose the bond of a fit, run one of its circuits with
+``"doubled_bond"`` and keep the smallest ``max_bond_dimension`` whose errors
+are well below the shot noise of the data.
+
 :meth:`~mpstab.HSMPO.noisy_gradient` gives, from the same matrix product
 operators, the derivative with respect to every gate angle and every noise
 parameter, and the change when each error is removed.
@@ -151,6 +169,15 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
     )
     print(f"sampled   {value:+.4f} +- {error:.1e}")
 
+    # A list: one value per entry, from one density matrix for all of them:
+    values, errors = surrogate.noisy_expectation(
+        observable=["ZIIZ", "XIIX", {"ZIIZ": 0.5, "ZZII": 0.5}],
+        noise=noise,
+        method=NoiseMPO(split=1.0),
+        return_error=True,
+    )
+    print(values, errors)
+
     # Derivatives, and the change when each error is removed:
     gradient = surrogate.noisy_gradient(observable="ZIIZ", noise=noise)
     print(gradient.gate_derivatives, gradient.event_derivatives)
@@ -191,7 +218,7 @@ chosen method. The steps are available on their own.
    :members:
 
 .. automodule:: mpstab.models.noise.noise_mpo
-   :members: noise_mpo_expectation, noise_gradient
+   :members: noise_mpo_expectation, noise_mpo_expectations, noise_gradient
 
 .. automodule:: mpstab.models.noise.mc_noise_estimator
    :members: monte_carlo_expectation

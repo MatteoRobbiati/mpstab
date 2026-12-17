@@ -228,6 +228,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../user_guide/many_observables.html">Many Observables in One Call</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
 <ul>
@@ -327,7 +328,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.noise_mpo</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">NoiseMPO</span><span class="p">,</span>
     <span class="n">noise_gradient</span><span class="p">,</span>
-    <span class="n">noise_mpo_expectation</span><span class="p">,</span>
+    <span class="n">noise_mpo_expectations</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">pauli_light_cone</span>
 
@@ -961,8 +962,16 @@
 <span class="sd">                  ``0.5 &lt;ZZII&gt; - &lt;IXXI&gt;``;</span>
 <span class="sd">                - a list of observables, each in one of the two forms above,</span>
 <span class="sd">                  such as ``[&quot;ZZII&quot;, &quot;IXXI&quot;, {&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}]``,</span>
-<span class="sd">                  for one value per entry. They share the compilation of the</span>
-<span class="sd">                  noise onto the circuit.</span>
+<span class="sd">                  for one value per entry. With</span>
+<span class="sd">                  :class:`~mpstab.models.noise.NoiseMPO` they share the</span>
+<span class="sd">                  compilation of the noise and, for ``split &gt; 0``, the density</span>
+<span class="sd">                  matrix</span>
+<span class="sd">                  (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):</span>
+<span class="sd">                  for many observables of one circuit, ``split=1``, one</span>
+<span class="sd">                  density matrix for all of them, is the cheap choice, if its</span>
+<span class="sd">                  ``truncation_error`` is small enough.</span>
+<span class="sd">                  :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes</span>
+<span class="sd">                  them one by one.</span>
 <span class="sd">            noise: a :class:`~mpstab.models.noise.NoiseModel`.</span>
 <span class="sd">            method: :class:`~mpstab.models.noise.NoiseMPO` or</span>
 <span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, with</span>
@@ -975,9 +984,10 @@
 <span class="sd">        Returns:</span>
 <span class="sd">            The noisy expectation value, or ``(value, error)`` with</span>
 <span class="sd">            ``return_error``. For a list, an array with one value per entry,</span>
-<span class="sd">            in order, or ``(values, errors)``, two such arrays. The full report of each method, with the statistical and</span>
-<span class="sd">            truncation errors apart, comes from</span>
-<span class="sd">            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and</span>
+<span class="sd">            in order, or ``(values, errors)``, two such arrays. The full</span>
+<span class="sd">            report of each method, with the statistical and truncation errors</span>
+<span class="sd">            apart, comes from</span>
+<span class="sd">            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations` and</span>
 <span class="sd">            :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.</span>
 
 <span class="sd">        Raises:</span>
@@ -995,6 +1005,7 @@
 <span class="sd">                DepolarizingError,</span>
 <span class="sd">                MonteCarloNoiseSampling,</span>
 <span class="sd">                NoiseModel,</span>
+<span class="sd">                NoiseMPO,</span>
 <span class="sd">            )</span>
 <span class="sd">            from mpstab.models.ansatze import KickedIsing</span>
 
@@ -1013,10 +1024,12 @@
 <span class="sd">                return_error=True,</span>
 <span class="sd">            )</span>
 
-<span class="sd">            # A list: one value and one error per entry.</span>
+<span class="sd">            # A list: one value and one error per entry, here from one</span>
+<span class="sd">            # density matrix for all of them.</span>
 <span class="sd">            values, errors = hsmpo.noisy_expectation(</span>
 <span class="sd">                observable=[&quot;ZIII&quot;, &quot;ZZII&quot;, {&quot;ZIIZ&quot;: 0.5, &quot;IXXI&quot;: -1.0}],</span>
 <span class="sd">                noise=noise_model,</span>
+<span class="sd">                method=NoiseMPO(split=1.0),</span>
 <span class="sd">                return_error=True,</span>
 <span class="sd">            )</span>
 <span class="sd">            print(values)  # [&lt;ZIII&gt;, &lt;ZZII&gt;, 0.5 &lt;ZIIZ&gt; - &lt;IXXI&gt;]</span>
@@ -1031,14 +1044,21 @@
                 <span class="sa">f</span><span class="s2">&quot;method=</span><span class="si">{</span><span class="n">method</span><span class="si">!r}</span><span class="s2">: use NoiseMPO(...) or MonteCarloNoiseSampling(...).&quot;</span>
             <span class="p">)</span>
         <span class="n">observables</span><span class="p">,</span> <span class="n">several</span> <span class="o">=</span> <span class="n">observable_list</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
+        <span class="n">readout_observables</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">one_observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">one_observable</span> <span class="ow">in</span> <span class="n">observables</span>
+        <span class="p">]</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="n">compile_noise</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">noise</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">))</span>
-        <span class="n">values</span><span class="p">,</span> <span class="n">errors</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">one_observable</span> <span class="ow">in</span> <span class="n">observables</span><span class="p">:</span>
-            <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">one_observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">NoiseMPO</span><span class="p">):</span>
-                <span class="n">result</span> <span class="o">=</span> <span class="n">noise_mpo_expectation</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">split</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">split</span><span class="p">)</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">result</span> <span class="o">=</span> <span class="n">monte_carlo_expectation</span><span class="p">(</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">NoiseMPO</span><span class="p">):</span>
+            <span class="n">results</span> <span class="o">=</span> <span class="n">noise_mpo_expectations</span><span class="p">(</span>
+                <span class="n">compiled</span><span class="p">,</span>
+                <span class="p">[</span><span class="n">terms</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">terms</span> <span class="ow">in</span> <span class="n">readout_observables</span><span class="p">],</span>
+                <span class="n">split</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">split</span><span class="p">,</span>
+                <span class="n">error_estimate</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">error_estimate</span><span class="p">,</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">results</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="n">monte_carlo_expectation</span><span class="p">(</span>
                     <span class="n">compiled</span><span class="p">,</span>
                     <span class="n">terms</span><span class="p">,</span>
                     <span class="n">n_samples</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">n_samples</span><span class="p">,</span>
@@ -1046,10 +1066,15 @@
                     <span class="n">target_stderr</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">target_stderr</span><span class="p">,</span>
                     <span class="n">n_workers</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">n_workers</span><span class="p">,</span>
                 <span class="p">)</span>
-            <span class="n">values</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">)</span>
-            <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">total_error</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">terms</span> <span class="ow">in</span> <span class="n">readout_observables</span>
+            <span class="p">]</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span>
+            <span class="k">for</span> <span class="n">result</span><span class="p">,</span> <span class="p">(</span><span class="n">constant</span><span class="p">,</span> <span class="n">_</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="n">readout_observables</span><span class="p">)</span>
+        <span class="p">]</span>
         <span class="n">values</span> <span class="o">=</span> <span class="n">_one_or_array</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">several</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">return_error</span><span class="p">:</span>
+            <span class="n">errors</span> <span class="o">=</span> <span class="p">[</span><span class="n">result</span><span class="o">.</span><span class="n">total_error</span> <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">]</span>
             <span class="k">return</span> <span class="n">values</span><span class="p">,</span> <span class="n">_one_or_array</span><span class="p">(</span><span class="n">errors</span><span class="p">,</span> <span class="n">several</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">values</span></div>
 
