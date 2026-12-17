@@ -326,7 +326,7 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">replace</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">NamedTuple</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -375,9 +375,32 @@
 <span class="sd">            To choose on a given circuit, run both at the same</span>
 <span class="sd">            ``max_bond_dimension`` and keep the one with the smaller</span>
 <span class="sd">            ``truncation_error``.</span>
+<span class="sd">        error_estimate: how</span>
+<span class="sd">            :attr:`~mpstab.models.noise.NoisyExpectation.truncation_error` is</span>
+<span class="sd">            estimated.</span>
+
+<span class="sd">            - ``&quot;norm&quot;``, the default, from the squared norm the truncations</span>
+<span class="sd">              drop, in the same run: the sum of the absolute coefficients of</span>
+<span class="sd">              the observable times ``sqrt(1 - operator_fidelity)``. It is</span>
+<span class="sd">              cheap and errs on the safe side, often by an order of</span>
+<span class="sd">              magnitude, as if all the dropped weight landed on the value.</span>
+<span class="sd">            - ``&quot;doubled_bond&quot;`` runs once more with ``max_bond_dimension``</span>
+<span class="sd">              doubled and gives the difference of the two values. The value</span>
+<span class="sd">              returned is still the one at ``max_bond_dimension``. Since the</span>
+<span class="sd">              truncation error falls quickly with the bond, the difference is</span>
+<span class="sd">              close to the error of that value. It costs a run at twice the</span>
+<span class="sd">              bond, and it sees only what the bond cap drops: what the engine</span>
+<span class="sd">              drops below its ``svd_cutoff`` is the same in both runs.</span>
+
+<span class="sd">            To choose the bond of a fit, run one of its circuits with</span>
+<span class="sd">            ``&quot;doubled_bond&quot;`` at increasing ``max_bond_dimension`` and keep</span>
+<span class="sd">            the smallest whose errors are well below the shot noise of the</span>
+<span class="sd">            data, a tenth of it for instance. ``&quot;norm&quot;`` would pick a larger</span>
+<span class="sd">            bond than needed.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="n">split</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span></div>
+    <span class="n">split</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+    <span class="n">error_estimate</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;norm&quot;</span></div>
 
 
 
@@ -387,6 +410,7 @@
     <span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">,</span>
     <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
     <span class="n">split</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+    <span class="n">error_estimate</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;norm&quot;</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NoisyExpectation</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    Expectation value of ``observable`` on the noisy circuit, by</span>
@@ -404,19 +428,22 @@
 <span class="sd">            backward: ``0`` is the Heisenberg picture alone, ``1`` the</span>
 <span class="sd">            Schrödinger picture alone. :class:`NoiseMPO` explains how to</span>
 <span class="sd">            choose it.</span>
+<span class="sd">        error_estimate: ``&quot;norm&quot;`` or ``&quot;doubled_bond&quot;``, how</span>
+<span class="sd">            ``truncation_error`` is estimated, as in :class:`NoiseMPO`.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A :class:`~mpstab.models.noise.NoisyExpectation` with ``stderr``</span>
 <span class="sd">        zero and nothing sampled. ``operator_bond`` is the largest bond of</span>
 <span class="sd">        either MPO and ``operator_fidelity`` the product of the squared-norm</span>
-<span class="sd">        fractions their truncations kept; ``truncation_error``, the sum of</span>
-<span class="sd">        the absolute coefficients times ``sqrt(1 - operator_fidelity)``,</span>
-<span class="sd">        estimates the bias the truncation leaves in the value.</span>
+<span class="sd">        fractions their truncations kept; ``truncation_error`` estimates the</span>
+<span class="sd">        bias the truncation leaves in the value.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        NotImplementedError: if the tensor-network engine cannot build density</span>
 <span class="sd">            matrices</span>
 <span class="sd">            (:meth:`~mpstab.engines.TensorNetworkEngine.density_operator`).</span>
+<span class="sd">        ValueError: on an unknown ``error_estimate``, or ``&quot;doubled_bond&quot;``</span>
+<span class="sd">            for a surrogate with no ``max_bond_dimension``.</span>
 
 <span class="sd">    Example::</span>
 
@@ -438,7 +465,9 @@
 <span class="sd">        # The same value, the density matrix covering half of the chain:</span>
 <span class="sd">        print(noise_mpo_expectation(compiled=compiled, observable=&quot;ZZ&quot;, split=0.5).mean)</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="p">(</span><span class="n">result</span><span class="p">,)</span> <span class="o">=</span> <span class="n">noise_mpo_expectations</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="p">[</span><span class="n">observable</span><span class="p">],</span> <span class="n">split</span><span class="o">=</span><span class="n">split</span><span class="p">)</span>
+    <span class="p">(</span><span class="n">result</span><span class="p">,)</span> <span class="o">=</span> <span class="n">noise_mpo_expectations</span><span class="p">(</span>
+        <span class="n">compiled</span><span class="p">,</span> <span class="p">[</span><span class="n">observable</span><span class="p">],</span> <span class="n">split</span><span class="o">=</span><span class="n">split</span><span class="p">,</span> <span class="n">error_estimate</span><span class="o">=</span><span class="n">error_estimate</span>
+    <span class="p">)</span>
     <span class="k">return</span> <span class="n">result</span></div>
 
 
@@ -449,6 +478,7 @@
     <span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">,</span>
     <span class="n">observables</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Observable</span><span class="p">],</span>
     <span class="n">split</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+    <span class="n">error_estimate</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;norm&quot;</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">NoisyExpectation</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    :func:`noise_mpo_expectation` for several observables of one circuit,</span>
@@ -480,12 +510,18 @@
 <span class="sd">            and ``0.5 &lt;ZZI&gt; + 0.5 &lt;IZZ&gt;``.</span>
 <span class="sd">        split: fraction of the rotation chain the shared density matrix</span>
 <span class="sd">            covers, as in :class:`NoiseMPO`.</span>
+<span class="sd">        error_estimate: ``&quot;norm&quot;`` or ``&quot;doubled_bond&quot;``, how</span>
+<span class="sd">            ``truncation_error`` is estimated, as in :class:`NoiseMPO`.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        One :class:`~mpstab.models.noise.NoisyExpectation` per observable, in</span>
 <span class="sd">        order, as :func:`noise_mpo_expectation` gives it: its</span>
 <span class="sd">        ``operator_fidelity`` and ``truncation_error`` count the truncations</span>
 <span class="sd">        of the shared density matrix and of its own observable.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: on an unknown ``error_estimate``, or ``&quot;doubled_bond&quot;``</span>
+<span class="sd">            for a surrogate with no ``max_bond_dimension``.</span>
 
 <span class="sd">    Example::</span>
 
@@ -512,7 +548,32 @@
 <span class="sd">        )</span>
 <span class="sd">        print([result.mean for result in each], [result.mean for result in shared])</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">mpo_passes</span> <span class="o">=</span> <span class="n">_NoiseMPOPasses</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">error_estimate</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;norm&quot;</span><span class="p">,</span> <span class="s2">&quot;doubled_bond&quot;</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;error_estimate=</span><span class="si">{</span><span class="n">error_estimate</span><span class="si">!r}</span><span class="s2">: use &#39;norm&#39; or &#39;doubled_bond&#39;.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">error_estimate</span> <span class="o">==</span> <span class="s2">&quot;doubled_bond&quot;</span> <span class="ow">and</span> <span class="n">compiled</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">&quot;error_estimate=&#39;doubled_bond&#39; doubles max_bond_dimension, which this &quot;</span>
+            <span class="s2">&quot;surrogate does not set.&quot;</span>
+        <span class="p">)</span>
+    <span class="n">results</span> <span class="o">=</span> <span class="n">_expectations_at_bond</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">split</span><span class="p">,</span> <span class="n">bond_factor</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">error_estimate</span> <span class="o">==</span> <span class="s2">&quot;doubled_bond&quot;</span><span class="p">:</span>
+        <span class="n">doubled</span> <span class="o">=</span> <span class="n">_expectations_at_bond</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">split</span><span class="p">,</span> <span class="n">bond_factor</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+        <span class="n">results</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">replace</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="n">truncation_error</span><span class="o">=</span><span class="nb">abs</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">-</span> <span class="n">doubled_result</span><span class="o">.</span><span class="n">mean</span><span class="p">))</span>
+            <span class="k">for</span> <span class="n">result</span><span class="p">,</span> <span class="n">doubled_result</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="n">doubled</span><span class="p">)</span>
+        <span class="p">]</span>
+    <span class="k">return</span> <span class="n">results</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_expectations_at_bond</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">split</span><span class="p">,</span> <span class="n">bond_factor</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    :func:`noise_mpo_expectations` with the bond cap of the surrogate times</span>
+<span class="sd">    ``bond_factor``, and the ``&quot;norm&quot;`` estimate of the truncation error.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">mpo_passes</span> <span class="o">=</span> <span class="n">_NoiseMPOPasses</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">),</span> <span class="n">bond_factor</span><span class="p">)</span>
     <span class="n">meeting_position</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">split</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">*</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">))</span>
     <span class="n">density</span> <span class="o">=</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">density_until</span><span class="p">(</span><span class="n">meeting_position</span><span class="p">)</span>
     <span class="n">forward_fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">mpo_passes</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">))</span>
@@ -543,8 +604,7 @@
                 <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">operator_fidelity</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)),</span>
             <span class="p">)</span>
         <span class="p">)</span>
-    <span class="k">return</span> <span class="n">results</span></div>
-
+    <span class="k">return</span> <span class="n">results</span>
 
 
 <div class="viewcode-block" id="NoiseGradient">
@@ -793,10 +853,15 @@
 <span class="sd">    ...), on the operators it hands back.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">compiled</span><span class="p">,</span> <span class="n">observables</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">compiled</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">bond_factor</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">hsmpo</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">engine</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">tn_engine</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">max_bond_dimension</span>
+        <span class="c1"># The surrogate&#39;s cap, times bond_factor for an error estimate.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="kc">None</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="n">bond_factor</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">max_bond_dimension</span>
+        <span class="p">)</span>
         <span class="n">n_qubits</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span>
         <span class="c1"># Each observable as (constant, {Pauli: coefficient}, [(dressed</span>
         <span class="c1"># Pauli, sign)]).</span>

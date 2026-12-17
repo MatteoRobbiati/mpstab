@@ -416,10 +416,12 @@
 <span class="sd">        truncation_error: estimate of the bias the truncation of the MPOs</span>
 <span class="sd">            leaves in ``mean`` with</span>
 <span class="sd">            :class:`~mpstab.models.noise.noise_mpo.NoiseMPO`, kept apart from</span>
-<span class="sd">            the statistical ``stderr``: the sum of the absolute coefficients</span>
-<span class="sd">            of the observable times ``sqrt(1 - operator_fidelity)``. On</span>
-<span class="sd">            circuits checked against the density matrix it was never below the</span>
-<span class="sd">            true error and typically ten times above it. ``0`` with</span>
+<span class="sd">            the statistical ``stderr``: by default the sum of the absolute</span>
+<span class="sd">            coefficients of the observable times ``sqrt(1 -</span>
+<span class="sd">            operator_fidelity)``, which on circuits checked against the</span>
+<span class="sd">            density matrix was never below the true error and typically ten</span>
+<span class="sd">            times above it; with ``NoiseMPO(error_estimate=&quot;doubled_bond&quot;)``</span>
+<span class="sd">            the change of ``mean`` when the bond cap is doubled. ``0`` with</span>
 <span class="sd">            :class:`MonteCarloNoiseSampling`, whose truncation shows in</span>
 <span class="sd">            ``fidelities``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>

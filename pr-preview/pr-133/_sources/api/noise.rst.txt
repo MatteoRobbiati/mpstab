@@ -66,6 +66,15 @@ much cheaper for many observables but holds the whole state, so it needs a
 larger ``max_bond_dimension`` for the same accuracy, the more so the deeper
 the circuit: check its ``truncation_error`` before relying on it.
 
+``return_error=True`` estimates that truncation error in one of two ways, set
+by ``NoiseMPO(error_estimate=...)``. ``"norm"``, the default, takes it from
+the norm the truncations drop, in the same run: cheap and on the safe side,
+often by an order of magnitude. ``"doubled_bond"`` runs once more at twice
+``max_bond_dimension`` and gives the change of the value, close to its true
+error. To choose the bond of a fit, run one of its circuits with
+``"doubled_bond"`` and keep the smallest ``max_bond_dimension`` whose errors
+are well below the shot noise of the data.
+
 :meth:`~mpstab.HSMPO.noisy_gradient` gives, from the same matrix product
 operators, the derivative with respect to every gate angle and every noise
 parameter, and the change when each error is removed. Its ``observable=``
