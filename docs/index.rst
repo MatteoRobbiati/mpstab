@@ -199,6 +199,7 @@ Explore the documentation
    user_guide/using_ansatze
    user_guide/ansatze_catalogue
    user_guide/dmrg_optimization
+   user_guide/many_observables
 
 .. toctree::
    :hidden:
