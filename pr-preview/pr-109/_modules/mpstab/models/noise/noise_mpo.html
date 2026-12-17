@@ -7,7 +7,7 @@
         <link rel="prefetch" href="../../../../_static/logo/mpstab_logo_dark.svg" as="image">
 
     <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
-        <title>mpstab.models.noise.heisenberg - Documentation</title>
+        <title>mpstab.models.noise.noise_mpo - Documentation</title>
       <link rel="stylesheet" type="text/css" href="../../../../_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/styles/furo.css?v=7bdb33bb" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/copybutton.css?v=76b2166b" />
@@ -292,7 +292,7 @@
           </label>
         </div>
         <article role="main" id="furo-main-content">
-          <h1>Source code for mpstab.models.noise.heisenberg</h1><div class="highlight"><pre>
+          <h1>Source code for mpstab.models.noise.noise_mpo</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;Noisy expectation values from matrix product operators, without sampling.</span>
 
 <span class="sd">The dressed observable ``O`` is carried backward through the rotation chain</span>
@@ -382,9 +382,9 @@
 
 
 
-<div class="viewcode-block" id="heisenberg_expectation">
-<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.heisenberg_expectation">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">heisenberg_expectation</span><span class="p">(</span>
+<div class="viewcode-block" id="noise_mpo_expectation">
+<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.noise_mpo_expectation">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">noise_mpo_expectation</span><span class="p">(</span>
     <span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">,</span>
     <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
     <span class="n">split</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
@@ -423,7 +423,7 @@
 <span class="sd">        from mpstab import HSMPO</span>
 <span class="sd">        from mpstab.models.noise.compile import compile_noise</span>
 <span class="sd">        from mpstab.models.noise.events import PauliChannel</span>
-<span class="sd">        from mpstab.models.noise.heisenberg import heisenberg_expectation</span>
+<span class="sd">        from mpstab.models.noise.noise_mpo import noise_mpo_expectation</span>
 
 <span class="sd">        circuit = Circuit(2)</span>
 <span class="sd">        circuit.add(gates.RY(0, theta=0.4))</span>
@@ -433,9 +433,9 @@
 <span class="sd">            for g in range(2)</span>
 <span class="sd">        ]</span>
 <span class="sd">        compiled = compile_noise(HSMPO(circuit), events)</span>
-<span class="sd">        print(heisenberg_expectation(compiled=compiled, observable=&quot;ZZ&quot;).mean)</span>
+<span class="sd">        print(noise_mpo_expectation(compiled=compiled, observable=&quot;ZZ&quot;).mean)</span>
 <span class="sd">        # The same value, the density matrix covering half of the chain:</span>
-<span class="sd">        print(heisenberg_expectation(compiled=compiled, observable=&quot;ZZ&quot;, split=0.5).mean)</span>
+<span class="sd">        print(noise_mpo_expectation(compiled=compiled, observable=&quot;ZZ&quot;, split=0.5).mean)</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">passes</span> <span class="o">=</span> <span class="n">_Passes</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="p">[</span><span class="n">observable</span><span class="p">])</span>
     <span class="n">meet</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">split</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">*</span> <span class="n">passes</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">))</span>
@@ -446,7 +446,7 @@
     <span class="k">else</span><span class="p">:</span>
         <span class="n">density</span> <span class="o">=</span> <span class="n">passes</span><span class="o">.</span><span class="n">forward</span><span class="p">(</span><span class="n">meet</span><span class="p">)</span>
         <span class="n">value</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">operator_trace_product</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">passes</span><span class="o">.</span><span class="n">linalg</span><span class="p">)</span>
-    <span class="n">fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">passes</span><span class="o">.</span><span class="n">kept</span><span class="p">))</span>
+    <span class="n">fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">passes</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">))</span>
     <span class="n">_</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
     <span class="n">scale</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">terms</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
     <span class="k">return</span> <span class="n">NoisyExpectation</span><span class="p">(</span>
@@ -546,7 +546,7 @@
 <span class="sd">                from mpstab import HSMPO</span>
 <span class="sd">                from mpstab.models.noise.compile import compile_noise</span>
 <span class="sd">                from mpstab.models.noise.events import KrausChannel</span>
-<span class="sd">                from mpstab.models.noise.heisenberg import noise_gradient</span>
+<span class="sd">                from mpstab.models.noise.noise_mpo import noise_gradient</span>
 
 <span class="sd">                def damping(gamma):</span>
 <span class="sd">                    kraus = (</span>
@@ -645,7 +645,7 @@
 <span class="sd">        from mpstab import HSMPO</span>
 <span class="sd">        from mpstab.models.noise.compile import compile_noise</span>
 <span class="sd">        from mpstab.models.noise.events import CoherentRotation, PauliChannel</span>
-<span class="sd">        from mpstab.models.noise.heisenberg import noise_gradient</span>
+<span class="sd">        from mpstab.models.noise.noise_mpo import noise_gradient</span>
 
 <span class="sd">        circuit = Circuit(2)</span>
 <span class="sd">        circuit.add(gates.RY(0, theta=0.4))</span>
@@ -767,7 +767,7 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">cones</span> <span class="o">=</span> <span class="p">[</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_cone</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">dressed</span> <span class="ow">in</span> <span class="n">parsed</span>
             <span class="p">]</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">kept</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">largest</span> <span class="o">=</span> <span class="p">[],</span> <span class="mi">1</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">largest</span> <span class="o">=</span> <span class="p">[],</span> <span class="mi">1</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_cone</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dressed</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Which elements, faults and coherences can reach ``dressed``.&quot;&quot;&quot;</span>
@@ -790,14 +790,20 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_track</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sites</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">largest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">largest</span><span class="p">,</span> <span class="n">_largest_bond</span><span class="p">(</span><span class="n">sites</span><span class="p">))</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_forward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">kept</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_forward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">kept_squared_norm_fractions</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Carry the density matrix across one element, in place.&quot;&quot;&quot;</span>
         <span class="n">kind</span><span class="p">,</span> <span class="n">index</span> <span class="o">=</span> <span class="n">element</span>
         <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="n">_LOCATION</span><span class="p">:</span>
             <span class="c1"># Schrödinger picture: the terms with their two sides swapped.</span>
             <span class="n">terms</span> <span class="o">=</span> <span class="p">[(</span><span class="n">w</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">left</span><span class="p">)</span> <span class="k">for</span> <span class="n">w</span><span class="p">,</span> <span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">[</span><span class="n">index</span><span class="p">]]</span>
             <span class="k">return</span> <span class="n">kernels</span><span class="o">.</span><span class="n">operator_channel</span><span class="p">(</span>
-                <span class="n">density</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">bond</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">linalg</span><span class="p">,</span> <span class="n">kept</span>
+                <span class="n">density</span><span class="p">,</span>
+                <span class="n">center</span><span class="p">,</span>
+                <span class="n">terms</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">bond</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">linalg</span><span class="p">,</span>
+                <span class="n">kept_squared_norm_fractions</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="c1"># R rho R^dag is the conjugation by the opposite angle.</span>
         <span class="k">return</span> <span class="n">kernels</span><span class="o">.</span><span class="n">operator_conjugation</span><span class="p">(</span>
@@ -808,10 +814,12 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">bond</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">linalg</span><span class="p">,</span>
-            <span class="n">kept</span><span class="p">,</span>
+            <span class="n">kept_squared_norm_fractions</span><span class="p">,</span>
         <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_backward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">kept</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_backward</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">kept_squared_norm_fractions</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Carry an observable back across one element, in place.&quot;&quot;&quot;</span>
         <span class="n">kind</span><span class="p">,</span> <span class="n">index</span> <span class="o">=</span> <span class="n">element</span>
         <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="n">_LOCATION</span><span class="p">:</span>
@@ -822,7 +830,7 @@
                 <span class="bp">self</span><span class="o">.</span><span class="n">bond</span><span class="p">,</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span><span class="p">,</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">linalg</span><span class="p">,</span>
-                <span class="n">kept</span><span class="p">,</span>
+                <span class="n">kept_squared_norm_fractions</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="k">return</span> <span class="n">kernels</span><span class="o">.</span><span class="n">operator_conjugation</span><span class="p">(</span>
             <span class="n">operator</span><span class="p">,</span>
@@ -832,7 +840,7 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">bond</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">cutoff</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">linalg</span><span class="p">,</span>
-            <span class="n">kept</span><span class="p">,</span>
+            <span class="n">kept_squared_norm_fractions</span><span class="p">,</span>
         <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_channel</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">location</span><span class="p">,</span> <span class="n">cone</span><span class="p">):</span>
@@ -863,7 +871,9 @@
         <span class="n">state</span><span class="p">,</span> <span class="n">center</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">site_arrays</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">())</span>
         <span class="n">density</span> <span class="o">=</span> <span class="n">kernels</span><span class="o">.</span><span class="n">density_sites</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">linalg</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">element</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">[:</span> <span class="bp">self</span><span class="o">.</span><span class="n">boundary</span><span class="p">[</span><span class="n">stop</span><span class="p">]]:</span>
-            <span class="n">center</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_forward</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">kept</span><span class="p">)</span>
+            <span class="n">center</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_forward</span><span class="p">(</span>
+                <span class="n">density</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span>
+            <span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_track</span><span class="p">(</span><span class="n">density</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">density</span>
 
@@ -878,7 +888,9 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_track</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">element</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">boundary</span><span class="p">[</span><span class="n">stop</span><span class="p">]</span> <span class="p">:]):</span>
             <span class="n">terms</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">[</span><span class="n">element</span><span class="p">[</span><span class="mi">1</span><span class="p">]]</span> <span class="k">if</span> <span class="n">element</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">_LOCATION</span> <span class="k">else</span> <span class="kc">None</span>
-            <span class="n">center</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backward</span><span class="p">(</span><span class="n">operator</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">kept</span><span class="p">)</span>
+            <span class="n">center</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backward</span><span class="p">(</span>
+                <span class="n">operator</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span>
+            <span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_track</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">operator</span>
 
@@ -905,7 +917,9 @@
             <span class="k">elif</span> <span class="n">e</span> <span class="o">%</span> <span class="n">segment</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
                 <span class="n">checkpoints</span><span class="p">[</span><span class="n">e</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">density</span><span class="p">),</span> <span class="n">center</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">e</span> <span class="o">&lt;</span> <span class="n">n_elements</span> <span class="o">-</span> <span class="mi">1</span> <span class="ow">or</span> <span class="n">coefficients</span><span class="p">:</span>
-                <span class="n">center</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_forward</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">kept</span><span class="p">)</span>
+                <span class="n">center</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_forward</span><span class="p">(</span>
+                    <span class="n">density</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span>
+                <span class="p">)</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_track</span><span class="p">(</span><span class="n">density</span><span class="p">)</span>
 
         <span class="n">results</span> <span class="o">=</span> <span class="p">[</span><span class="n">_Sweep</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cone</span><span class="p">)</span> <span class="k">for</span> <span class="n">cone</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">cones</span><span class="p">]</span>
@@ -948,7 +962,10 @@
             <span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span>
                 <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">kernels</span><span class="o">.</span><span class="n">operator_expectation</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">sites</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">linalg</span><span class="p">))</span>
             <span class="p">)</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">kept</span><span class="p">)</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">kept</span><span class="p">))</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">)</span>
+                <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">)</span>
+            <span class="p">)</span>
         <span class="k">return</span> <span class="n">results</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_visit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">e</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">result</span><span class="p">):</span>
@@ -983,14 +1000,22 @@
                     <span class="n">result</span><span class="o">.</span><span class="n">coherence</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_signs</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">*</span> <span class="n">value</span>
                     <span class="n">result</span><span class="o">.</span><span class="n">seen_coherence</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
             <span class="n">operator</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backward</span><span class="p">(</span>
-                <span class="n">sites</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">[</span><span class="n">e</span><span class="p">],</span> <span class="n">terms</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">kept</span>
+                <span class="n">sites</span><span class="p">,</span>
+                <span class="n">center</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">[</span><span class="n">e</span><span class="p">],</span>
+                <span class="n">terms</span><span class="p">,</span>
+                <span class="n">result</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">rotation_source</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
                 <span class="p">(</span><span class="n">value</span><span class="p">,)</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">traces</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">sites</span><span class="p">,</span> <span class="p">[(</span><span class="n">identity</span><span class="p">,</span> <span class="n">identity</span><span class="p">)])</span>
                 <span class="n">result</span><span class="o">.</span><span class="n">rotation_removal</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">real</span>
             <span class="n">operator</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backward</span><span class="p">(</span>
-                <span class="n">sites</span><span class="p">,</span> <span class="n">center</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">[</span><span class="n">e</span><span class="p">],</span> <span class="kc">None</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">kept</span>
+                <span class="n">sites</span><span class="p">,</span>
+                <span class="n">center</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">[</span><span class="n">e</span><span class="p">],</span>
+                <span class="kc">None</span><span class="p">,</span>
+                <span class="n">result</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="c1"># d/dangle Tr(rho R^dag O R) = -i/2 Tr(rho [C, G]) = Im Tr(G rho C).</span>
             <span class="p">(</span><span class="n">value</span><span class="p">,)</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">traces</span><span class="p">(</span>
@@ -1019,7 +1044,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">coherence</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">seen_coherence</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">coefficients</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">kept</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">largest</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">fidelity</span> <span class="o">=</span> <span class="p">[],</span> <span class="mi">1</span><span class="p">,</span> <span class="mf">1.0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">largest</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">fidelity</span> <span class="o">=</span> <span class="p">[],</span> <span class="mi">1</span><span class="p">,</span> <span class="mf">1.0</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">_PairTraces</span><span class="p">:</span>

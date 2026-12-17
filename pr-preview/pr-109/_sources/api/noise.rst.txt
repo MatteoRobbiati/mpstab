@@ -172,8 +172,8 @@ chosen method. The steps are available on their own.
 .. automodule:: mpstab.models.noise.compile
    :members:
 
-.. automodule:: mpstab.models.noise.heisenberg
-   :members: heisenberg_expectation, noise_gradient
+.. automodule:: mpstab.models.noise.noise_mpo
+   :members: noise_mpo_expectation, noise_gradient
 
 .. automodule:: mpstab.models.noise.mc_noise_estimator
    :members: noisy_expectation
