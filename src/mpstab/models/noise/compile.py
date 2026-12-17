@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, NamedTuple, Sequence
 
 import numpy as np
 from qibo import gates
+from scipy import sparse
 
 from mpstab.gates import gate_angle, gate_generator
 from mpstab.models.noise.events import (
@@ -411,27 +412,34 @@ class CompiledNoise:
 
 
 class _PauliSet:
-    """A growing set of Pauli strings in symplectic form, for anticommutation tests."""
+    """
+    A growing set of Pauli strings in symplectic form, for anticommutation tests.
+
+    The strings come from :func:`~mpstab.pauli._symplectic`, dense or, from
+    64 qubits on, sparse; the set itself is stored dense.
+    """
 
     def __init__(self, nqubits: int):
         self.x = np.zeros((16, nqubits))
         self.z = np.zeros((16, nqubits))
         self.size = 0
 
-    def add(self, x: np.ndarray, z: np.ndarray):
-        keep = (x.any(axis=1) | z.any(axis=1)) if len(x) else np.zeros(0, bool)
+    def add(self, x, z):
+        if sparse.issparse(x):
+            x, z = x.toarray(), z.toarray()
+        keep = x.any(axis=1) | z.any(axis=1)
         x, z = x[keep], z[keep]
-        while self.size + len(x) > len(self.x):
+        while self.size + x.shape[0] > self.x.shape[0]:
             self.x = np.vstack([self.x, np.zeros_like(self.x)])
             self.z = np.vstack([self.z, np.zeros_like(self.z)])
-        self.x[self.size : self.size + len(x)] = x
-        self.z[self.size : self.size + len(z)] = z
-        self.size += len(x)
+        self.x[self.size : self.size + x.shape[0]] = x
+        self.z[self.size : self.size + z.shape[0]] = z
+        self.size += x.shape[0]
 
-    def anticommutes(self, x: np.ndarray, z: np.ndarray) -> np.ndarray:
+    def anticommutes(self, x, z) -> np.ndarray:
         """Whether each of the given strings anticommutes with any in the set."""
-        if self.size == 0 or len(x) == 0:
-            return np.zeros(len(x), dtype=bool)
+        if self.size == 0 or x.shape[0] == 0:
+            return np.zeros(x.shape[0], dtype=bool)
         return _anticommuting(x, z, self.x[: self.size], self.z[: self.size]).any(1)
 
 

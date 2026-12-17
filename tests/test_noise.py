@@ -714,6 +714,36 @@ def test_relaxation_matches_density_matrix(make_ansatz):
     assert abs(exact - noiseless) > 1e-3  # and the noise matters
 
 
+def test_bulk_value_does_not_depend_on_the_chain_length():
+    # From 64 qubits on the symplectic matrices of the cone search are sparse.
+    # A bulk observable two steps deep sees the same local circuit on 20 and
+    # on 100 qubits, so its noisy value and derivatives must agree.
+    noise = NoiseModel().add(ThermalRelaxationError(t1=100e-6, t2=80e-6, time=200e-9))
+    results = []
+    for nqubits, left in ((20, 9), (100, 49)):
+        ansatz = KickedIsing(
+            nqubits=nqubits, n_steps=2, theta_h=0.7, theta_z=0.3, theta_j=-np.pi / 2
+        )
+        observable = "I" * left + "ZZ" + "I" * (nqubits - left - 2)
+        results.append(
+            HSMPO(ansatz).noisy_gradient(
+                observable=observable, noise=noise, return_value=True
+            )
+        )
+    (short_value, short_gradient), (long_value, long_gradient) = results
+    assert long_value == pytest.approx(short_value, abs=1e-10)
+    assert abs(long_value - HSMPO(ansatz).expectation(observable)) > 1e-3
+    short_derivatives, long_derivatives = (
+        sorted(
+            abs(value)
+            for derivatives in gradient.event_derivatives.values()
+            for value in derivatives.values()
+        )
+        for gradient in (short_gradient, long_gradient)
+    )
+    assert np.allclose(long_derivatives, short_derivatives, atol=1e-10)
+
+
 def test_random_two_qubit_kraus_matches_density_matrix():
     circuit = _hardware_efficient().circuit
     rng = np.random.default_rng(10)
