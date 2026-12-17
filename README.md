@@ -110,14 +110,7 @@ gradient = surrogate.gradient(hamiltonian)  # all 320 derivatives, one backward 
 
 ```python
 from qibo import gates
-from mpstab import (
-    HSMPO,
-    DepolarizingError,
-    MonteCarloNoiseSampling,
-    NoiseModel,
-    PauliError,
-    ReadoutError,
-)
+from mpstab import HSMPO, DepolarizingError, NoiseModel, PauliError, ReadoutError
 from mpstab.models.ansatze import KickedIsing
 
 surrogate = HSMPO(KickedIsing(nqubits=4, n_steps=1, theta_h=0.7, theta_z=0.3))
@@ -127,18 +120,16 @@ noise.add(PauliError({"X": 1e-3, "Y": 1e-3, "Z": 1e-3}))
 noise.add(DepolarizingError(0.01), gates.CNOT)
 noise.add(ReadoutError(0.01, 0.03))
 
-# Deterministic: every noise channel applied to matrix product operators
-value = surrogate.noisy_expectation(observable="ZIIZ", noise=noise)
-print(f"{value:+.4f}")
-
-# Monte Carlo: an average over realizations of the noise, with its error
+# Every gate and noise channel applied to matrix product operators: no
+# sampling, the only error is their truncation
 value, error = surrogate.noisy_expectation(
-    observable="ZIIZ",
-    noise=noise,
-    method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
-    return_error=True,
+    observable="ZIIZ", noise=noise, return_error=True
 )
 print(f"{value:+.4f} ± {error:.1e}")
+
+# Derivatives with respect to every gate angle and noise parameter
+gradient = surrogate.noisy_gradient(observable="ZIIZ", noise=noise)
+print(gradient.gate_derivatives)
 ```
 
 </details>
