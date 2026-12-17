@@ -327,6 +327,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sequence</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">NamedTuple</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
@@ -437,24 +438,25 @@
 <span class="sd">        # The same value, the density matrix covering half of the chain:</span>
 <span class="sd">        print(noise_mpo_expectation(compiled=compiled, observable=&quot;ZZ&quot;, split=0.5).mean)</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">passes</span> <span class="o">=</span> <span class="n">_Passes</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="p">[</span><span class="n">observable</span><span class="p">])</span>
-    <span class="n">meet</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">split</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">*</span> <span class="n">passes</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">))</span>
-    <span class="n">operator</span> <span class="o">=</span> <span class="n">passes</span><span class="o">.</span><span class="n">backward</span><span class="p">(</span><span class="n">meet</span><span class="p">)</span>
-    <span class="n">density</span> <span class="o">=</span> <span class="n">passes</span><span class="o">.</span><span class="n">forward</span><span class="p">(</span><span class="n">meet</span><span class="p">)</span>
-    <span class="n">value</span> <span class="o">=</span> <span class="n">passes</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">operator_trace_product</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">operator</span><span class="p">)</span>
-    <span class="n">fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">passes</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">))</span>
+    <span class="n">mpo_passes</span> <span class="o">=</span> <span class="n">_NoiseMPOPasses</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="p">[</span><span class="n">observable</span><span class="p">])</span>
+    <span class="n">meeting_position</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">split</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">*</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">))</span>
+    <span class="n">observable_operator</span> <span class="o">=</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">observable_from</span><span class="p">(</span><span class="n">meeting_position</span><span class="p">)</span>
+    <span class="n">density</span> <span class="o">=</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">density_until</span><span class="p">(</span><span class="n">meeting_position</span><span class="p">)</span>
+    <span class="n">value</span> <span class="o">=</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">operator_trace_product</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">)</span>
+    <span class="n">operator_fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">mpo_passes</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">))</span>
     <span class="n">_</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-    <span class="n">scale</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">terms</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+    <span class="n">coefficient_l1_norm</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">coefficient</span><span class="p">)</span> <span class="k">for</span> <span class="n">coefficient</span> <span class="ow">in</span> <span class="n">terms</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
     <span class="k">return</span> <span class="n">NoisyExpectation</span><span class="p">(</span>
         <span class="n">mean</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">value</span><span class="p">)),</span>
         <span class="n">stderr</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
         <span class="n">n_patterns</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
         <span class="n">fidelities</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span>
-        <span class="n">stratum_weights</span><span class="o">=</span><span class="n">_strata</span><span class="p">(</span><span class="n">passes</span><span class="o">.</span><span class="n">compiled</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span>
+        <span class="n">stratum_weights</span><span class="o">=</span><span class="n">_strata</span><span class="p">(</span><span class="n">mpo_passes</span><span class="o">.</span><span class="n">compiled</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span>
         <span class="n">n_samples</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-        <span class="n">operator_bond</span><span class="o">=</span><span class="n">passes</span><span class="o">.</span><span class="n">largest_bond_dimension</span><span class="p">,</span>
-        <span class="n">operator_fidelity</span><span class="o">=</span><span class="n">fidelity</span><span class="p">,</span>
-        <span class="n">truncation_error</span><span class="o">=</span><span class="n">scale</span> <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">fidelity</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)),</span>
+        <span class="n">operator_bond</span><span class="o">=</span><span class="n">mpo_passes</span><span class="o">.</span><span class="n">largest_bond_dimension</span><span class="p">,</span>
+        <span class="n">operator_fidelity</span><span class="o">=</span><span class="n">operator_fidelity</span><span class="p">,</span>
+        <span class="n">truncation_error</span><span class="o">=</span><span class="n">coefficient_l1_norm</span>
+        <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">operator_fidelity</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)),</span>
     <span class="p">)</span></div>
 
 
@@ -468,11 +470,11 @@
 
 <span class="sd">    Attributes:</span>
 <span class="sd">        mean: the noisy expectation value.</span>
-<span class="sd">        gates: derivative of ``mean`` with respect to the angle of each magic</span>
+<span class="sd">        gate_derivatives: derivative of ``mean`` with respect to the angle of each magic</span>
 <span class="sd">            gate, as the gate defines it, keyed by the gate&#39;s index in</span>
 <span class="sd">            ``ansatz.circuit.queue``.</span>
-<span class="sd">        events: derivative of ``mean`` with respect to the parameters of each</span>
-<span class="sd">            noise event, keyed by the event&#39;s index in the list given to</span>
+<span class="sd">        event_derivatives: derivative of ``mean`` with respect to the</span>
+<span class="sd">            parameters of each noise event, keyed by the event&#39;s index in the list given to</span>
 <span class="sd">            :func:`~mpstab.models.noise.compile_noise`:</span>
 
 <span class="sd">            - a :class:`~mpstab.models.noise.events.CoherentRotation` gives</span>
@@ -491,14 +493,15 @@
 <span class="sd">            out, since their derivative is zero, and so are terms of zero</span>
 <span class="sd">            probability, which :func:`~mpstab.models.noise.compile_noise`</span>
 <span class="sd">            drops.</span>
-<span class="sd">        removals: the change of ``mean`` when each noise event is removed, the</span>
-<span class="sd">            value without it minus the value with it, keyed as :attr:`events`:</span>
+<span class="sd">        removal_changes: the change of ``mean`` when each noise event is</span>
+<span class="sd">            removed, the value without it minus the value with it, keyed as</span>
+<span class="sd">            :attr:`event_derivatives`:</span>
 <span class="sd">            how much that one error moves the result. It is exact, not a</span>
 <span class="sd">            first-order estimate. Events that cannot reach the observable are</span>
 <span class="sd">            left out, since removing them changes nothing.</span>
-<span class="sd">        coefficients: with ``coefficients=True``, the derivative with respect</span>
-<span class="sd">            to each coefficient of the observable, keyed by its Pauli term:</span>
-<span class="sd">            the noisy value of that term.</span>
+<span class="sd">        term_values: with ``return_term_values=True``, the noisy value of</span>
+<span class="sd">            each Pauli term of the observable, keyed by the term: the</span>
+<span class="sd">            derivative of ``mean`` with respect to that term&#39;s coefficient.</span>
 <span class="sd">        operator_bond: largest bond dimension of the density matrix and of</span>
 <span class="sd">            this observable&#39;s MPO.</span>
 <span class="sd">        operator_fidelity: product of the squared-norm fractions their</span>
@@ -506,10 +509,10 @@
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">mean</span><span class="p">:</span> <span class="nb">float</span>
-    <span class="n">gates</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>
-    <span class="n">events</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">]</span>
-    <span class="n">removals</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>
-    <span class="n">coefficients</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>
+    <span class="n">gate_derivatives</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>
+    <span class="n">event_derivatives</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">]</span>
+    <span class="n">removal_changes</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>
+    <span class="n">term_values</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>
     <span class="n">operator_bond</span><span class="p">:</span> <span class="nb">int</span>
     <span class="n">operator_fidelity</span><span class="p">:</span> <span class="nb">float</span></div>
 
@@ -520,8 +523,8 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">noise_gradient</span><span class="p">(</span>
     <span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">,</span>
     <span class="n">observables</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Observable</span><span class="p">],</span>
-    <span class="n">coefficients</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-    <span class="n">segment</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">return_term_values</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">checkpoint_interval</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">NoiseGradient</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    The noisy value of each observable, its derivative with respect to every</span>
@@ -548,23 +551,24 @@
 <span class="sd">    ``Tr(rho_t O_t)``, kept from one element to the next wherever neither MPO</span>
 <span class="sd">    changed.</span>
 
-<span class="sd">    Memory: the density matrix is stored only every ``segment`` elements of</span>
-<span class="sd">    the chain and recomputed from there, one segment at a time, as the</span>
-<span class="sd">    observables pass back through it. That holds about ``E / segment +</span>
-<span class="sd">    segment`` density MPOs for ``E`` elements, plus one MPO per observable,</span>
-<span class="sd">    for the price of a second forward pass. The default, ``segment`` close to</span>
-<span class="sd">    ``sqrt(E)``, keeps the fewest; ``segment &gt;= E`` stores every density</span>
-<span class="sd">    matrix and needs no second pass.</span>
+<span class="sd">    Memory: the density matrix is stored only every ``checkpoint_interval``</span>
+<span class="sd">    elements of the chain and recomputed from there, one segment at a time,</span>
+<span class="sd">    as the observables pass back through it. That holds about ``E /</span>
+<span class="sd">    checkpoint_interval + checkpoint_interval`` density MPOs for ``E``</span>
+<span class="sd">    elements, plus one MPO per observable, for the price of a second forward</span>
+<span class="sd">    pass. The default, close to ``sqrt(E)``, keeps the fewest;</span>
+<span class="sd">    ``checkpoint_interval &gt;= E`` stores every density matrix and needs no</span>
+<span class="sd">    second pass.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        compiled: the noisy circuit, from :func:`~mpstab.models.noise.compile_noise`.</span>
 <span class="sd">        observables: the observables, each a Pauli string or any other format</span>
 <span class="sd">            :func:`~mpstab.hamiltonians.pauli_terms` accepts; a single one</span>
 <span class="sd">            still goes in a list.</span>
-<span class="sd">        coefficients: also return the noisy value of each Pauli term of each</span>
-<span class="sd">            observable (:attr:`NoiseGradient.coefficients`).</span>
-<span class="sd">        segment: elements of the chain between stored density matrices;</span>
-<span class="sd">            ``None`` for about ``sqrt(E)``.</span>
+<span class="sd">        return_term_values: also return the noisy value of each Pauli term of</span>
+<span class="sd">            each observable (:attr:`NoiseGradient.term_values`).</span>
+<span class="sd">        checkpoint_interval: elements of the chain between stored density</span>
+<span class="sd">            matrices; ``None`` for about ``sqrt(E)``.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        One :class:`NoiseGradient` per observable, in order.</span>
@@ -586,65 +590,118 @@
 <span class="sd">        ]</span>
 <span class="sd">        compiled = compile_noise(HSMPO(circuit), events)</span>
 <span class="sd">        zz, xx = noise_gradient(compiled=compiled, observables=[&quot;ZZ&quot;, &quot;XX&quot;])</span>
-<span class="sd">        print(zz.mean, zz.gates, zz.events, zz.removals)</span>
+<span class="sd">        print(zz.mean, zz.gate_derivatives, zz.event_derivatives, zz.removal_changes)</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">passes</span> <span class="o">=</span> <span class="n">_Passes</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">))</span>
-    <span class="n">results</span> <span class="o">=</span> <span class="n">passes</span><span class="o">.</span><span class="n">sweep</span><span class="p">(</span><span class="n">segment</span><span class="o">=</span><span class="n">segment</span><span class="p">,</span> <span class="n">coefficients</span><span class="o">=</span><span class="n">coefficients</span><span class="p">)</span>
-    <span class="k">return</span> <span class="p">[</span><span class="n">_noise_gradient</span><span class="p">(</span><span class="n">passes</span><span class="p">,</span> <span class="n">result</span><span class="p">)</span> <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">]</span></div>
+    <span class="n">mpo_passes</span> <span class="o">=</span> <span class="n">_NoiseMPOPasses</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">))</span>
+    <span class="n">observable_sweeps</span> <span class="o">=</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">sweep</span><span class="p">(</span>
+        <span class="n">checkpoint_interval</span><span class="o">=</span><span class="n">checkpoint_interval</span><span class="p">,</span>
+        <span class="n">return_term_values</span><span class="o">=</span><span class="n">return_term_values</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="p">[</span>
+        <span class="n">_collect_by_gate_and_event</span><span class="p">(</span><span class="n">mpo_passes</span><span class="p">,</span> <span class="n">observable_sweep</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">observable_sweep</span> <span class="ow">in</span> <span class="n">observable_sweeps</span>
+    <span class="p">]</span></div>
 
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_noise_gradient</span><span class="p">(</span><span class="n">passes</span><span class="p">,</span> <span class="n">result</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NoiseGradient</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Gather one observable&#39;s derivatives and removals by gate and by event.&quot;&quot;&quot;</span>
-    <span class="n">compiled</span> <span class="o">=</span> <span class="n">passes</span><span class="o">.</span><span class="n">compiled</span>
-    <span class="n">gates</span><span class="p">,</span> <span class="n">events</span><span class="p">,</span> <span class="n">removals</span> <span class="o">=</span> <span class="p">{},</span> <span class="p">{},</span> <span class="p">{}</span>
-    <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">seen_rotation</span><span class="p">):</span>
-        <span class="n">gate_index</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">rotation_gate_index</span><span class="p">[</span><span class="n">j</span><span class="p">])</span>
-        <span class="n">event_index</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">rotation_event_index</span><span class="p">[</span><span class="n">j</span><span class="p">])</span>
-        <span class="n">derivative</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">rotation</span><span class="p">[</span><span class="n">j</span><span class="p">]</span> <span class="o">*</span> <span class="n">compiled</span><span class="o">.</span><span class="n">rotation_dressing_sign</span><span class="p">[</span><span class="n">j</span><span class="p">])</span>
-        <span class="k">if</span> <span class="n">gate_index</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="n">gates</span><span class="p">[</span><span class="n">gate_index</span><span class="p">]</span> <span class="o">=</span> <span class="n">gates</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">gate_index</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">derivative</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">events</span><span class="p">[</span><span class="n">event_index</span><span class="p">]</span> <span class="o">=</span> <span class="n">events</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">event_index</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">derivative</span>
-            <span class="n">removals</span><span class="p">[</span><span class="n">event_index</span><span class="p">]</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">rotation_removal</span><span class="p">[</span><span class="n">j</span><span class="p">]</span> <span class="o">-</span> <span class="n">result</span><span class="o">.</span><span class="n">mean</span>
-    <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">seen_location</span><span class="p">):</span>
-        <span class="n">removals</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_event</span><span class="p">[</span><span class="n">l</span><span class="p">])]</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">location_removal</span><span class="p">[</span><span class="n">l</span><span class="p">]</span> <span class="o">-</span> <span class="n">result</span><span class="o">.</span><span class="n">mean</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_collect_by_gate_and_event</span><span class="p">(</span><span class="n">mpo_passes</span><span class="p">,</span> <span class="n">sweep</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NoiseGradient</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Gather one observable&#39;s derivatives and removal changes, found for each</span>
+<span class="sd">    rotation, location, fault and coherence of the compiled chain, by the gate</span>
+<span class="sd">    or the noise event they come from.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">compiled</span> <span class="o">=</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">compiled</span>
+    <span class="n">gate_derivatives</span><span class="p">,</span> <span class="n">event_derivatives</span><span class="p">,</span> <span class="n">removal_changes</span> <span class="o">=</span> <span class="p">{},</span> <span class="p">{},</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">rotation_index</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">sweep</span><span class="o">.</span><span class="n">rotation_reached</span><span class="p">):</span>
+        <span class="c1"># The chain&#39;s angle is the dressing sign times the gate&#39;s angle.</span>
+        <span class="n">derivative</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span>
+            <span class="n">sweep</span><span class="o">.</span><span class="n">rotation_derivatives</span><span class="p">[</span><span class="n">rotation_index</span><span class="p">]</span>
+            <span class="o">*</span> <span class="n">compiled</span><span class="o">.</span><span class="n">rotation_dressing_sign</span><span class="p">[</span><span class="n">rotation_index</span><span class="p">]</span>
         <span class="p">)</span>
-    <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">seen_fault</span><span class="p">):</span>
-        <span class="n">event</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_event</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">[</span><span class="n">f</span><span class="p">]])</span>
-        <span class="n">events</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="p">{})[</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_labels</span><span class="p">[</span><span class="n">f</span><span class="p">]]</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">fault</span><span class="p">[</span><span class="n">f</span><span class="p">])</span>
-    <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">seen_coherence</span><span class="p">):</span>
-        <span class="n">event</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_event</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">[</span><span class="n">c</span><span class="p">]])</span>
-        <span class="n">events</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="p">{})[</span><span class="nb">tuple</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_labels</span><span class="p">[</span><span class="n">c</span><span class="p">])]</span> <span class="o">=</span> <span class="nb">complex</span><span class="p">(</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">coherence</span><span class="p">[</span><span class="n">c</span><span class="p">]</span>
+        <span class="n">gate_index</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">rotation_gate_index</span><span class="p">[</span><span class="n">rotation_index</span><span class="p">])</span>
+        <span class="n">event_index</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">rotation_event_index</span><span class="p">[</span><span class="n">rotation_index</span><span class="p">])</span>
+        <span class="k">if</span> <span class="n">gate_index</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">gate_derivatives</span><span class="p">[</span><span class="n">gate_index</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">gate_derivatives</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">gate_index</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">derivative</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">event_derivatives</span><span class="p">[</span><span class="n">event_index</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">event_derivatives</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">event_index</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">derivative</span>
+            <span class="p">)</span>
+            <span class="n">removal_changes</span><span class="p">[</span><span class="n">event_index</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">sweep</span><span class="o">.</span><span class="n">rotation_removal_values</span><span class="p">[</span><span class="n">rotation_index</span><span class="p">]</span> <span class="o">-</span> <span class="n">sweep</span><span class="o">.</span><span class="n">mean</span>
+            <span class="p">)</span>
+    <span class="k">for</span> <span class="n">location_index</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">sweep</span><span class="o">.</span><span class="n">location_reached</span><span class="p">):</span>
+        <span class="n">event_index</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_event</span><span class="p">[</span><span class="n">location_index</span><span class="p">])</span>
+        <span class="n">removal_changes</span><span class="p">[</span><span class="n">event_index</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">sweep</span><span class="o">.</span><span class="n">location_removal_values</span><span class="p">[</span><span class="n">location_index</span><span class="p">]</span> <span class="o">-</span> <span class="n">sweep</span><span class="o">.</span><span class="n">mean</span>
+        <span class="p">)</span>
+    <span class="k">for</span> <span class="n">fault_index</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">sweep</span><span class="o">.</span><span class="n">fault_reached</span><span class="p">):</span>
+        <span class="n">location_index</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">[</span><span class="n">fault_index</span><span class="p">]</span>
+        <span class="n">event_index</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_event</span><span class="p">[</span><span class="n">location_index</span><span class="p">])</span>
+        <span class="n">label</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fault_labels</span><span class="p">[</span><span class="n">fault_index</span><span class="p">]</span>
+        <span class="n">event_derivatives</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">event_index</span><span class="p">,</span> <span class="p">{})[</span><span class="n">label</span><span class="p">]</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span>
+            <span class="n">sweep</span><span class="o">.</span><span class="n">fault_derivatives</span><span class="p">[</span><span class="n">fault_index</span><span class="p">]</span>
+        <span class="p">)</span>
+    <span class="k">for</span> <span class="n">coherence_index</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">sweep</span><span class="o">.</span><span class="n">coherence_reached</span><span class="p">):</span>
+        <span class="n">location_index</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">[</span><span class="n">coherence_index</span><span class="p">]</span>
+        <span class="n">event_index</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_event</span><span class="p">[</span><span class="n">location_index</span><span class="p">])</span>
+        <span class="n">labels</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_labels</span><span class="p">[</span><span class="n">coherence_index</span><span class="p">])</span>
+        <span class="n">event_derivatives</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">event_index</span><span class="p">,</span> <span class="p">{})[</span><span class="n">labels</span><span class="p">]</span> <span class="o">=</span> <span class="nb">complex</span><span class="p">(</span>
+            <span class="n">sweep</span><span class="o">.</span><span class="n">coherence_derivatives</span><span class="p">[</span><span class="n">coherence_index</span><span class="p">]</span>
         <span class="p">)</span>
     <span class="k">return</span> <span class="n">NoiseGradient</span><span class="p">(</span>
-        <span class="n">mean</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span><span class="p">,</span>
-        <span class="n">gates</span><span class="o">=</span><span class="n">gates</span><span class="p">,</span>
-        <span class="n">events</span><span class="o">=</span><span class="n">events</span><span class="p">,</span>
-        <span class="n">removals</span><span class="o">=</span><span class="n">removals</span><span class="p">,</span>
-        <span class="n">coefficients</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">coefficients</span><span class="p">,</span>
-        <span class="n">operator_bond</span><span class="o">=</span><span class="nb">max</span><span class="p">(</span><span class="n">passes</span><span class="o">.</span><span class="n">largest_bond_dimension</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">largest_bond_dimension</span><span class="p">),</span>
-        <span class="n">operator_fidelity</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">fidelity</span><span class="p">,</span>
+        <span class="n">mean</span><span class="o">=</span><span class="n">sweep</span><span class="o">.</span><span class="n">mean</span><span class="p">,</span>
+        <span class="n">gate_derivatives</span><span class="o">=</span><span class="n">gate_derivatives</span><span class="p">,</span>
+        <span class="n">event_derivatives</span><span class="o">=</span><span class="n">event_derivatives</span><span class="p">,</span>
+        <span class="n">removal_changes</span><span class="o">=</span><span class="n">removal_changes</span><span class="p">,</span>
+        <span class="n">term_values</span><span class="o">=</span><span class="n">sweep</span><span class="o">.</span><span class="n">term_values</span><span class="p">,</span>
+        <span class="n">operator_bond</span><span class="o">=</span><span class="nb">max</span><span class="p">(</span>
+            <span class="n">mpo_passes</span><span class="o">.</span><span class="n">largest_bond_dimension</span><span class="p">,</span> <span class="n">sweep</span><span class="o">.</span><span class="n">largest_bond_dimension</span>
+        <span class="p">),</span>
+        <span class="n">operator_fidelity</span><span class="o">=</span><span class="n">sweep</span><span class="o">.</span><span class="n">operator_fidelity</span><span class="p">,</span>
     <span class="p">)</span>
 
 
-<span class="c1"># Kinds of chain elements, and of the terms of a channel.</span>
+<span class="c1"># Kinds of chain elements.</span>
 <span class="n">_LOCATION</span><span class="p">,</span> <span class="n">_ROTATION</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span>
+<span class="c1"># Kinds of the terms of a channel.</span>
 <span class="n">_IDENTITY</span><span class="p">,</span> <span class="n">_FAULT</span><span class="p">,</span> <span class="n">_COHERENCE</span><span class="p">,</span> <span class="n">_CONJUGATE</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span>
 
 
-<span class="k">class</span><span class="w"> </span><span class="nc">_Passes</span><span class="p">:</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">_ChannelTerm</span><span class="p">(</span><span class="n">NamedTuple</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    A term ``weight * L O R`` of a location&#39;s channel in the Heisenberg</span>
+<span class="sd">    picture, and what it comes from: ``kind`` is ``_IDENTITY`` (no fault),</span>
+<span class="sd">    ``_FAULT``, ``_COHERENCE`` or ``_CONJUGATE`` (the coherence&#39;s conjugate</span>
+<span class="sd">    term), and ``index`` the index of the fault or coherence in the compiled</span>
+<span class="sd">    circuit, ``-1`` for the identity.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">weight</span><span class="p">:</span> <span class="nb">complex</span>
+    <span class="n">left_pauli</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">right_pauli</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">kind</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">index</span><span class="p">:</span> <span class="nb">int</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_ObservableCone</span><span class="p">(</span><span class="n">NamedTuple</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;What can reach one observable, inside the cone shared by all of them.&quot;&quot;&quot;</span>
+
+    <span class="n">active_elements</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>  <span class="c1"># one boolean per chain element</span>
+    <span class="n">kept_fault_mask</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+    <span class="n">kept_coherence_mask</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_NoiseMPOPasses</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    The forward and backward MPO passes along one compiled circuit.</span>
 
-<span class="sd">    The chain is a list of elements, ``(_LOCATION, location)`` or</span>
-<span class="sd">    ``(_ROTATION, rotation)``: position ``t``, after ``t`` rotations, holds its</span>
-<span class="sd">    noise locations in order and then rotation ``t``. The density matrix</span>
-<span class="sd">    crosses it forward from the initial state, each observable backward from</span>
-<span class="sd">    the end. Every operation on the two goes through the tensor-network</span>
-<span class="sd">    engine (:meth:`~mpstab.engines.TensorNetworkEngine.density_operator`,</span>
+<span class="sd">    The chain is a list of elements (:func:`_chain_elements`). The density</span>
+<span class="sd">    matrix crosses it forward from the initial state, each observable</span>
+<span class="sd">    backward from the end. Every operation on the two goes through the</span>
+<span class="sd">    tensor-network engine</span>
+<span class="sd">    (:meth:`~mpstab.engines.TensorNetworkEngine.density_operator`,</span>
 <span class="sd">    :meth:`~mpstab.engines.TensorNetworkEngine.apply_pauli_superoperator`,</span>
 <span class="sd">    ...), on the operators it hands back.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -654,17 +711,20 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">engine</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">tn_engine</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">max_bond_dimension</span>
         <span class="n">n_qubits</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span>
-        <span class="n">parsed</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="c1"># Each observable as (constant, {Pauli: coefficient}, [(dressed</span>
+        <span class="c1"># Pauli, sign)]).</span>
+        <span class="n">parsed_observables</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">observable</span> <span class="ow">in</span> <span class="n">observables</span><span class="p">:</span>
             <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">n_qubits</span><span class="p">)</span>
-            <span class="n">parsed</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">constant</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">compiled</span><span class="o">.</span><span class="n">dress_observables</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">terms</span><span class="p">))))</span>
+            <span class="n">dressed</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">dress_observables</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">terms</span><span class="p">))</span>
+            <span class="n">parsed_observables</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">constant</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">dressed</span><span class="p">))</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">restricted_to</span><span class="p">(</span>
-            <span class="p">[</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">dressed</span> <span class="ow">in</span> <span class="n">parsed</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span>
+            <span class="p">[</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">dressed</span> <span class="ow">in</span> <span class="n">parsed_observables</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span>
         <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span> <span class="o">=</span> <span class="n">compiled</span>
         <span class="c1"># Each observable as (dressed Pauli strings, coefficients), with the</span>
         <span class="c1"># identity string carrying its constant.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">observables</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">dressed_pauli_sums</span> <span class="o">=</span> <span class="p">[</span>
             <span class="p">(</span>
                 <span class="p">[</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">]</span> <span class="o">+</span> <span class="p">[</span><span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="n">n_qubits</span><span class="p">],</span>
                 <span class="p">[</span>
@@ -673,63 +733,82 @@
                 <span class="p">]</span>
                 <span class="o">+</span> <span class="p">[</span><span class="n">constant</span><span class="p">],</span>
             <span class="p">)</span>
-            <span class="k">for</span> <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">dressed</span> <span class="ow">in</span> <span class="n">parsed</span>
+            <span class="k">for</span> <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">dressed</span> <span class="ow">in</span> <span class="n">parsed_observables</span>
         <span class="p">]</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">terms</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="c1"># Each observable&#39;s terms as (label, dressed Pauli, sign).</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">term_labels_and_signs</span> <span class="o">=</span> <span class="p">[</span>
             <span class="p">[(</span><span class="n">label</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">sign</span><span class="p">)</span> <span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">sign</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="n">dressed</span><span class="p">)]</span>
-            <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">dressed</span> <span class="ow">in</span> <span class="n">parsed</span>
+            <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">dressed</span> <span class="ow">in</span> <span class="n">parsed_observables</span>
         <span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">n_rotations</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">channels</span> <span class="o">=</span> <span class="n">_channel_terms</span><span class="p">(</span><span class="n">compiled</span><span class="p">)</span>
-        <span class="n">locations_by_position</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="k">for</span> <span class="n">location</span><span class="p">,</span> <span class="n">position</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_position</span><span class="p">):</span>
-            <span class="n">locations_by_position</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">position</span><span class="p">),</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">location</span><span class="p">)</span>
-        <span class="c1"># first_element_of_position[t]: index in ``elements`` where position</span>
-        <span class="c1"># ``t`` starts; one more entry marks the end of the chain.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">first_element_of_position</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">position</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">n_rotations</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">first_element_of_position</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">))</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">elements</span> <span class="o">+=</span> <span class="p">[</span>
-                <span class="p">(</span><span class="n">_LOCATION</span><span class="p">,</span> <span class="n">location</span><span class="p">)</span>
-                <span class="k">for</span> <span class="n">location</span> <span class="ow">in</span> <span class="n">locations_by_position</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="p">[])</span>
-            <span class="p">]</span>
-            <span class="k">if</span> <span class="n">position</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">:</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">_ROTATION</span><span class="p">,</span> <span class="n">position</span><span class="p">))</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">first_element_of_position</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">heisenberg_channel_terms</span> <span class="o">=</span> <span class="n">_heisenberg_channel_terms</span><span class="p">(</span><span class="n">compiled</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">chain_elements</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">first_element_of_position</span> <span class="o">=</span> <span class="n">_chain_elements</span><span class="p">(</span><span class="n">compiled</span><span class="p">)</span>
         <span class="c1"># Each observable&#39;s own cone inside the shared one, when they differ.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">cones</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">parsed</span><span class="p">)</span>
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">parsed</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">cones</span> <span class="o">=</span> <span class="p">[</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_cone</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">dressed</span> <span class="ow">in</span> <span class="n">parsed</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">observable_cones</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">parsed_observables</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">parsed_observables</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">observable_cones</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_observable_cone</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
+                <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">dressed</span> <span class="ow">in</span> <span class="n">parsed_observables</span>
             <span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">largest_bond_dimension</span> <span class="o">=</span> <span class="mi">1</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_cone</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dressed</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Which elements, faults and coherences can reach ``dressed``.&quot;&quot;&quot;</span>
+    <span class="c1"># -- One element at a time ------------------------------------------------</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_observable_cone</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dressed_paulis</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_ObservableCone</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Which elements, faults and coherences can reach ``dressed_paulis``.&quot;&quot;&quot;</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span>
-        <span class="n">kept_rotations</span><span class="p">,</span> <span class="n">relevant</span><span class="p">,</span> <span class="n">coherent</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">_causal_cone</span><span class="p">(</span><span class="n">dressed</span><span class="p">)</span>
-        <span class="n">rotations</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-        <span class="n">rotations</span><span class="p">[</span><span class="n">kept_rotations</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
-        <span class="n">locations</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-        <span class="n">locations</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">[</span><span class="n">relevant</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">True</span>
-        <span class="n">locations</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">[</span><span class="n">coherent</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">True</span>
-        <span class="n">active</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+        <span class="n">kept_rotations</span><span class="p">,</span> <span class="n">kept_fault_mask</span><span class="p">,</span> <span class="n">kept_coherence_mask</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">_causal_cone</span><span class="p">(</span>
+            <span class="n">dressed_paulis</span>
+        <span class="p">)</span>
+        <span class="n">rotation_reaches</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="n">rotation_reaches</span><span class="p">[</span><span class="n">kept_rotations</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">location_reaches</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">heisenberg_channel_terms</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="n">location_reaches</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">[</span><span class="n">kept_fault_mask</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">location_reaches</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">[</span><span class="n">kept_coherence_mask</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">active_elements</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
             <span class="p">[</span>
-                <span class="n">rotations</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="n">_ROTATION</span> <span class="k">else</span> <span class="n">locations</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
-                <span class="k">for</span> <span class="n">kind</span><span class="p">,</span> <span class="n">index</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">elements</span>
+                <span class="p">(</span>
+                    <span class="n">rotation_reaches</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+                    <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="n">_ROTATION</span>
+                    <span class="k">else</span> <span class="n">location_reaches</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+                <span class="p">)</span>
+                <span class="k">for</span> <span class="n">kind</span><span class="p">,</span> <span class="n">index</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">chain_elements</span>
             <span class="p">],</span>
             <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="k">return</span> <span class="n">active</span><span class="p">,</span> <span class="n">relevant</span><span class="p">,</span> <span class="n">coherent</span>
+        <span class="k">return</span> <span class="n">_ObservableCone</span><span class="p">(</span><span class="n">active_elements</span><span class="p">,</span> <span class="n">kept_fault_mask</span><span class="p">,</span> <span class="n">kept_coherence_mask</span><span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_track</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_channel_terms_in_cone</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">location</span><span class="p">,</span> <span class="n">cone</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">_ChannelTerm</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The Heisenberg terms of a location that reach one observable: the</span>
+<span class="sd">        faults and coherences outside its cone leave it unchanged, so they</span>
+<span class="sd">        join the no-fault term.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">channel_terms</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">heisenberg_channel_terms</span><span class="p">[</span><span class="n">location</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">cone</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">channel_terms</span>
+        <span class="n">terms_in_cone</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">term</span>
+            <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">channel_terms</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">term</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="n">_FAULT</span> <span class="ow">and</span> <span class="n">cone</span><span class="o">.</span><span class="n">kept_fault_mask</span><span class="p">[</span><span class="n">term</span><span class="o">.</span><span class="n">index</span><span class="p">])</span>
+            <span class="ow">or</span> <span class="p">(</span><span class="n">term</span><span class="o">.</span><span class="n">kind</span> <span class="o">!=</span> <span class="n">_FAULT</span> <span class="ow">and</span> <span class="n">cone</span><span class="o">.</span><span class="n">kept_coherence_mask</span><span class="p">[</span><span class="n">term</span><span class="o">.</span><span class="n">index</span><span class="p">])</span>
+        <span class="p">]</span>
+        <span class="n">fault_probability_in_cone</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span>
+            <span class="n">term</span><span class="o">.</span><span class="n">weight</span> <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">terms_in_cone</span> <span class="k">if</span> <span class="n">term</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="n">_FAULT</span>
+        <span class="p">)</span>
+        <span class="n">no_fault_term</span> <span class="o">=</span> <span class="n">channel_terms</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">_replace</span><span class="p">(</span>
+            <span class="n">weight</span><span class="o">=</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">fault_probability_in_cone</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">no_fault_term</span><span class="p">]</span> <span class="o">+</span> <span class="n">terms_in_cone</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_record_largest_bond</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Record the largest bond dimension the passes have reached.&quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">largest_bond_dimension</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">largest_bond_dimension</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">operator_bond_dimension</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
         <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_forward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">element</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_carry_density_forward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">element</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Carry the density matrix across one element, in place.</span>
 
@@ -738,241 +817,352 @@
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">kind</span><span class="p">,</span> <span class="n">index</span> <span class="o">=</span> <span class="n">element</span>
         <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="n">_LOCATION</span><span class="p">:</span>
-            <span class="c1"># Schrödinger picture: the terms with their two sides swapped.</span>
-            <span class="n">terms</span> <span class="o">=</span> <span class="p">[</span>
-                <span class="p">(</span><span class="n">weight</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">left</span><span class="p">)</span>
-                <span class="k">for</span> <span class="n">weight</span><span class="p">,</span> <span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+            <span class="c1"># Schrödinger picture: each term with its two sides swapped.</span>
+            <span class="n">superoperator_terms</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="p">(</span><span class="n">term</span><span class="o">.</span><span class="n">weight</span><span class="p">,</span> <span class="n">term</span><span class="o">.</span><span class="n">right_pauli</span><span class="p">,</span> <span class="n">term</span><span class="o">.</span><span class="n">left_pauli</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">heisenberg_channel_terms</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
             <span class="p">]</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="c1"># R rho R^dag is the conjugation by the opposite angle.</span>
-            <span class="n">terms</span> <span class="o">=</span> <span class="n">_rotation_terms</span><span class="p">(</span>
+            <span class="n">superoperator_terms</span> <span class="o">=</span> <span class="n">_rotation_terms</span><span class="p">(</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">[</span><span class="n">index</span><span class="p">],</span> <span class="o">-</span><span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">angles</span><span class="p">[</span><span class="n">index</span><span class="p">])</span>
             <span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">apply_pauli_superoperator</span><span class="p">(</span>
-            <span class="n">density</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span>
+            <span class="n">density</span><span class="p">,</span> <span class="n">superoperator_terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span>
         <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_backward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">channel_terms</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_carry_observable_backward</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">channel_terms</span><span class="o">=</span><span class="kc">None</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        Carry an observable back across one element, in place: the channel</span>
-<span class="sd">        ``channel_terms`` of a location, or the rotation of a rotation.</span>
+<span class="sd">        Carry an observable back across one element, in place.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            observable_operator: the observable&#39;s MPO.</span>
+<span class="sd">            element: ``(_LOCATION, location)`` or ``(_ROTATION, rotation)``.</span>
+<span class="sd">            channel_terms: for a location, the terms of its channel to apply;</span>
+<span class="sd">                ``None`` for all of them.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            The fraction of its squared norm the truncation kept.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">kind</span><span class="p">,</span> <span class="n">index</span> <span class="o">=</span> <span class="n">element</span>
         <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="n">_LOCATION</span><span class="p">:</span>
-            <span class="n">terms</span> <span class="o">=</span> <span class="p">[</span>
-                <span class="p">(</span><span class="n">weight</span><span class="p">,</span> <span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">)</span> <span class="k">for</span> <span class="n">weight</span><span class="p">,</span> <span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">channel_terms</span>
+            <span class="k">if</span> <span class="n">channel_terms</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">channel_terms</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">heisenberg_channel_terms</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+            <span class="n">superoperator_terms</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="p">(</span><span class="n">term</span><span class="o">.</span><span class="n">weight</span><span class="p">,</span> <span class="n">term</span><span class="o">.</span><span class="n">left_pauli</span><span class="p">,</span> <span class="n">term</span><span class="o">.</span><span class="n">right_pauli</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">channel_terms</span>
             <span class="p">]</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="n">terms</span> <span class="o">=</span> <span class="n">_rotation_terms</span><span class="p">(</span>
+            <span class="n">superoperator_terms</span> <span class="o">=</span> <span class="n">_rotation_terms</span><span class="p">(</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">[</span><span class="n">index</span><span class="p">],</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">angles</span><span class="p">[</span><span class="n">index</span><span class="p">])</span>
             <span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">apply_pauli_superoperator</span><span class="p">(</span>
-            <span class="n">operator</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span>
+            <span class="n">observable_operator</span><span class="p">,</span> <span class="n">superoperator_terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span>
         <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_channel</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">location</span><span class="p">,</span> <span class="n">cone</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The Heisenberg terms of a location that reach one observable: the</span>
-<span class="sd">        faults and coherences outside its cone leave it unchanged, so they</span>
-<span class="sd">        join the no-fault term.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">terms</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">[</span><span class="n">location</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">cone</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">terms</span>
-        <span class="n">_</span><span class="p">,</span> <span class="n">relevant</span><span class="p">,</span> <span class="n">coherent</span> <span class="o">=</span> <span class="n">cone</span>
-        <span class="n">reaching</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">term</span>
-            <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">terms</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
-            <span class="k">if</span> <span class="p">(</span><span class="n">term</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">==</span> <span class="n">_FAULT</span> <span class="ow">and</span> <span class="n">relevant</span><span class="p">[</span><span class="n">term</span><span class="p">[</span><span class="mi">4</span><span class="p">]])</span>
-            <span class="ow">or</span> <span class="p">(</span><span class="n">term</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="n">_FAULT</span> <span class="ow">and</span> <span class="n">coherent</span><span class="p">[</span><span class="n">term</span><span class="p">[</span><span class="mi">4</span><span class="p">]])</span>
-        <span class="p">]</span>
-        <span class="n">fault_probability</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">term</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">reaching</span> <span class="k">if</span> <span class="n">term</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">==</span> <span class="n">_FAULT</span><span class="p">)</span>
-        <span class="k">return</span> <span class="p">[(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">fault_probability</span><span class="p">,)</span> <span class="o">+</span> <span class="n">terms</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">1</span><span class="p">:]]</span> <span class="o">+</span> <span class="n">reaching</span>
+    <span class="c1"># -- Meeting at one position ---------------------------------------------</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">forward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stop</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">density_until</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">position</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The density matrix after positions ``0 .. stop - 1``: their</span>
-<span class="sd">        locations and rotations, so position ``stop`` itself is not reached.</span>
-<span class="sd">        ``stop = n_rotations + 1`` runs the whole chain.</span>
+<span class="sd">        The density matrix after positions ``0 .. position - 1``: their</span>
+<span class="sd">        locations and rotations, so ``position`` itself is not reached.</span>
+<span class="sd">        ``position = n_rotations + 1`` runs the whole chain.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">density</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">density_operator</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">())</span>
-        <span class="k">for</span> <span class="n">element</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">[:</span> <span class="bp">self</span><span class="o">.</span><span class="n">first_element_of_position</span><span class="p">[</span><span class="n">stop</span><span class="p">]]:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_forward</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">element</span><span class="p">))</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_track</span><span class="p">(</span><span class="n">density</span><span class="p">)</span>
+        <span class="n">last_element</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">first_element_of_position</span><span class="p">[</span><span class="n">position</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">element</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">chain_elements</span><span class="p">[:</span><span class="n">last_element</span><span class="p">]:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_carry_density_forward</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">element</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_record_largest_bond</span><span class="p">(</span><span class="n">density</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">density</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">backward</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stop</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">observable_from</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">position</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The first observable after the locations at positions ``stop``</span>
-<span class="sd">        onwards and the rotations ``stop`` onwards, in the Heisenberg picture.</span>
+<span class="sd">        The first observable after the locations at positions ``position``</span>
+<span class="sd">        onwards and the rotations ``position`` onwards, in the Heisenberg</span>
+<span class="sd">        picture.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">operator</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">pauli_sum_operator</span><span class="p">(</span>
-            <span class="o">*</span><span class="bp">self</span><span class="o">.</span><span class="n">observables</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span>
+        <span class="n">observable_operator</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">pauli_sum_operator</span><span class="p">(</span>
+            <span class="o">*</span><span class="bp">self</span><span class="o">.</span><span class="n">dressed_pauli_sums</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span>
         <span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_track</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">element</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">first_element_of_position</span><span class="p">[</span><span class="n">stop</span><span class="p">]</span> <span class="p">:]):</span>
-            <span class="n">kind</span><span class="p">,</span> <span class="n">index</span> <span class="o">=</span> <span class="n">element</span>
-            <span class="n">channel_terms</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">channels</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="n">_LOCATION</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_record_largest_bond</span><span class="p">(</span><span class="n">observable_operator</span><span class="p">)</span>
+        <span class="n">first_element</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">first_element_of_position</span><span class="p">[</span><span class="n">position</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">element</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chain_elements</span><span class="p">[</span><span class="n">first_element</span><span class="p">:]):</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_backward</span><span class="p">(</span><span class="n">operator</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">channel_terms</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_carry_observable_backward</span><span class="p">(</span><span class="n">observable_operator</span><span class="p">,</span> <span class="n">element</span><span class="p">)</span>
             <span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_track</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">operator</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_record_largest_bond</span><span class="p">(</span><span class="n">observable_operator</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">observable_operator</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">sweep</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">segment</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">coefficients</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+    <span class="c1"># -- Meeting at every element, for the gradient ---------------------------</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">sweep</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">checkpoint_interval</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">return_term_values</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The density matrix forward, checkpointed every ``segment`` elements,</span>
-<span class="sd">        then every observable backward, recomputing the density matrices of</span>
-<span class="sd">        one segment at a time to meet them: one :class:`_Sweep` each.</span>
+<span class="sd">        The density matrix forward, checkpointed every ``checkpoint_interval``</span>
+<span class="sd">        elements, then every observable backward, meeting the density matrix</span>
+<span class="sd">        just before each element: one :class:`_ObservableSweep` per</span>
+<span class="sd">        observable.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">engine</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span>
-        <span class="n">elements</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">elements</span>
-        <span class="n">n_elements</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">elements</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">segment</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">segment</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">isqrt</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">n_elements</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span> <span class="o">+</span> <span class="mi">1</span>
-        <span class="n">segment</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">segment</span><span class="p">))</span>
-        <span class="n">segment_starts</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">n_elements</span><span class="p">,</span> <span class="n">segment</span><span class="p">))</span>
+        <span class="n">n_elements</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chain_elements</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">checkpoint_interval</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">checkpoint_interval</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">isqrt</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">n_elements</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span> <span class="o">+</span> <span class="mi">1</span>
+        <span class="n">checkpoint_interval</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">checkpoint_interval</span><span class="p">))</span>
+        <span class="n">segment_starts</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">n_elements</span><span class="p">,</span> <span class="n">checkpoint_interval</span><span class="p">))</span>
         <span class="n">last_segment_start</span> <span class="o">=</span> <span class="n">segment_starts</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="k">if</span> <span class="n">segment_starts</span> <span class="k">else</span> <span class="mi">0</span>
 
-        <span class="c1"># Forward: keep a checkpoint at the start of every segment, and every</span>
-        <span class="c1"># density matrix of the last one, which the backward pass meets first.</span>
-        <span class="n">density</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">density_operator</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">())</span>
-        <span class="n">checkpoints</span><span class="p">,</span> <span class="n">stored</span> <span class="o">=</span> <span class="p">{},</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">element_index</span><span class="p">,</span> <span class="n">element</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">elements</span><span class="p">):</span>
-            <span class="k">if</span> <span class="n">element_index</span> <span class="o">&gt;=</span> <span class="n">last_segment_start</span><span class="p">:</span>
-                <span class="n">stored</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">copy_operator</span><span class="p">(</span><span class="n">density</span><span class="p">))</span>
-            <span class="k">elif</span> <span class="n">element_index</span> <span class="o">%</span> <span class="n">segment</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                <span class="n">checkpoints</span><span class="p">[</span><span class="n">element_index</span><span class="p">]</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">copy_operator</span><span class="p">(</span><span class="n">density</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">element_index</span> <span class="o">&lt;</span> <span class="n">n_elements</span> <span class="o">-</span> <span class="mi">1</span> <span class="ow">or</span> <span class="n">coefficients</span><span class="p">:</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_forward</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">element</span><span class="p">))</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_track</span><span class="p">(</span><span class="n">density</span><span class="p">)</span>
-
-        <span class="n">results</span> <span class="o">=</span> <span class="p">[</span><span class="n">_Sweep</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cone</span><span class="p">)</span> <span class="k">for</span> <span class="n">cone</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">cones</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">coefficients</span><span class="p">:</span>
-            <span class="c1"># The final density matrix gives each Pauli term&#39;s noisy value.</span>
-            <span class="k">for</span> <span class="n">result</span><span class="p">,</span> <span class="n">terms</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">terms</span><span class="p">):</span>
-                <span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">sign</span> <span class="ow">in</span> <span class="n">terms</span><span class="p">:</span>
-                    <span class="n">term_operator</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">pauli_sum_operator</span><span class="p">([</span><span class="n">pauli</span><span class="p">],</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">],</span> <span class="kc">None</span><span class="p">)</span>
-                    <span class="n">value</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_trace_product</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">term_operator</span><span class="p">)</span>
-                    <span class="n">result</span><span class="o">.</span><span class="n">coefficients</span><span class="p">[</span><span class="n">label</span><span class="p">]</span> <span class="o">=</span> <span class="n">sign</span> <span class="o">*</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">value</span><span class="p">))</span>
-        <span class="k">del</span> <span class="n">density</span>
-
-        <span class="c1"># Backward: each observable meets the density matrix just before every</span>
-        <span class="c1"># element, the segments recomputed from their checkpoints in turn.</span>
-        <span class="n">operators</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">engine</span><span class="o">.</span><span class="n">pauli_sum_operator</span><span class="p">(</span><span class="o">*</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">observable</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">observables</span>
-        <span class="p">]</span>
-        <span class="k">for</span> <span class="n">result</span><span class="p">,</span> <span class="n">operator</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="n">operators</span><span class="p">):</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">largest_bond_dimension</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span>
-                <span class="n">result</span><span class="o">.</span><span class="n">largest_bond_dimension</span><span class="p">,</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_bond_dimension</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
+        <span class="n">checkpoints</span><span class="p">,</span> <span class="n">last_segment_densities</span><span class="p">,</span> <span class="n">final_density</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_forward_with_checkpoints</span><span class="p">(</span>
+                <span class="n">checkpoint_interval</span><span class="p">,</span> <span class="n">last_segment_start</span><span class="p">,</span> <span class="n">return_term_values</span>
             <span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">sweeps</span> <span class="o">=</span> <span class="p">[</span><span class="n">_ObservableSweep</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cone</span><span class="p">)</span> <span class="k">for</span> <span class="n">cone</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">observable_cones</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">return_term_values</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_record_term_values</span><span class="p">(</span><span class="n">final_density</span><span class="p">,</span> <span class="n">sweeps</span><span class="p">)</span>
+        <span class="k">del</span> <span class="n">final_density</span>
+
+        <span class="n">observable_operators</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">engine</span><span class="o">.</span><span class="n">pauli_sum_operator</span><span class="p">(</span><span class="o">*</span><span class="n">dressed_pauli_sum</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">dressed_pauli_sum</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">dressed_pauli_sums</span>
+        <span class="p">]</span>
+        <span class="k">for</span> <span class="n">sweep</span><span class="p">,</span> <span class="n">observable_operator</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">sweeps</span><span class="p">,</span> <span class="n">observable_operators</span><span class="p">):</span>
+            <span class="n">sweep</span><span class="o">.</span><span class="n">record_bond_dimension</span><span class="p">(</span>
+                <span class="n">engine</span><span class="o">.</span><span class="n">operator_bond_dimension</span><span class="p">(</span><span class="n">observable_operator</span><span class="p">)</span>
+            <span class="p">)</span>
+        <span class="c1"># Backward, one segment at a time from the last: the densities before</span>
+        <span class="c1"># each of its elements, from the forward pass for the last segment</span>
+        <span class="c1"># and recomputed from its checkpoint for the others.</span>
         <span class="k">for</span> <span class="n">segment_start</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">segment_starts</span><span class="p">):</span>
-            <span class="n">segment_end</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">segment_start</span> <span class="o">+</span> <span class="n">segment</span><span class="p">,</span> <span class="n">n_elements</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">segment_start</span> <span class="o">!=</span> <span class="n">last_segment_start</span><span class="p">:</span>
-                <span class="n">density</span> <span class="o">=</span> <span class="n">checkpoints</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">segment_start</span><span class="p">)</span>
-                <span class="n">stored</span> <span class="o">=</span> <span class="p">[]</span>
-                <span class="k">for</span> <span class="n">element_index</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">segment_start</span><span class="p">,</span> <span class="n">segment_end</span><span class="p">):</span>
-                    <span class="n">stored</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">copy_operator</span><span class="p">(</span><span class="n">density</span><span class="p">))</span>
-                    <span class="k">if</span> <span class="n">element_index</span> <span class="o">&lt;</span> <span class="n">segment_end</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_forward</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">elements</span><span class="p">[</span><span class="n">element_index</span><span class="p">])</span>
+            <span class="n">segment_end</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">segment_start</span> <span class="o">+</span> <span class="n">checkpoint_interval</span><span class="p">,</span> <span class="n">n_elements</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">segment_start</span> <span class="o">==</span> <span class="n">last_segment_start</span><span class="p">:</span>
+                <span class="n">densities</span> <span class="o">=</span> <span class="n">last_segment_densities</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">densities</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_densities_of_segment</span><span class="p">(</span>
+                    <span class="n">checkpoints</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">segment_start</span><span class="p">),</span> <span class="n">segment_start</span><span class="p">,</span> <span class="n">segment_end</span>
+                <span class="p">)</span>
             <span class="k">for</span> <span class="n">element_index</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">segment_end</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">segment_start</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">):</span>
-                <span class="n">density</span> <span class="o">=</span> <span class="n">stored</span><span class="o">.</span><span class="n">pop</span><span class="p">()</span>
-                <span class="k">for</span> <span class="n">result</span><span class="p">,</span> <span class="n">operator</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="n">operators</span><span class="p">):</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">_visit</span><span class="p">(</span><span class="n">element_index</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">result</span><span class="p">)</span>
+                <span class="n">density</span> <span class="o">=</span> <span class="n">densities</span><span class="o">.</span><span class="n">pop</span><span class="p">()</span>
+                <span class="k">for</span> <span class="n">sweep</span><span class="p">,</span> <span class="n">observable_operator</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">sweeps</span><span class="p">,</span> <span class="n">observable_operators</span><span class="p">):</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_meet_at_element</span><span class="p">(</span>
+                        <span class="n">element_index</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">,</span> <span class="n">sweep</span>
+                    <span class="p">)</span>
 
         <span class="n">initial_density</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">density_operator</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">())</span>
-        <span class="k">for</span> <span class="n">result</span><span class="p">,</span> <span class="n">operator</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="n">operators</span><span class="p">):</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span>
-                <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">operator_trace_product</span><span class="p">(</span><span class="n">initial_density</span><span class="p">,</span> <span class="n">operator</span><span class="p">))</span>
+        <span class="n">forward_fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">sweep</span><span class="p">,</span> <span class="n">observable_operator</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">sweeps</span><span class="p">,</span> <span class="n">observable_operators</span><span class="p">):</span>
+            <span class="n">sweep</span><span class="o">.</span><span class="n">mean</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span>
+                    <span class="n">engine</span><span class="o">.</span><span class="n">operator_trace_product</span><span class="p">(</span><span class="n">initial_density</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">)</span>
+                <span class="p">)</span>
             <span class="p">)</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">fidelity</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span>
-                <span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">)</span>
-                <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">)</span>
+            <span class="n">sweep</span><span class="o">.</span><span class="n">operator_fidelity</span> <span class="o">=</span> <span class="n">forward_fidelity</span> <span class="o">*</span> <span class="nb">float</span><span class="p">(</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">sweep</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="p">)</span>
             <span class="p">)</span>
-        <span class="k">return</span> <span class="n">results</span>
+        <span class="k">return</span> <span class="n">sweeps</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_visit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">element_index</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="n">result</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_forward_with_checkpoints</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">checkpoint_interval</span><span class="p">,</span> <span class="n">last_segment_start</span><span class="p">,</span> <span class="n">through_the_end</span>
+    <span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Carry the density matrix forward over the chain, keeping a copy at</span>
+<span class="sd">        the start of every segment and before every element of the last</span>
+<span class="sd">        segment, which the backward passes meet first.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            checkpoint_interval: elements per segment.</span>
+<span class="sd">            last_segment_start: the element where the last segment starts.</span>
+<span class="sd">            through_the_end: also cross the last element, for the final</span>
+<span class="sd">                density matrix.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            ``(checkpoints, last_segment_densities, density)``: the copies at</span>
+<span class="sd">            the segment starts, keyed by element index, the copies before</span>
+<span class="sd">            each element of the last segment, in order, and the density</span>
+<span class="sd">            matrix where the pass stopped.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">engine</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span>
+        <span class="n">n_elements</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chain_elements</span><span class="p">)</span>
+        <span class="n">density</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">density_operator</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">())</span>
+        <span class="n">checkpoints</span><span class="p">,</span> <span class="n">last_segment_densities</span> <span class="o">=</span> <span class="p">{},</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">element_index</span><span class="p">,</span> <span class="n">element</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chain_elements</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">element_index</span> <span class="o">&gt;=</span> <span class="n">last_segment_start</span><span class="p">:</span>
+                <span class="n">last_segment_densities</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">engine</span><span class="o">.</span><span class="n">copy_operator</span><span class="p">(</span><span class="n">density</span><span class="p">))</span>
+            <span class="k">elif</span> <span class="n">element_index</span> <span class="o">%</span> <span class="n">checkpoint_interval</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">checkpoints</span><span class="p">[</span><span class="n">element_index</span><span class="p">]</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">copy_operator</span><span class="p">(</span><span class="n">density</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">element_index</span> <span class="o">&lt;</span> <span class="n">n_elements</span> <span class="o">-</span> <span class="mi">1</span> <span class="ow">or</span> <span class="n">through_the_end</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_carry_density_forward</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="n">element</span><span class="p">)</span>
+                <span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_record_largest_bond</span><span class="p">(</span><span class="n">density</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">checkpoints</span><span class="p">,</span> <span class="n">last_segment_densities</span><span class="p">,</span> <span class="n">density</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_densities_of_segment</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">segment_start</span><span class="p">,</span> <span class="n">segment_end</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The density matrix before each element ``segment_start ..</span>
+<span class="sd">        segment_end - 1``, recomputed forward from ``density``, the one before</span>
+<span class="sd">        ``segment_start``, which is overwritten.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">densities</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">element_index</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">segment_start</span><span class="p">,</span> <span class="n">segment_end</span><span class="p">):</span>
+            <span class="n">densities</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">copy_operator</span><span class="p">(</span><span class="n">density</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">element_index</span> <span class="o">&lt;</span> <span class="n">segment_end</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_carry_density_forward</span><span class="p">(</span><span class="n">density</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">chain_elements</span><span class="p">[</span><span class="n">element_index</span><span class="p">])</span>
+        <span class="k">return</span> <span class="n">densities</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_record_term_values</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">final_density</span><span class="p">,</span> <span class="n">sweeps</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The noisy value of each Pauli term of each observable.&quot;&quot;&quot;</span>
+        <span class="n">engine</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span>
+        <span class="k">for</span> <span class="n">sweep</span><span class="p">,</span> <span class="n">term_labels_and_signs</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">sweeps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">term_labels_and_signs</span><span class="p">):</span>
+            <span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="n">dressed_pauli</span><span class="p">,</span> <span class="n">sign</span> <span class="ow">in</span> <span class="n">term_labels_and_signs</span><span class="p">:</span>
+                <span class="n">term_operator</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">pauli_sum_operator</span><span class="p">([</span><span class="n">dressed_pauli</span><span class="p">],</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">],</span> <span class="kc">None</span><span class="p">)</span>
+                <span class="n">value</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_trace_product</span><span class="p">(</span><span class="n">final_density</span><span class="p">,</span> <span class="n">term_operator</span><span class="p">)</span>
+                <span class="n">sweep</span><span class="o">.</span><span class="n">term_values</span><span class="p">[</span><span class="n">label</span><span class="p">]</span> <span class="o">=</span> <span class="n">sign</span> <span class="o">*</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">value</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_meet_at_element</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">element_index</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">,</span> <span class="n">sweep</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        One observable, just after element ``element_index``, meets the</span>
-<span class="sd">        density matrix just before it: record the element&#39;s derivatives, and</span>
-<span class="sd">        the value without it if it is noise, then carry the observable back</span>
-<span class="sd">        across it.</span>
+<span class="sd">        density matrix just before it: record what the element contributes,</span>
+<span class="sd">        then carry the observable back across it.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">cone</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">cone</span>
-        <span class="k">if</span> <span class="n">cone</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">cone</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="n">element_index</span><span class="p">]:</span>
+        <span class="n">cone</span> <span class="o">=</span> <span class="n">sweep</span><span class="o">.</span><span class="n">cone</span>
+        <span class="k">if</span> <span class="n">cone</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">cone</span><span class="o">.</span><span class="n">active_elements</span><span class="p">[</span><span class="n">element_index</span><span class="p">]:</span>
             <span class="k">return</span>
-        <span class="n">engine</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span>
-        <span class="n">element</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">elements</span><span class="p">[</span><span class="n">element_index</span><span class="p">]</span>
-        <span class="n">kind</span><span class="p">,</span> <span class="n">index</span> <span class="o">=</span> <span class="n">element</span>
-        <span class="n">identity</span> <span class="o">=</span> <span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span>
+        <span class="n">kind</span><span class="p">,</span> <span class="n">index</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">chain_elements</span><span class="p">[</span><span class="n">element_index</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="n">_LOCATION</span><span class="p">:</span>
-            <span class="n">terms</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_channel</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">cone</span><span class="p">)</span>
-            <span class="c1"># Tr(rho L O R) = Tr(R rho L O); a coherence&#39;s own term is the</span>
-            <span class="c1"># conjugate of its partner&#39;s, so one of the two is enough.</span>
-            <span class="n">needed</span> <span class="o">=</span> <span class="p">[</span><span class="n">term</span> <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">terms</span> <span class="k">if</span> <span class="n">term</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="n">_COHERENCE</span><span class="p">]</span>
-            <span class="n">values</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_pauli_pair_traces</span><span class="p">(</span>
-                <span class="n">density</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="p">[(</span><span class="n">right</span><span class="p">,</span> <span class="n">left</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">needed</span><span class="p">]</span>
-            <span class="p">)</span>
-            <span class="n">no_fault</span> <span class="o">=</span> <span class="n">values</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">location_removal</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">no_fault</span><span class="o">.</span><span class="n">real</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">seen_location</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
-            <span class="k">for</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">term_kind</span><span class="p">,</span> <span class="n">term_index</span><span class="p">),</span> <span class="n">value</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">needed</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="n">values</span><span class="p">[</span><span class="mi">1</span><span class="p">:]):</span>
-                <span class="k">if</span> <span class="n">term_kind</span> <span class="o">==</span> <span class="n">_FAULT</span><span class="p">:</span>
-                    <span class="n">result</span><span class="o">.</span><span class="n">fault</span><span class="p">[</span><span class="n">term_index</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">value</span> <span class="o">-</span> <span class="n">no_fault</span><span class="p">)</span><span class="o">.</span><span class="n">real</span>
-                    <span class="n">result</span><span class="o">.</span><span class="n">seen_fault</span><span class="p">[</span><span class="n">term_index</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="c1"># w = s chi, value = Tr(rho A&#39; O B&#39;): d/dchi = 2 s value.</span>
-                    <span class="n">sign</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_dressing_signs</span><span class="p">[</span><span class="n">term_index</span><span class="p">]</span>
-                    <span class="n">result</span><span class="o">.</span><span class="n">coherence</span><span class="p">[</span><span class="n">term_index</span><span class="p">]</span> <span class="o">=</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">sign</span> <span class="o">*</span> <span class="n">value</span>
-                    <span class="n">result</span><span class="o">.</span><span class="n">seen_coherence</span><span class="p">[</span><span class="n">term_index</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_backward</span><span class="p">(</span><span class="n">operator</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="n">terms</span><span class="p">)</span>
-            <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_meet_at_location</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">,</span> <span class="n">sweep</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">rotation_event_index</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
-                <span class="c1"># A coherent error: the value without it is Tr(rho O).</span>
-                <span class="p">(</span><span class="n">value</span><span class="p">,)</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_pauli_pair_traces</span><span class="p">(</span>
-                    <span class="n">density</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="p">[(</span><span class="n">identity</span><span class="p">,</span> <span class="n">identity</span><span class="p">)]</span>
-                <span class="p">)</span>
-                <span class="n">result</span><span class="o">.</span><span class="n">rotation_removal</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">real</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_backward</span><span class="p">(</span><span class="n">operator</span><span class="p">,</span> <span class="n">element</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-            <span class="p">)</span>
-            <span class="c1"># d/dangle Tr(rho R^dag O R) = -i/2 Tr(rho [C, G]) = Im Tr(G rho C).</span>
-            <span class="p">(</span><span class="n">value</span><span class="p">,)</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_pauli_pair_traces</span><span class="p">(</span>
-                <span class="n">density</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="p">[(</span><span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">[</span><span class="n">index</span><span class="p">],</span> <span class="n">identity</span><span class="p">)]</span>
-            <span class="p">)</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">rotation</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">imag</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">seen_rotation</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
-        <span class="n">result</span><span class="o">.</span><span class="n">largest_bond_dimension</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span>
-            <span class="n">result</span><span class="o">.</span><span class="n">largest_bond_dimension</span><span class="p">,</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_bond_dimension</span><span class="p">(</span><span class="n">operator</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_meet_at_rotation</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">,</span> <span class="n">sweep</span><span class="p">)</span>
+        <span class="n">sweep</span><span class="o">.</span><span class="n">record_bond_dimension</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">operator_bond_dimension</span><span class="p">(</span><span class="n">observable_operator</span><span class="p">)</span>
         <span class="p">)</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_meet_at_location</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">location</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">,</span> <span class="n">sweep</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        At a noise location, with ``rho`` the density matrix before it and</span>
+<span class="sd">        ``O`` the observable after it: the value without it, ``Tr(rho O)``,</span>
+<span class="sd">        and the derivative with respect to each of its faults and</span>
+<span class="sd">        coherences. A term ``w L O R`` of the channel contributes</span>
+<span class="sd">        ``Tr(rho L O R) = Tr(R rho L O)``, one Pauli-pair trace.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">channel_terms</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_channel_terms_in_cone</span><span class="p">(</span><span class="n">location</span><span class="p">,</span> <span class="n">sweep</span><span class="o">.</span><span class="n">cone</span><span class="p">)</span>
+        <span class="c1"># A coherence&#39;s own term traces to the conjugate of its partner&#39;s, so</span>
+        <span class="c1"># the partner is enough.</span>
+        <span class="n">traced_terms</span> <span class="o">=</span> <span class="p">[</span><span class="n">term</span> <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">channel_terms</span> <span class="k">if</span> <span class="n">term</span><span class="o">.</span><span class="n">kind</span> <span class="o">!=</span> <span class="n">_COHERENCE</span><span class="p">]</span>
+        <span class="n">traces</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span><span class="o">.</span><span class="n">operator_pauli_pair_traces</span><span class="p">(</span>
+            <span class="n">density</span><span class="p">,</span>
+            <span class="n">observable_operator</span><span class="p">,</span>
+            <span class="p">[(</span><span class="n">term</span><span class="o">.</span><span class="n">right_pauli</span><span class="p">,</span> <span class="n">term</span><span class="o">.</span><span class="n">left_pauli</span><span class="p">)</span> <span class="k">for</span> <span class="n">term</span> <span class="ow">in</span> <span class="n">traced_terms</span><span class="p">],</span>
+        <span class="p">)</span>
+        <span class="c1"># The first term is the identity: the value without the location.</span>
+        <span class="n">no_fault_trace</span> <span class="o">=</span> <span class="n">traces</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="n">sweep</span><span class="o">.</span><span class="n">location_removal_values</span><span class="p">[</span><span class="n">location</span><span class="p">]</span> <span class="o">=</span> <span class="n">no_fault_trace</span><span class="o">.</span><span class="n">real</span>
+        <span class="n">sweep</span><span class="o">.</span><span class="n">location_reached</span><span class="p">[</span><span class="n">location</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="k">for</span> <span class="n">term</span><span class="p">,</span> <span class="n">trace</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">traced_terms</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="n">traces</span><span class="p">[</span><span class="mi">1</span><span class="p">:]):</span>
+            <span class="k">if</span> <span class="n">term</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="n">_FAULT</span><span class="p">:</span>
+                <span class="c1"># p P O P + (1 - p) O: the derivative is Tr(rho P O P) - Tr(rho O).</span>
+                <span class="n">sweep</span><span class="o">.</span><span class="n">fault_derivatives</span><span class="p">[</span><span class="n">term</span><span class="o">.</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">trace</span> <span class="o">-</span> <span class="n">no_fault_trace</span><span class="p">)</span><span class="o">.</span><span class="n">real</span>
+                <span class="n">sweep</span><span class="o">.</span><span class="n">fault_reached</span><span class="p">[</span><span class="n">term</span><span class="o">.</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="c1"># w = s chi, trace = Tr(rho A&#39; O B&#39;): d/dchi = 2 s trace.</span>
+                <span class="n">sign</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_dressing_signs</span><span class="p">[</span><span class="n">term</span><span class="o">.</span><span class="n">index</span><span class="p">]</span>
+                <span class="n">sweep</span><span class="o">.</span><span class="n">coherence_derivatives</span><span class="p">[</span><span class="n">term</span><span class="o">.</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">sign</span> <span class="o">*</span> <span class="n">trace</span>
+                <span class="n">sweep</span><span class="o">.</span><span class="n">coherence_reached</span><span class="p">[</span><span class="n">term</span><span class="o">.</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">sweep</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_carry_observable_backward</span><span class="p">(</span>
+                <span class="n">observable_operator</span><span class="p">,</span> <span class="p">(</span><span class="n">_LOCATION</span><span class="p">,</span> <span class="n">location</span><span class="p">),</span> <span class="n">channel_terms</span>
+            <span class="p">)</span>
+        <span class="p">)</span>
 
-<span class="k">class</span><span class="w"> </span><span class="nc">_Sweep</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;What :meth:`_Passes.sweep` gathers for one observable.&quot;&quot;&quot;</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_meet_at_rotation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rotation</span><span class="p">,</span> <span class="n">density</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">,</span> <span class="n">sweep</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        At a rotation ``R = exp(-i angle/2 G)``: the derivative with respect</span>
+<span class="sd">        to its angle, and for a coherent error the value without it.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">engine</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">engine</span>
+        <span class="n">identity</span> <span class="o">=</span> <span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">rotation_event_index</span><span class="p">[</span><span class="n">rotation</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="c1"># A coherent error: the value without it is Tr(rho O).</span>
+            <span class="p">(</span><span class="n">trace</span><span class="p">,)</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_pauli_pair_traces</span><span class="p">(</span>
+                <span class="n">density</span><span class="p">,</span> <span class="n">observable_operator</span><span class="p">,</span> <span class="p">[(</span><span class="n">identity</span><span class="p">,</span> <span class="n">identity</span><span class="p">)]</span>
+            <span class="p">)</span>
+            <span class="n">sweep</span><span class="o">.</span><span class="n">rotation_removal_values</span><span class="p">[</span><span class="n">rotation</span><span class="p">]</span> <span class="o">=</span> <span class="n">trace</span><span class="o">.</span><span class="n">real</span>
+        <span class="n">sweep</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_carry_observable_backward</span><span class="p">(</span><span class="n">observable_operator</span><span class="p">,</span> <span class="p">(</span><span class="n">_ROTATION</span><span class="p">,</span> <span class="n">rotation</span><span class="p">))</span>
+        <span class="p">)</span>
+        <span class="c1"># With C = R^dag O R, now in observable_operator:</span>
+        <span class="c1"># d/dangle Tr(rho R^dag O R) = -i/2 Tr(rho [C, G]) = Im Tr(G rho C).</span>
+        <span class="p">(</span><span class="n">trace</span><span class="p">,)</span> <span class="o">=</span> <span class="n">engine</span><span class="o">.</span><span class="n">operator_pauli_pair_traces</span><span class="p">(</span>
+            <span class="n">density</span><span class="p">,</span>
+            <span class="n">observable_operator</span><span class="p">,</span>
+            <span class="p">[(</span><span class="bp">self</span><span class="o">.</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">[</span><span class="n">rotation</span><span class="p">],</span> <span class="n">identity</span><span class="p">)],</span>
+        <span class="p">)</span>
+        <span class="n">sweep</span><span class="o">.</span><span class="n">rotation_derivatives</span><span class="p">[</span><span class="n">rotation</span><span class="p">]</span> <span class="o">=</span> <span class="n">trace</span><span class="o">.</span><span class="n">imag</span>
+        <span class="n">sweep</span><span class="o">.</span><span class="n">rotation_reached</span><span class="p">[</span><span class="n">rotation</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">passes</span><span class="p">,</span> <span class="n">cone</span><span class="p">):</span>
-        <span class="n">compiled</span> <span class="o">=</span> <span class="n">passes</span><span class="o">.</span><span class="n">compiled</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_ObservableSweep</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    What :meth:`_NoiseMPOPasses.sweep` gathers for one observable, per</span>
+<span class="sd">    rotation, location, fault and coherence of the compiled chain; the</span>
+<span class="sd">    ``*_reached`` masks mark the ones its cone reaches.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mpo_passes</span><span class="p">,</span> <span class="n">cone</span><span class="p">):</span>
+        <span class="n">compiled</span> <span class="o">=</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">compiled</span>
+        <span class="n">n_rotations</span> <span class="o">=</span> <span class="n">mpo_passes</span><span class="o">.</span><span class="n">n_rotations</span>
+        <span class="n">n_locations</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_probs</span><span class="p">)</span>
+        <span class="n">n_faults</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">)</span>
+        <span class="n">n_coherences</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">cone</span> <span class="o">=</span> <span class="n">cone</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">mean</span> <span class="o">=</span> <span class="mf">0.0</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">rotation</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">passes</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">rotation_removal</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">passes</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">seen_rotation</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">passes</span><span class="o">.</span><span class="n">n_rotations</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">location_removal</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_probs</span><span class="p">))</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">seen_location</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_probs</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">fault</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">))</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">seen_fault</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">coherence</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">seen_coherence</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">coefficients</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">rotation_derivatives</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">rotation_removal_values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">rotation_reached</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">location_removal_values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_locations</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">location_reached</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_locations</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">fault_derivatives</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_faults</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">fault_reached</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_faults</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">coherence_derivatives</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_coherences</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">coherence_reached</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_coherences</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">term_values</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">kept_squared_norm_fractions</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">largest_bond_dimension</span> <span class="o">=</span> <span class="mi">1</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">fidelity</span> <span class="o">=</span> <span class="mf">1.0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">operator_fidelity</span> <span class="o">=</span> <span class="mf">1.0</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">record_bond_dimension</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">bond_dimension</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Keep the largest bond dimension this observable&#39;s MPO reached.&quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">largest_bond_dimension</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">largest_bond_dimension</span><span class="p">,</span> <span class="n">bond_dimension</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_chain_elements</span><span class="p">(</span><span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The chain as a list of elements, ``(_LOCATION, location)`` or</span>
+<span class="sd">    ``(_ROTATION, rotation)``: position ``t``, after ``t`` rotations, holds</span>
+<span class="sd">    its noise locations in order and then rotation ``t``.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(chain_elements, first_element_of_position)``, the second the index</span>
+<span class="sd">        in ``chain_elements`` where each position starts, with one more entry</span>
+<span class="sd">        for the end of the chain.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">n_rotations</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">)</span>
+    <span class="n">locations_by_position</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">location</span><span class="p">,</span> <span class="n">position</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">location_position</span><span class="p">):</span>
+        <span class="n">locations_by_position</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">position</span><span class="p">),</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">location</span><span class="p">)</span>
+    <span class="n">chain_elements</span><span class="p">,</span> <span class="n">first_element_of_position</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">position</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_rotations</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="n">first_element_of_position</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">chain_elements</span><span class="p">))</span>
+        <span class="n">chain_elements</span> <span class="o">+=</span> <span class="p">[</span>
+            <span class="p">(</span><span class="n">_LOCATION</span><span class="p">,</span> <span class="n">location</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">location</span> <span class="ow">in</span> <span class="n">locations_by_position</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">position</span><span class="p">,</span> <span class="p">[])</span>
+        <span class="p">]</span>
+        <span class="k">if</span> <span class="n">position</span> <span class="o">&lt;</span> <span class="n">n_rotations</span><span class="p">:</span>
+            <span class="n">chain_elements</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">_ROTATION</span><span class="p">,</span> <span class="n">position</span><span class="p">))</span>
+    <span class="n">first_element_of_position</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">chain_elements</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">chain_elements</span><span class="p">,</span> <span class="n">first_element_of_position</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_rotation_terms</span><span class="p">(</span><span class="n">generator</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">angle</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">]:</span>
@@ -993,22 +1183,24 @@
     <span class="p">]</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_channel_terms</span><span class="p">(</span><span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">]:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_heisenberg_channel_terms</span><span class="p">(</span><span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">_ChannelTerm</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The Heisenberg channel of each location as ``(weight, L, R, kind,</span>
-<span class="sd">    index)`` terms of ``O -&gt; sum w L O R``: the no-fault identity first, then</span>
-<span class="sd">    each fault ``P O P`` and each coherence ``chi B O A`` with its conjugate</span>
-<span class="sd">    ``chi* A O B``, ``index`` pointing at the fault or coherence.</span>
+<span class="sd">    The Heisenberg channel of each location as terms of ``O -&gt; sum w L O R``:</span>
+<span class="sd">    the no-fault identity first, then each fault ``P O P`` and each coherence</span>
+<span class="sd">    ``chi B O A`` with its conjugate ``chi* A O B``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">identity</span> <span class="o">=</span> <span class="s2">&quot;I&quot;</span> <span class="o">*</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span>
     <span class="n">channels</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="p">[(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">p</span><span class="p">,</span> <span class="n">identity</span><span class="p">,</span> <span class="n">identity</span><span class="p">,</span> <span class="n">_IDENTITY</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)]</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_probs</span>
+        <span class="p">[</span><span class="n">_ChannelTerm</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">location_probability</span><span class="p">,</span> <span class="n">identity</span><span class="p">,</span> <span class="n">identity</span><span class="p">,</span> <span class="n">_IDENTITY</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)]</span>
+        <span class="k">for</span> <span class="n">location_probability</span> <span class="ow">in</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_probs</span>
     <span class="p">]</span>
-    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">prob</span><span class="p">,</span> <span class="n">location</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span>
+    <span class="k">for</span> <span class="n">fault_index</span><span class="p">,</span> <span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">probability</span><span class="p">,</span> <span class="n">location</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span>
         <span class="nb">zip</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_paulis</span><span class="p">,</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">,</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">)</span>
     <span class="p">):</span>
-        <span class="n">channels</span><span class="p">[</span><span class="n">location</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">prob</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_FAULT</span><span class="p">,</span> <span class="n">index</span><span class="p">))</span>
-    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">ket</span><span class="p">,</span> <span class="n">bra</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">location</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span>
+        <span class="n">channels</span><span class="p">[</span><span class="n">location</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="n">_ChannelTerm</span><span class="p">(</span><span class="n">probability</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_FAULT</span><span class="p">,</span> <span class="n">fault_index</span><span class="p">)</span>
+        <span class="p">)</span>
+    <span class="k">for</span> <span class="n">coherence_index</span><span class="p">,</span> <span class="p">(</span><span class="n">ket</span><span class="p">,</span> <span class="n">bra</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">location</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span>
         <span class="nb">zip</span><span class="p">(</span>
             <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_ket</span><span class="p">,</span>
             <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_bra</span><span class="p">,</span>
@@ -1016,8 +1208,12 @@
             <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">,</span>
         <span class="p">)</span>
     <span class="p">):</span>
-        <span class="n">channels</span><span class="p">[</span><span class="n">location</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">weight</span><span class="p">,</span> <span class="n">bra</span><span class="p">,</span> <span class="n">ket</span><span class="p">,</span> <span class="n">_COHERENCE</span><span class="p">,</span> <span class="n">index</span><span class="p">))</span>
-        <span class="n">channels</span><span class="p">[</span><span class="n">location</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">np</span><span class="o">.</span><span class="n">conj</span><span class="p">(</span><span class="n">weight</span><span class="p">),</span> <span class="n">ket</span><span class="p">,</span> <span class="n">bra</span><span class="p">,</span> <span class="n">_CONJUGATE</span><span class="p">,</span> <span class="n">index</span><span class="p">))</span>
+        <span class="n">channels</span><span class="p">[</span><span class="n">location</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="n">_ChannelTerm</span><span class="p">(</span><span class="n">weight</span><span class="p">,</span> <span class="n">bra</span><span class="p">,</span> <span class="n">ket</span><span class="p">,</span> <span class="n">_COHERENCE</span><span class="p">,</span> <span class="n">coherence_index</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">channels</span><span class="p">[</span><span class="n">location</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="n">_ChannelTerm</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">conj</span><span class="p">(</span><span class="n">weight</span><span class="p">),</span> <span class="n">ket</span><span class="p">,</span> <span class="n">bra</span><span class="p">,</span> <span class="n">_CONJUGATE</span><span class="p">,</span> <span class="n">coherence_index</span><span class="p">)</span>
+        <span class="p">)</span>
     <span class="k">return</span> <span class="n">channels</span>
 </pre></div>
         </article>
