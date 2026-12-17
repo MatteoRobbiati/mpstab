@@ -146,7 +146,8 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
 
     # Derivatives, and the change when each error is removed:
     gradient = surrogate.noisy_gradient(observable="ZIIZ", noise=noise)
-    print(gradient.gates, gradient.events, gradient.removals)
+    print(gradient.gate_derivatives, gradient.event_derivatives)
+    print(gradient.removal_changes)
 
     # Noise-strength sweeps, e.g. for zero-noise extrapolation:
     stronger = noise.scaled(2.0)

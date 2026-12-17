@@ -629,7 +629,7 @@ class HSMPO:
         self,
         observable: Observable,
         noise,
-        coefficients: bool = False,
+        return_term_values: bool = False,
         return_value: bool = False,
     ):
         """
@@ -647,16 +647,18 @@ class HSMPO:
             observable: a Pauli string or any other format
                 :func:`~mpstab.hamiltonians.pauli_terms` accepts.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
-            coefficients: also give the noisy value of each Pauli term of the
-                observable, readout errors included.
+            return_term_values: also give the noisy value of each Pauli term
+                of the observable, readout errors included
+                (:attr:`~mpstab.models.noise.noise_mpo.NoiseGradient.term_values`).
             return_value: also return the noisy expectation value, which the
                 two passes compute anyway.
 
         Returns:
             A :class:`~mpstab.models.noise.noise_mpo.NoiseGradient`, or
-            ``(value, gradient)`` with ``return_value``. Its ``gates`` are
-            keyed by the index of the gate in ``ansatz.circuit.queue``, its
-            ``events`` and ``removals`` by the index of the event in
+            ``(value, gradient)`` with ``return_value``. Its
+            ``gate_derivatives`` are keyed by the index of the gate in
+            ``ansatz.circuit.queue``, its ``event_derivatives`` and
+            ``removal_changes`` by the index of the event in
             ``noise.events(ansatz.circuit)``.
 
         Example::
@@ -672,8 +674,9 @@ class HSMPO:
                 observable="ZIIZ", noise=noise_model, return_value=True
             )
             events = noise_model.events(ansatz.circuit)
-            worst = max(gradient.removals, key=lambda e: abs(gradient.removals[e]))
-            print(value, events[worst], gradient.removals[worst])
+            changes = gradient.removal_changes
+            worst = max(changes, key=lambda event: abs(changes[event]))
+            print(value, events[worst], changes[worst])
         """
         if self.frame != "full":
             raise ValueError(
@@ -682,19 +685,22 @@ class HSMPO:
             )
         constant, terms = noise.readout_observable(observable, self.nqubits)
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
-        (gradient,) = noise_gradient(compiled, [terms], coefficients=coefficients)
-        term_values = gradient.coefficients
-        if coefficients:
-            # Each term's value with readout: the values of its subterms.
+        (gradient,) = noise_gradient(
+            compiled, [terms], return_term_values=return_term_values
+        )
+        term_values = gradient.term_values
+        if return_term_values:
+            # Readout maps each Pauli term of the observable to a sum of
+            # subterms, whose noisy values the passes gave.
             term_values = {}
             for pauli in pauli_terms(observable, self.nqubits)[1]:
                 offset, subterms = noise.readout_observable({pauli: 1.0}, self.nqubits)
                 term_values[pauli] = offset + sum(
-                    coefficient * gradient.coefficients[subterm]
+                    coefficient * gradient.term_values[subterm]
                     for subterm, coefficient in subterms.items()
                 )
         gradient = replace(
-            gradient, mean=gradient.mean + constant, coefficients=term_values
+            gradient, mean=gradient.mean + constant, term_values=term_values
         )
         if return_value:
             return gradient.mean, gradient

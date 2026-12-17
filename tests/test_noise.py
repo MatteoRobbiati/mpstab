@@ -1397,13 +1397,15 @@ def test_noise_gradient_removals_are_exact(kind):
         _model_expectation_exact(_noise_models()[kind], circuit, OBSERVABLE), abs=1e-8
     )
     rng = np.random.default_rng(29)
-    for e in rng.choice(sorted(gradient.removals), 5, replace=False):
+    for e in rng.choice(sorted(gradient.removal_changes), 5, replace=False):
         without = _mpo_value(circuit, events[:e] + events[e + 1 :], OBSERVABLE)
         # Non-unital noise goes through the forward density matrix, ~5e-9
         # from exact (the mean above): the removals inherit it.
-        assert gradient.removals[e] == pytest.approx(without - gradient.mean, abs=1e-8)
+        assert gradient.removal_changes[e] == pytest.approx(
+            without - gradient.mean, abs=1e-8
+        )
     # Events outside the light cone do not move the value at all.
-    outside = sorted(set(range(len(events))) - set(gradient.removals))[:3]
+    outside = sorted(set(range(len(events))) - set(gradient.removal_changes))[:3]
     for e in outside:
         without = _mpo_value(circuit, events[:e] + events[e + 1 :], OBSERVABLE)
         assert without == pytest.approx(gradient.mean, abs=1e-9)
@@ -1417,14 +1419,18 @@ def test_noise_gradient_matches_parameter_shift():
     events = noise.events(circuit)
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
     (gradient,) = noise_gradient(compile_noise(hsmpo, events), [OBSERVABLE])
-    for source in sorted(gradient.gates)[:4]:
+    for source in sorted(gradient.gate_derivatives)[:4]:
         plus = _mpo_value(_shifted(circuit, source, np.pi / 2), events, OBSERVABLE)
         minus = _mpo_value(_shifted(circuit, source, -np.pi / 2), events, OBSERVABLE)
-        assert gradient.gates[source] == pytest.approx((plus - minus) / 2, abs=1e-9)
+        assert gradient.gate_derivatives[source] == pytest.approx(
+            (plus - minus) / 2, abs=1e-9
+        )
     coherent = [
-        e for e in sorted(gradient.events) if isinstance(events[e], CoherentRotation)
+        e
+        for e in sorted(gradient.event_derivatives)
+        if isinstance(events[e], CoherentRotation)
     ][:3]
-    assert len(gradient.gates) >= 4 and len(coherent) == 3
+    assert len(gradient.gate_derivatives) >= 4 and len(coherent) == 3
     for e in coherent:
         plus, minus = (
             _mpo_value(
@@ -1436,9 +1442,13 @@ def test_noise_gradient_matches_parameter_shift():
             )
             for shift in (np.pi / 2, -np.pi / 2)
         )
-        assert gradient.events[e] == pytest.approx((plus - minus) / 2, abs=1e-9)
+        assert gradient.event_derivatives[e] == pytest.approx(
+            (plus - minus) / 2, abs=1e-9
+        )
         without = _mpo_value(circuit, events[:e] + events[e + 1 :], OBSERVABLE)
-        assert gradient.removals[e] == pytest.approx(without - gradient.mean, abs=1e-9)
+        assert gradient.removal_changes[e] == pytest.approx(
+            without - gradient.mean, abs=1e-9
+        )
 
 
 def test_hsmpo_noisy_gradient_with_readout():
@@ -1446,18 +1456,18 @@ def test_hsmpo_noisy_gradient_with_readout():
     noise = NoiseModel().add(DepolarizingError(0.01)).add(ReadoutError(0.02, 0.05))
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
     value_from_gradient, gradient = hsmpo.noisy_gradient(
-        OBSERVABLE, noise, coefficients=True, return_value=True
+        OBSERVABLE, noise, return_term_values=True, return_value=True
     )
     value = hsmpo.noisy_expectation(OBSERVABLE, noise)
     assert value_from_gradient == pytest.approx(value, abs=1e-12)
     assert gradient.mean == value_from_gradient
     events = noise.events(ansatz.circuit)
-    assert all(0 <= e < len(events) for e in gradient.removals)
+    assert all(0 <= e < len(events) for e in gradient.removal_changes)
     # Each term's value carries its readout error.
-    assert set(gradient.coefficients) == set(OBSERVABLE)
+    assert set(gradient.term_values) == set(OBSERVABLE)
     for pauli in OBSERVABLE:
         alone = hsmpo.noisy_expectation(pauli, noise)
-        assert gradient.coefficients[pauli] == pytest.approx(alone, abs=1e-7)
+        assert gradient.term_values[pauli] == pytest.approx(alone, abs=1e-7)
 
 
 # -- Gradients with respect to every noise parameter ------------------------------
@@ -1487,15 +1497,18 @@ def _gradient_events(circuit):
     return events
 
 
-@pytest.mark.parametrize("segment", [None, 1, 7, 10**6])
-def test_noise_gradient_matches_one_observable_at_a_time(segment):
+@pytest.mark.parametrize("checkpoint_interval", [None, 1, 7, 10**6])
+def test_noise_gradient_matches_one_observable_at_a_time(checkpoint_interval):
     """One shared forward pass gives each observable what its own pass does."""
     circuit = _kicked_ising().circuit
     events = _gradient_events(circuit)
     hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
     compiled = compile_noise(hsmpo, events)
     gradients = noise_gradient(
-        compiled, GRADIENT_OBSERVABLES, coefficients=True, segment=segment
+        compiled,
+        GRADIENT_OBSERVABLES,
+        return_term_values=True,
+        checkpoint_interval=checkpoint_interval,
     )
     for observable, gradient in zip(GRADIENT_OBSERVABLES, gradients):
         (alone,) = noise_gradient(compiled, [observable])
@@ -1503,21 +1516,25 @@ def test_noise_gradient_matches_one_observable_at_a_time(segment):
         whole = noise_mpo_expectation(compiled, observable)
         assert gradient.mean == pytest.approx(whole.mean, abs=1e-8)
         # Both meet a forward density matrix, here over a wider cone.
-        assert gradient.gates.keys() == alone.gates.keys()
-        for gate, derivative in alone.gates.items():
-            assert gradient.gates[gate] == pytest.approx(derivative, abs=1e-8)
-        assert gradient.removals.keys() == alone.removals.keys()
-        for event, removal in alone.removals.items():
-            assert gradient.removals[event] == pytest.approx(removal, abs=1e-8)
-        for event, derivative in alone.events.items():
+        assert gradient.gate_derivatives.keys() == alone.gate_derivatives.keys()
+        for gate, derivative in alone.gate_derivatives.items():
+            assert gradient.gate_derivatives[gate] == pytest.approx(
+                derivative, abs=1e-8
+            )
+        assert gradient.removal_changes.keys() == alone.removal_changes.keys()
+        for event, removal in alone.removal_changes.items():
+            assert gradient.removal_changes[event] == pytest.approx(removal, abs=1e-8)
+        for event, derivative in alone.event_derivatives.items():
             if not isinstance(derivative, dict):
-                assert gradient.events[event] == pytest.approx(derivative, abs=1e-8)
+                assert gradient.event_derivatives[event] == pytest.approx(
+                    derivative, abs=1e-8
+                )
         _, terms = pauli_terms(observable, 5)
-        assert set(gradient.coefficients) == set(terms)
+        assert set(gradient.term_values) == set(terms)
         # From the forward density matrix, which keeps weight below roundoff
         # (test_split_passes_match_density_matrix).
         assert gradient.mean == pytest.approx(
-            sum(c * gradient.coefficients[p] for p, c in terms.items()), abs=1e-7
+            sum(c * gradient.term_values[p] for p, c in terms.items()), abs=1e-7
         )
 
 
@@ -1538,7 +1555,7 @@ def test_noise_gradient_events_match_finite_differences():
     checked = {PauliChannel: 0, CoherentRotation: 0, KrausChannel: 0}
     for e, event in enumerate(events):
         kind = type(event)
-        if e not in gradient.events or checked[kind] == 3:
+        if e not in gradient.event_derivatives or checked[kind] == 3:
             continue
         if kind is PauliChannel:
             shifted = [
@@ -1562,7 +1579,7 @@ def test_noise_gradient_events_match_finite_differences():
                 if a < b or a == b != "I"
             }
         expected = (value(e, shifted[0]) - value(e, shifted[1])) / (2 * step)
-        derivative = gradient.events[e]
+        derivative = gradient.event_derivatives[e]
         if isinstance(change, dict):
             # Re(conj(g) d) for a complex entry g of chi, as NoiseGradient says.
             found = sum(
@@ -1583,9 +1600,9 @@ def test_noise_gradient_leaves_out_what_cannot_reach():
     compiled = compile_noise(hsmpo, events)
     near, far = noise_gradient(compiled, ["ZIIII", OBSERVABLE])
     (alone,) = noise_gradient(compiled, ["ZIIII"])
-    assert set(near.events) < set(far.events)
-    assert near.events.keys() == alone.events.keys()
-    assert near.removals.keys() == alone.removals.keys()
+    assert set(near.event_derivatives) < set(far.event_derivatives)
+    assert near.event_derivatives.keys() == alone.event_derivatives.keys()
+    assert near.removal_changes.keys() == alone.removal_changes.keys()
     assert near.mean == pytest.approx(alone.mean, abs=1e-12)
 
 
