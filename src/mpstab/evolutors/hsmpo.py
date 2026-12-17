@@ -2,7 +2,7 @@
 
 import time
 from dataclasses import MISSING, dataclass, fields, replace
-from typing import List, Sequence, Tuple, Union
+from typing import List, Tuple, Union
 
 import numpy as np
 from qibo import Circuit, gates
@@ -528,11 +528,30 @@ class HSMPO:
         noise=None,
         method: NoiseMPO | MonteCarloNoiseSampling = NoiseMPO(),
         return_error: bool = False,
-        observables: Sequence[Observable] = None,
+        observables: List[str] = None,
     ):
         """
         Expectation value of ``observable`` on the circuit with ``noise``, the
         noisy counterpart of :meth:`expectation`.
+
+        Give either ``observable``, for one value, or ``observables``, for one
+        value per Pauli string:
+
+        - ``observable="ZZII"``: the value ``<ZZII>``.
+        - ``observable={"ZZII": 0.5, "IXXI": -1.0}``: the value of the single
+          observable ``0.5 ZZII - IXXI``. A list of Pauli strings or a qibo
+          ``SymbolicHamiltonian`` is one observable too, the sum of its
+          terms.
+        - ``observables=["ZZII", "IXXI"]``: an array of two values,
+          ``<ZZII>`` and ``<IXXI>``, in this order. With
+          :class:`~mpstab.models.noise.NoiseMPO` the Pauli strings share the
+          compilation of the noise and, for ``split > 0``, the density matrix
+          (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):
+          for many Pauli strings of one circuit, ``split=1``, one density
+          matrix for all of them, is the cheap choice, if its
+          ``truncation_error`` is small enough.
+          :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes them
+          one by one.
 
         Two methods, each with its own options:
 
@@ -558,7 +577,7 @@ class HSMPO:
         terms.
 
         Args:
-            observable: a Pauli string or any other format
+            observable: one observable, in any format
                 :func:`~mpstab.hamiltonians.pauli_terms` accepts.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
             method: :class:`~mpstab.models.noise.NoiseMPO` or
@@ -568,27 +587,25 @@ class HSMPO:
                 truncation error of the MPOs and, with
                 :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, the
                 statistical standard error, in quadrature.
-            observables: several observables of the circuit, each in any
-                format ``observable`` accepts, given instead of
-                ``observable``. A list of Pauli strings as ``observable`` is
-                one observable, their sum; as ``observables`` it is one
-                observable per string. With
-                :class:`~mpstab.models.noise.NoiseMPO` they share the
-                compilation and, for ``split > 0``, the density matrix
-                (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):
-                for many observables of one circuit ``split=1``, one density
-                matrix for all of them, is the cheap choice, if its
-                ``truncation_error`` is small enough;
-                :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes
-                them one by one.
+            observables: instead of ``observable``, a list of Pauli strings,
+                such as ``["ZIII", "ZZII", "IXXI"]``.
 
         Returns:
             The noisy expectation value, or ``(value, error)`` with
-            ``return_error``; with ``observables``, arrays of the values and
-            errors, in order. The full report of each method, with the
+            ``return_error``. With ``observables``, a NumPy array with one
+            value per Pauli string, in order, or ``(values, errors)``, two
+            such arrays. The full report of each method, with the
             statistical and truncation errors apart, comes from
-            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and
+            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations` and
             :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.
+
+        Raises:
+            ValueError: unless exactly one of ``observable`` and
+                ``observables`` is given, if ``noise`` is missing, or if
+                ``observables`` is not a non-empty list of Pauli strings.
+            TypeError: if ``method`` is neither
+                :class:`~mpstab.models.noise.NoiseMPO` nor
+                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`.
 
         Example::
 
@@ -602,25 +619,35 @@ class HSMPO:
             )
             from mpstab.models.ansatze import KickedIsing
 
-            hs = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))
+            hsmpo = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))
             noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
 
-            value = hs.noisy_expectation(observable="ZIIZ", noise=noise_model)
+            # One Pauli string: one value.
+            value = hsmpo.noisy_expectation(observable="ZIIZ", noise=noise_model)
 
-            value, error = hs.noisy_expectation(
-                observable="ZIIZ",
+            # One observable, a sum of Pauli strings: still one value,
+            # 0.5 <ZIIZ> - <IXXI>.
+            value = hsmpo.noisy_expectation(
+                observable={"ZIIZ": 0.5, "IXXI": -1.0}, noise=noise_model
+            )
+
+            # The same value by Monte Carlo sampling, with its error.
+            value, error = hsmpo.noisy_expectation(
+                observable={"ZIIZ": 0.5, "IXXI": -1.0},
                 noise=noise_model,
                 method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
                 return_error=True,
             )
 
-            # Many observables of the circuit, from one density matrix:
-            values, errors = hs.noisy_expectation(
+            # Many Pauli strings: one value per string, in order, here from
+            # one density matrix for all of them.
+            values, errors = hsmpo.noisy_expectation(
                 observables=["ZIII", "ZZII", "IXXI"],
                 noise=noise_model,
                 method=NoiseMPO(split=1.0),
                 return_error=True,
             )
+            print(values)  # [<ZIII>, <ZZII>, <IXXI>]
         """
         if self.frame != "full":
             raise ValueError(
@@ -675,7 +702,7 @@ class HSMPO:
         noise=None,
         return_term_values: bool = False,
         return_value: bool = False,
-        observables: Sequence[Observable] = None,
+        observables: List[str] = None,
     ):
         """
         Gradient of :meth:`noisy_expectation` with respect to every gate angle
@@ -685,12 +712,23 @@ class HSMPO:
 
         One forward pass of the noisy density matrix and one backward pass of
         the observable, both as MPOs capped at :attr:`max_bond_dimension`
-        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`). With
-        ``observables``, all of them share the forward pass and each has its
-        own backward pass, which is cheaper than one call per observable.
+        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`).
+
+        Give either ``observable``, for one gradient, or ``observables``, for
+        one gradient per Pauli string:
+
+        - ``observable="ZZII"``: the gradient of ``<ZZII>``.
+        - ``observable={"ZZII": 0.5, "IXXI": -1.0}``: the gradient of the
+          single observable ``0.5 ZZII - IXXI``. A list of Pauli strings or a
+          qibo ``SymbolicHamiltonian`` is one observable too, the sum of its
+          terms.
+        - ``observables=["ZZII", "IXXI"]``: a list of two gradients, of
+          ``<ZZII>`` and of ``<IXXI>``, in this order. The Pauli strings share
+          the forward pass and each has its own backward pass, which is
+          cheaper than one call per string.
 
         Args:
-            observable: a Pauli string or any other format
+            observable: one observable, in any format
                 :func:`~mpstab.hamiltonians.pauli_terms` accepts.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
             return_term_values: also give the noisy value of each Pauli term
@@ -698,23 +736,22 @@ class HSMPO:
                 (:attr:`~mpstab.models.noise.noise_mpo.NoiseGradient.term_values`).
             return_value: also return the noisy expectation value, which the
                 two passes compute anyway.
-            observables: several observables, each in any format
-                ``observable`` accepts, given instead of ``observable``. A
-                list of Pauli strings as ``observable`` is one observable,
-                their sum; as ``observables`` it is one observable per
-                string.
+            observables: instead of ``observable``, a list of Pauli strings,
+                such as ``["ZIII", "ZZII", "XXII"]``.
 
         Returns:
             A :class:`~mpstab.models.noise.noise_mpo.NoiseGradient`, or
-            ``(value, gradient)`` with ``return_value``; with ``observables``,
-            a list of them, in order. Its ``gate_derivatives`` are keyed by
-            the index of the gate in ``ansatz.circuit.queue``, its
+            ``(value, gradient)`` with ``return_value``. With
+            ``observables``, a list with one of them per Pauli string, in
+            order. The ``gate_derivatives`` of a gradient are keyed by the
+            index of the gate in ``ansatz.circuit.queue``, its
             ``event_derivatives`` and ``removal_changes`` by the index of the
             event in ``noise.events(ansatz.circuit)``.
 
         Raises:
             ValueError: unless exactly one of ``observable`` and
-                ``observables`` is given, or without ``noise``.
+                ``observables`` is given, if ``noise`` is missing, or if
+                ``observables`` is not a non-empty list of Pauli strings.
 
         Example::
 
@@ -724,17 +761,27 @@ class HSMPO:
 
             ansatz = KickedIsing(nqubits=4, n_steps=2, theta_h=0.7)
             noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
+            hsmpo = HSMPO(ansatz)
 
-            value, gradient = HSMPO(ansatz).noisy_gradient(
+            # One Pauli string: one gradient.
+            value, gradient = hsmpo.noisy_gradient(
                 observable="ZIIZ", noise=noise_model, return_value=True
             )
+            # The single error that changes the value most when removed.
             events = noise_model.events(ansatz.circuit)
             changes = gradient.removal_changes
             worst = max(changes, key=lambda event: abs(changes[event]))
             print(value, events[worst], changes[worst])
 
-            # Several observables, sharing the forward pass:
-            gradients = HSMPO(ansatz).noisy_gradient(
+            # One observable, a sum of Pauli strings: still one gradient,
+            # of 0.5 <ZIIZ> - <IXXI>.
+            gradient = hsmpo.noisy_gradient(
+                observable={"ZIIZ": 0.5, "IXXI": -1.0}, noise=noise_model
+            )
+            print(gradient.mean)
+
+            # Many Pauli strings: one gradient per string, in order.
+            gradients = hsmpo.noisy_gradient(
                 observables=["ZIII", "ZZII", "XXII"], noise=noise_model
             )
             print([gradient.mean for gradient in gradients])
@@ -1013,21 +1060,28 @@ _RACE_STEPS = 64
 
 def _one_or_many_observables(observable, observables, noise) -> list:
     """
-    The observables of a noisy method as a list: ``[observable]``, or
-    ``observables``. Exactly one of the two must be given, and ``noise`` too.
+    The observables of a noisy method as a list: ``[observable]``, in any
+    format, or the Pauli strings of ``observables``. Exactly one of the two
+    must be given, and ``noise`` too.
     """
     if (observable is None) == (observables is None):
         raise ValueError(
-            "Give either observable= or observables=, not both or neither."
+            "Give either observable= (one observable) or observables= (a list "
+            "of Pauli strings), not both or neither."
         )
     if noise is None:
         raise ValueError("noise= is missing: give a NoiseModel.")
     if observables is None:
         return [observable]
-    if isinstance(observables, (str, dict)):
+    if (
+        not isinstance(observables, (list, tuple))
+        or not observables
+        or not all(isinstance(pauli, str) for pauli in observables)
+    ):
         raise ValueError(
-            "observables= takes a list of observables: for one observable use "
-            "observable=."
+            "observables= takes a list of Pauli strings, such as "
+            "['ZZII', 'IXXI'], and gives one result per string. For one "
+            "observable, a sum of Pauli strings included, use observable=."
         )
     return list(observables)
 

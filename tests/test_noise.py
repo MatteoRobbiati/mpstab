@@ -46,6 +46,7 @@ from mpstab.models.noise.mc_noise_estimator import (
 )
 from mpstab.models.noise.model import _depth, _moments, _qibo_gate
 from mpstab.models.noise.noise_mpo import (
+    NoiseGradient,
     noise_gradient,
     noise_mpo_expectation,
     noise_mpo_expectations,
@@ -1537,8 +1538,7 @@ def test_hsmpo_noisy_expectation_of_several_observables(split):
         .add(ReadoutError(0.02, 0.05))
     )
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
-    # The last one is a single observable, the sum of its two strings.
-    observables = [OBSERVABLE, "ZZIII", "XIIII", "IIIXX", ["IIIXZ", "XIIII"]]
+    observables = ["ZZIII", "IXIXI", "IIYZI", "XIIII", "IIIXX", "IIIXZ"]
     values, errors = hsmpo.noisy_expectation(
         observables=observables,
         noise=noise,
@@ -1562,19 +1562,39 @@ def test_hsmpo_noisy_expectation_of_several_observables(split):
         )
         assert value == pytest.approx(exact, abs=1e-10)
 
+    # observables= is one value per Pauli string; observable= with the same
+    # strings as a dict is one value, their weighted sum.
+    summed = hsmpo.noisy_expectation(
+        observable=OBSERVABLE, noise=noise, method=NoiseMPO(split=split)
+    )
+    assert isinstance(summed, float)
+    assert summed == pytest.approx(
+        sum(c * values[observables.index(p)] for p, c in OBSERVABLE.items()),
+        abs=1e-10,
+    )
+    without_errors = hsmpo.noisy_expectation(
+        observables=observables, noise=noise, method=NoiseMPO(split=split)
+    )
+    assert np.array_equal(without_errors, values)
+
+    # The low-level function takes one observable per entry, in any format.
     compiled = compile_noise(hsmpo, noise.events(ansatz.circuit))
+    mixed = [OBSERVABLE, "ZZIII", ["IIIXZ", "XIIII"]]
     for observable, result in zip(
-        observables, noise_mpo_expectations(compiled, observables, split=split)
+        mixed, noise_mpo_expectations(compiled, mixed, split=split)
     ):
         alone = noise_mpo_expectation(compiled, observable, split=split)
+        assert result.mean == pytest.approx(alone.mean, abs=1e-10)
         assert result.stratum_weights == pytest.approx(alone.stratum_weights)
 
-    sampled = hsmpo.noisy_expectation(
+    sampled, sampled_errors = hsmpo.noisy_expectation(
         observables=observables[:2],
         noise=noise,
         method=MonteCarloNoiseSampling(n_samples=200, seed=1),
+        return_error=True,
     )
-    assert sampled.shape == (2,)
+    assert sampled.shape == sampled_errors.shape == (2,)
+    assert np.all(np.abs(sampled - values[:2]) < 5 * sampled_errors + 1e-12)
 
 
 def test_hsmpo_noisy_gradient_of_several_observables():
@@ -1590,8 +1610,7 @@ def test_hsmpo_noisy_gradient_of_several_observables():
 
     noise = noise_with(0.03)
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
-    # The last one is a single observable, the sum of its two strings.
-    observables = [OBSERVABLE, "ZZIII", ["IIIXZ", "XIIII"]]
+    observables = ["ZZIII", "IXIXI", "IIYZI", "XIIIZ"]
     results = hsmpo.noisy_gradient(
         observables=observables,
         noise=noise,
@@ -1618,13 +1637,14 @@ def test_hsmpo_noisy_gradient_of_several_observables():
             return_term_values=True,
             return_value=True,
         )
-        assert value == pytest.approx(alone_value, abs=1e-10)
+        # Equal up to the rounding of the SVDs, about 1e-10.
+        assert value == pytest.approx(alone_value, abs=1e-9)
         assert gradient.gate_derivatives.keys() == alone.gate_derivatives.keys()
         for gate, derivative in alone.gate_derivatives.items():
             assert gradient.gate_derivatives[gate] == pytest.approx(
-                derivative, abs=1e-10
+                derivative, abs=1e-9
             )
-        assert gradient.term_values == pytest.approx(alone.term_values, abs=1e-10)
+        assert gradient.term_values == pytest.approx(alone.term_values, abs=1e-9)
         # Against the exact density matrix, and its central differences in the
         # angle of the ZZ error, shared by every CNOT.
         assert value == pytest.approx(exact(observable, 0.03), abs=1e-10)
@@ -1634,10 +1654,38 @@ def test_hsmpo_noisy_gradient_of_several_observables():
         analytic = sum(gradient.event_derivatives.get(index, 0.0) for index in coherent)
         assert analytic == pytest.approx(finite, rel=1e-6, abs=1e-9)
 
-    with pytest.raises(ValueError, match="either"):
-        hsmpo.noisy_gradient(observable="ZZIII", observables=["ZZIII"], noise=noise)
-    with pytest.raises(ValueError, match="list of observables"):
-        hsmpo.noisy_gradient(observables="ZZIII", noise=noise)
+    # observables= is one result per Pauli string; observable= with the same
+    # strings as a dict is one result, their weighted sum.
+    gradients = hsmpo.noisy_gradient(observables=list(OBSERVABLE), noise=noise)
+    assert all(isinstance(gradient, NoiseGradient) for gradient in gradients)
+    summed = hsmpo.noisy_gradient(observable=OBSERVABLE, noise=noise)
+    assert summed.mean == pytest.approx(
+        sum(
+            coefficient * gradient.mean
+            for coefficient, gradient in zip(OBSERVABLE.values(), gradients)
+        ),
+        abs=1e-10,
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        ({"observable": "ZZIII", "observables": ["ZZIII"]}, "either"),
+        ({}, "either"),
+        ({"observables": ["ZZIII"], "noise": None}, "noise= is missing"),
+        ({"observables": "ZZIII"}, "list of Pauli strings"),
+        ({"observables": {"ZZIII": 1.0}}, "list of Pauli strings"),
+        ({"observables": ["ZZIII", ["IXIXI", "IIYZI"]]}, "list of Pauli strings"),
+        ({"observables": []}, "list of Pauli strings"),
+    ],
+)
+@pytest.mark.parametrize("method_name", ["noisy_expectation", "noisy_gradient"])
+def test_noisy_methods_reject_unclear_observables(method_name, arguments, message):
+    noise = NoiseModel().add(DepolarizingError(0.01), gates.CNOT)
+    method = getattr(HSMPO(_kicked_ising()), method_name)
+    with pytest.raises(ValueError, match=message):
+        method(**{"noise": noise, **arguments})
 
 
 # -- Gradients with respect to every noise parameter ------------------------------
