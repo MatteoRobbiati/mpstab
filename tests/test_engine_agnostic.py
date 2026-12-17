@@ -27,7 +27,7 @@ from mpstab.engines import (
 from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.models.ansatze import CircuitAnsatz, HardwareEfficient, KickedIsing
 from mpstab.models.metrics import meyer_wallach_mps, stabilizer_renyi_entropy_mps
-from mpstab.models.noise import DepolarizingError, MonteCarloNoiseSampling, NoiseModel
+from mpstab.models.noise import DepolarizingError, NoiseModel
 from mpstab.qibo_tools import StatevectorExactSimulator
 from mpstab.qpu.execution import run_plan
 from mpstab.qpu.measurement import ClassicalShadows, PauliSampling
