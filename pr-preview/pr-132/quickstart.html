@@ -426,6 +426,45 @@ one of three forms: a dict is a sum, a list is several observables:</p>
 <span class="n">result</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">expectation</span><span class="p">(</span><span class="s2">&quot;XYZIX&quot;</span><span class="p">)</span>
 </pre></div>
 </div>
+</section>
+<section id="noisy-circuits">
+<span id="quickstart-noise"></span><h2>Noisy Circuits<a class="headerlink" href="#noisy-circuits" title="Link to this heading">¶</a></h2>
+<p>A <code class="docutils literal notranslate"><span class="pre">NoiseModel</span></code> says which errors follow which gates, in qibo’s style: an
+error added with a gate type follows every gate of that type, an error added
+without one follows every gate. <code class="docutils literal notranslate"><span class="pre">noisy_expectation</span></code> and <code class="docutils literal notranslate"><span class="pre">noisy_gradient</span></code>
+are the noisy counterparts of <code class="docutils literal notranslate"><span class="pre">expectation</span></code> and <code class="docutils literal notranslate"><span class="pre">gradient</span></code>, and take
+<code class="docutils literal notranslate"><span class="pre">observable=</span></code> in the same three forms:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">gates</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">HSMPO</span><span class="p">,</span>
+    <span class="n">CoherentError</span><span class="p">,</span>
+    <span class="n">DepolarizingError</span><span class="p">,</span>
+    <span class="n">NoiseModel</span><span class="p">,</span>
+    <span class="n">ReadoutError</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">KickedIsing</span>
+
+<span class="n">simulator</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="o">=</span><span class="n">KickedIsing</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">n_steps</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">theta_h</span><span class="o">=</span><span class="mf">0.7</span><span class="p">))</span>
+
+<span class="n">noise</span> <span class="o">=</span> <span class="n">NoiseModel</span><span class="p">()</span>
+<span class="n">noise</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">DepolarizingError</span><span class="p">(</span><span class="mf">0.01</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">)</span>    <span class="c1"># after every CNOT</span>
+<span class="n">noise</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">CoherentError</span><span class="p">(</span><span class="s2">&quot;ZZ&quot;</span><span class="p">,</span> <span class="mf">0.02</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">)</span>  <span class="c1"># a residual ZZ coupling</span>
+<span class="n">noise</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">ReadoutError</span><span class="p">(</span><span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.03</span><span class="p">))</span>               <span class="c1"># errors at readout</span>
+
+<span class="c1"># The noisy value, with an estimate of its truncation error.</span>
+<span class="n">value</span><span class="p">,</span> <span class="n">error</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+    <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span> <span class="n">return_error</span><span class="o">=</span><span class="kc">True</span>
+<span class="p">)</span>
+
+<span class="c1"># One value per entry of a list, as without noise.</span>
+<span class="n">values</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="s2">&quot;XIIX&quot;</span><span class="p">],</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">)</span>
+
+<span class="c1"># Derivatives with respect to every gate angle and every noise parameter.</span>
+<span class="n">gradient</span> <span class="o">=</span> <span class="n">simulator</span><span class="o">.</span><span class="n">noisy_gradient</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>The error types, the two simulation methods and their options are in
+<a class="reference internal" href="api/noise.html"><span class="doc">Noise</span></a>, and the <a class="reference internal" href="tutorials/noise.html"><span class="doc">Pauli noise simulation</span></a> tutorial walks through them.</p>
 <section id="key-concepts">
 <h3>Key Concepts<a class="headerlink" href="#key-concepts" title="Link to this heading">¶</a></h3>
 <dl class="simple">
@@ -447,6 +486,8 @@ result each</p>
 <li><p>Read the <a class="reference internal" href="tutorials/introduction.html"><span class="doc">A quick introduction to mpstab</span></a> example for more detailed explanations</p></li>
 <li><p>Explore <a class="reference internal" href="user_guide/working_with_engines.html"><span class="doc">Working with Engines</span></a> for backend options</p></li>
 <li><p>Learn about <a class="reference internal" href="user_guide/using_ansatze.html"><span class="doc">Using Ansätze</span></a> for circuit design</p></li>
+<li><p>Measure many observables of one circuit at once, with and without noise, in
+<a class="reference internal" href="user_guide/many_observables.html"><span class="doc">Many Observables in One Call</span></a></p></li>
 <li><p>Check the <a class="reference internal" href="api/evolutors.html"><span class="doc">Evolutors</span></a> for complete documentation</p></li>
 </ul>
 </section>
@@ -520,7 +561,8 @@ result each</p>
 <li><a class="reference internal" href="#simulate-with-bond-dimension-limit">Simulate with Bond Dimension Limit</a></li>
 <li><a class="reference internal" href="#use-an-ansatz">Use an Ansatz</a></li>
 <li><a class="reference internal" href="#one-observable-or-many">One Observable or Many</a></li>
-<li><a class="reference internal" href="#measure-complex-observables">Measure Complex Observables</a><ul>
+<li><a class="reference internal" href="#measure-complex-observables">Measure Complex Observables</a></li>
+<li><a class="reference internal" href="#noisy-circuits">Noisy Circuits</a><ul>
 <li><a class="reference internal" href="#key-concepts">Key Concepts</a></li>
 <li><a class="reference internal" href="#next-steps">Next Steps</a></li>
 </ul>

@@ -306,8 +306,8 @@
         <article role="main" id="furo-main-content">
           <section id="many-observables-in-one-call">
 <h1>Many Observables in One Call<a class="headerlink" href="#many-observables-in-one-call" title="Link to this heading">¶</a></h1>
-<p>A noise fit, a training loop or a study of correlations looks at many
-observables of the same circuit. The expectation and gradient methods of
+<p>A training loop, a study of correlations or a fit of a device noise model
+looks at many observables of the same circuit. The expectation and gradient methods of
 <code class="xref py py-class docutils literal notranslate"><span class="pre">HSMPO</span></code> (<code class="xref py py-meth docutils literal notranslate"><span class="pre">expectation()</span></code>,
 <code class="xref py py-meth docutils literal notranslate"><span class="pre">gradient()</span></code>, <code class="xref py py-meth docutils literal notranslate"><span class="pre">noisy_expectation()</span></code> and
 <code class="xref py py-meth docutils literal notranslate"><span class="pre">noisy_gradient()</span></code>) take them all at once, and share the work
@@ -386,8 +386,8 @@ derivatives per observable, and <code class="xref py py-meth docutils literal no
 </section>
 <section id="with-noise-values">
 <h2>With Noise: Values<a class="headerlink" href="#with-noise-values" title="Link to this heading">¶</a></h2>
-<p>A noise model with depolarizing errors and a residual ZZ coupling on every
-CNOT, and readout errors.</p>
+<p>A noise model, as in the <a class="reference internal" href="../quickstart.html#quickstart-noise"><span class="std std-ref">quick start</span></a>: depolarizing
+errors and a residual ZZ coupling on every CNOT, and readout errors.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">noise</span> <span class="o">=</span> <span class="n">NoiseModel</span><span class="p">()</span>
 <span class="n">noise</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">DepolarizingError</span><span class="p">(</span><span class="mf">0.01</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">)</span>
 <span class="n">noise</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">CoherentError</span><span class="p">(</span><span class="s2">&quot;ZZ&quot;</span><span class="p">,</span> <span class="mf">0.02</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">)</span>  <span class="c1"># residual coupling</span>

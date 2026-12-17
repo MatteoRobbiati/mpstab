@@ -1,8 +1,8 @@
 Many Observables in One Call
 ============================
 
-A noise fit, a training loop or a study of correlations looks at many
-observables of the same circuit. The expectation and gradient methods of
+A training loop, a study of correlations or a fit of a device noise model
+looks at many observables of the same circuit. The expectation and gradient methods of
 :class:`~mpstab.HSMPO` (:meth:`~mpstab.HSMPO.expectation`,
 :meth:`~mpstab.HSMPO.gradient`, :meth:`~mpstab.HSMPO.noisy_expectation` and
 :meth:`~mpstab.HSMPO.noisy_gradient`) take them all at once, and share the work
@@ -65,8 +65,8 @@ Without Noise
 With Noise: Values
 ------------------
 
-A noise model with depolarizing errors and a residual ZZ coupling on every
-CNOT, and readout errors.
+A noise model, as in the :ref:`quick start <quickstart-noise>`: depolarizing
+errors and a residual ZZ coupling on every CNOT, and readout errors.
 
 .. literalinclude:: ../../examples/scripts/noise/many_observables.py
    :language: python

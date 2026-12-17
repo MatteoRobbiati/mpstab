@@ -400,7 +400,7 @@ For an introduction to mpstab, see the <a href="../quickstart.html">Quickstart</
 
 <span class="c1"># 3. Run DMRG optimization</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">minimize_expectation</span><span class="p">(</span>
-    <span class="n">observables</span><span class="o">=</span><span class="n">hamiltonian</span><span class="p">,</span>
+    <span class="n">observable</span><span class="o">=</span><span class="n">hamiltonian</span><span class="p">,</span>
     <span class="n">method</span><span class="o">=</span><span class="s2">&quot;dmrg&quot;</span><span class="p">,</span>
     <span class="n">bond_dims</span><span class="o">=</span><span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">50</span><span class="p">],</span>
     <span class="n">max_sweeps</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span>
@@ -451,7 +451,7 @@ For an introduction to mpstab, see the <a href="../quickstart.html">Quickstart</
 <span class="n">hsmpo</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="o">=</span><span class="n">ansatz</span><span class="p">)</span>
 
 <span class="c1"># DMRG will start from the state prepared by this ansatz</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">minimize_expectation</span><span class="p">(</span><span class="n">observables</span><span class="o">=</span><span class="n">hamiltonian</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">minimize_expectation</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="n">hamiltonian</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
 </pre></div>
 </div>
 <p>And one can also use the <cite>initial_state</cite> argument to directly provide
@@ -465,7 +465,7 @@ convergence and improve accuracy.</p>
 <p>Optimize linear combinations of observables:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># Minimize H1 + 0.5*H2</span>
 <span class="n">result</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">minimize_expectation</span><span class="p">(</span>
-    <span class="n">observables</span><span class="o">=</span><span class="p">{</span>
+    <span class="n">observable</span><span class="o">=</span><span class="p">{</span>
         <span class="s2">&quot;ZZZZ&quot;</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">,</span>
         <span class="s2">&quot;XXXX&quot;</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">,</span>
         <span class="s2">&quot;YYYY&quot;</span><span class="p">:</span> <span class="mf">0.5</span>

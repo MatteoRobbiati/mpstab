@@ -1399,7 +1399,7 @@
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.minimize_expectation">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">minimize_expectation</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">observables</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
+        <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
         <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;dmrg&quot;</span><span class="p">,</span>
         <span class="n">bond_dims</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">list</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">cutoff</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">DMRG_CUTOFF</span><span class="p">,</span>
@@ -1413,8 +1413,10 @@
 <span class="sd">        measures it from then on.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            observables: the Hamiltonian to minimize, in any format</span>
-<span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
+<span class="sd">            observable: the Hamiltonian to minimize, one observable: a Pauli</span>
+<span class="sd">                string, a ``{pauli_string: coefficient}`` dict or a qibo</span>
+<span class="sd">                ``SymbolicHamiltonian``. A list is several observables, which</span>
+<span class="sd">                DMRG cannot minimize together.</span>
 <span class="sd">            method: only ``&quot;dmrg&quot;`` is implemented.</span>
 <span class="sd">            bond_dims: max bond dimension per sweep, or one value for all.</span>
 <span class="sd">            cutoff: SVD truncation cutoff.</span>
@@ -1435,7 +1437,7 @@
 
         <span class="k">return</span> <span class="n">minimize_expectation_dmrg</span><span class="p">(</span>
             <span class="bp">self</span><span class="p">,</span>
-            <span class="n">observables</span><span class="o">=</span><span class="n">observables</span><span class="p">,</span>
+            <span class="n">observable</span><span class="o">=</span><span class="n">observable</span><span class="p">,</span>
             <span class="n">bond_dims</span><span class="o">=</span><span class="n">bond_dims</span><span class="p">,</span>
             <span class="n">cutoff</span><span class="o">=</span><span class="n">cutoff</span><span class="p">,</span>
             <span class="n">tol</span><span class="o">=</span><span class="n">tol</span><span class="p">,</span>
