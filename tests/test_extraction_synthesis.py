@@ -8,6 +8,7 @@ expectation values measured from an extraction head must agree with the
 classical contraction of the same split, as they do for the other syntheses.
 """
 
+import networkx as nx
 import numpy as np
 import pytest
 from qibo import gates
@@ -18,11 +19,17 @@ from mpstab.pauli import pauli_matrix
 from mpstab.qpu.synthesis import (
     CnotLadderSynthesis,
     ExtractionSynthesis,
+    SearchSynthesis,
     count_two_qubit_gates,
     head_to_qibo_circuit,
 )
 from mpstab.qpu.synthesis import utils as utils_module
-from mpstab.qpu.synthesis.extraction import connectivity_distances, merge_rotations
+from mpstab.qpu.synthesis.extraction import (
+    connectivity_distances,
+    connectivity_edges,
+    extract,
+    merge_rotations,
+)
 from mpstab.qpu.synthesis.utils import (
     CLIFFORD_GATES,
     PauliImage,
@@ -59,7 +66,15 @@ def _overlap_with_rotations(paulis, angles, head, residual_gates):
 
 @pytest.mark.parametrize("seed", range(4))
 @pytest.mark.parametrize(
-    "connectivity", [None, "line", [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0), (2, 5)]]
+    "connectivity",
+    [
+        None,
+        "line",
+        [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0), (2, 5)],
+        nx.star_graph(5),
+        nx.convert_node_labels_to_integers(nx.grid_2d_graph(2, 3)),
+        {0: [1, 2], 1: [3], 2: [4], 4: [5]},
+    ],
 )
 def test_head_and_residual_are_the_rotations(seed, connectivity):
     paulis, angles = _random_rotations(6, 14, seed)
@@ -165,6 +180,42 @@ def test_connectivity_distances():
         connectivity_distances("ring", 3)
 
 
+def test_connectivity_as_a_graph():
+    edges = [(0, 1), (1, 2), (2, 3), (3, 0), (1, 4)]
+    reference = connectivity_distances(edges, 5).tolist()
+    adjacency = {0: [1, 3], 1: [0, 2, 4], 2: [1, 3], 3: [2, 0], 4: [1]}
+    for graph in (nx.Graph(edges), nx.DiGraph(edges), adjacency):
+        assert connectivity_distances(graph, 5).tolist() == reference
+        # one topology, one synthesiser: they share the resynthesis cache
+        for synthesis in (ExtractionSynthesis, SearchSynthesis):
+            assert synthesis(connectivity=graph) == synthesis(connectivity=edges)
+            assert hash(synthesis(connectivity=graph)) == hash(
+                synthesis(connectivity=edges)
+            )
+    assert connectivity_edges([(1, 0), (0, 1), (2, 2), [2, 1]]) == ((0, 1), (1, 2))
+
+
+def test_connectivity_of_a_larger_device():
+    # the circuit sits on qubits 0 and 1, joined only through qubit 2
+    assert connectivity_distances([(0, 2), (2, 1)], 2).tolist() == [[0, 2], [2, 0]]
+    ring = nx.cycle_graph(6)
+    assert connectivity_distances(ring, 4)[0].tolist() == [0, 1, 2, 3]
+    paulis, angles = _random_rotations(4, 10, 0)
+    head, residual = ExtractionSynthesis(connectivity=ring).synthesize(paulis, angles)
+    assert _overlap_with_rotations(paulis, angles, head, residual) == pytest.approx(
+        1.0, abs=1e-9
+    )
+
+
+def test_connectivity_with_invalid_nodes():
+    with pytest.raises(TypeError, match="not a qubit index"):
+        connectivity_distances(nx.grid_2d_graph(2, 2), 4)
+    with pytest.raises(TypeError, match="not a qubit index"):
+        connectivity_distances([("a", "b")], 2)
+    with pytest.raises(ValueError, match="pair of qubits"):
+        connectivity_distances([(0, 1, 2)], 3)
+
+
 def _routed_cost(circuit):
     """Two-qubit gates on a line: a CNOT at distance d costs d - 1 SWAPs more."""
     return sum(
@@ -205,6 +256,19 @@ def test_resynthesize_head_method_selection():
     ) == hs.stab_engine.clifford_images(first.residual_circuit)
     with pytest.raises(ValueError, match="Unknown head synthesis"):
         hs.resynthesize_head(cut_index, synthesis="magic")
+
+
+def test_a_list_of_syntheses_keeps_the_cheapest_head():
+    hs = HQSMPO.rotations_only(ParametricKickedIsing(nqubits=8, n_steps=4, delta_h=0.3))
+    cut_index = len(hs.magic_gates)
+    chosen = hs.resynthesize_head(
+        cut_index, synthesis=[CnotLadderSynthesis(), "extraction"]
+    )
+    alone = hs.resynthesize_head(cut_index, synthesis="extraction")
+    assert chosen.method == "extraction"
+    assert chosen.n_two_qubit_gates == alone.n_two_qubit_gates
+    with pytest.raises(ValueError, match="empty list"):
+        hs.resynthesize_head(cut_index, synthesis=[])
 
 
 # ---------------------------------------------------------------------------
@@ -376,3 +440,26 @@ def test_conjugation_tables_cover_every_gate_width():
     assert len(table(gates.H)) == 4
     assert len(table(gates.SWAP)) == 16
     assert table(gates.SWAP)["XZ"] == ("ZX", 1)
+
+
+def test_skipped_original_prefix_warns():
+    from qibo import Circuit, gates
+
+    circuit = Circuit(3)
+    circuit.add(gates.GPI2(0, 0.0))  # Clifford, but with no gate-list form
+    circuit.add(gates.CNOT(0, 1))
+    circuit.add(gates.RZ(1, 0.3))
+    circuit.add(gates.CNOT(1, 2))
+    circuit.add(gates.RX(2, 0.2))
+    hs = HQSMPO(circuit)
+    with pytest.warns(UserWarning, match="original_prefix is skipped"):
+        hs.resynthesize_head(len(hs.magic_gates), synthesis="extraction")
+
+
+def test_beam_search_is_reproducible():
+    # ties in the beam were broken by id(), i.e. by memory address
+    paulis, angles = _random_rotations(6, 20, seed=1)
+    heads = {
+        str(extract(paulis, angles, 6, None, 2, 1, beam_width=3)[0]) for _ in range(5)
+    }
+    assert len(heads) == 1

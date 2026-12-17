@@ -25,10 +25,12 @@ propagates observables in.
 
 from copy import copy
 
+from mpstab.pauli import SYMPLECTIC_CODES, SYMPLECTIC_LABELS
+
 #: Two-bit encoding of each single-qubit Pauli label.
-single_pauli_to_xz = {"I": 0, "X": 1, "Z": 2, "Y": 3}
+single_pauli_to_xz = dict(SYMPLECTIC_CODES)
 #: Inverse of :data:`single_pauli_to_xz`.
-xz_to_single_pauli = {0: "I", 1: "X", 2: "Z", 3: "Y"}
+xz_to_single_pauli = dict(enumerate(SYMPLECTIC_LABELS))
 
 #: Phase prefix of a label mapped to its exponent ``k`` in ``i^k``.
 phase_to_xz = {"i": 1, "-": 2, "-i": 3}

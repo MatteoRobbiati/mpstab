@@ -12,6 +12,7 @@ from mpstab.models.ansatze import (
     CircuitAnsatz,
     Grover,
     HardwareEfficient,
+    HardwareEfficientBrickwork,
     QFTPhaseKernel,
     TrotterIsing,
 )
@@ -486,3 +487,44 @@ def test_real_coefficients_projects_when_truncated():
     pooled = {"XY": 0.5 - 2e-4j, "ZZ": -0.25 + 0j}
     real = _real_coefficients(pooled, check=False)
     assert real == {"XY": 0.5, "ZZ": -0.25}
+
+
+def _light_cone_model(max_bond_dimension, light_cone):
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
+    return HQSMPO(
+        circuit,
+        max_bond_dimension=max_bond_dimension,
+        progress=False,
+        light_cone=light_cone,
+    )
+
+
+@pytest.mark.parametrize("observable", ["IIIZII", {"ZZIIII": 1.0, "IIIIXY": -0.4}])
+def test_simulation_head_follows_the_light_cone(observable):
+    # With light_cone the classical head skips the rotations no term can see,
+    # as each term's tail does: exact without truncation, and under truncation
+    # it spares their truncation only.
+    model = _light_cone_model(2, light_cone=True)
+    full = _light_cone_model(2, light_cone=False)
+    cone = model.relevant_rotations(observable)
+    assert len(cone) < len(model._dressed_rotations())
+    rotations = model._dressed_rotations()
+    for cut in (10, 25, 40):
+        result = model.expectation_at_cut(observable, cut, method="simulation")
+        head = model._head_state_mps([rotations[i] for i in cone if i < cut])
+        assert result.state_fidelity == pytest.approx(
+            float(np.real(model.tn_engine.squared_norm(head))), abs=1e-12
+        )
+        assert result.state_fidelity >= (
+            full.expectation_at_cut(observable, cut, method="simulation").state_fidelity
+            - 1e-12
+        )
+    for cut in (10, 25, 40):
+        exact = _light_cone_model(64, light_cone=True).expectation_at_cut(
+            observable, cut, method="simulation"
+        )
+        reference = _light_cone_model(64, light_cone=False).expectation_at_cut(
+            observable, cut, method="simulation"
+        )
+        assert exact.value == pytest.approx(reference.value, abs=1e-10)

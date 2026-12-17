@@ -4,6 +4,7 @@ from qibo import Circuit, gates
 from scipy.linalg import expm
 from utils import surface_code_trotter
 
+from mpstab.evolutors import contraction
 from mpstab.evolutors import recipe as recipe_module
 from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.evolutors.recipe import cut_bounds
@@ -38,6 +39,14 @@ def hard_head_easy_tail():
         for qubit in range(nqubits):
             circuit.add(gates.RX(qubit, 0.036))
     return circuit
+
+
+@pytest.fixture(autouse=True)
+def _no_exact_contraction(monkeypatch):
+    """These circuits stand for ones too wide to contract: no light cone fits,
+    not even one that simplifies to a scalar. The recipe's exact contraction
+    (step 2c) is tested on its own, with its budget restored."""
+    monkeypatch.setattr(contraction, "EXACT_CONTRACTION_FLOP_BUDGET", -1.0)
 
 
 def _twelve_qubits(tail_angle):
@@ -197,7 +206,7 @@ def test_recipe_prices_each_cut_with_the_cheaper_measurement():
         assert best.measurement == cheapest.measurement
         measurements.add(best.measurement)
     assert measurements == {"pauli", "biased_shadows"}
-    assert model.recipe("IIIZII", max_shots=None).scores == results["best"].scores
+    assert model.recipe("IIIZII", **options).scores == results["best"].scores
 
 
 def test_recipe_prices_pauli_sampling_with_its_plan():
@@ -321,17 +330,20 @@ def test_recipe_rejects_bad_inputs(hard_head_easy_tail):
         model.recipe(OBSERVABLE, classical_min_fidelity=0)
 
 
-def test_recipe_forward_check_beats_loose_bounds():
-    # The bounds certify no classical cut at chi = 64, but HSMPO at chi = 64
-    # is exact on this observable, so no device is needed.
+def test_recipe_exact_contraction_beats_loose_bounds(monkeypatch):
+    # The bounds certify no classical cut at chi = 64, but the light cone of
+    # this observable contracts exactly in the full frame, in well under a
+    # second; the local frame, six times longer, is never planned.
+    monkeypatch.setattr(contraction, "EXACT_CONTRACTION_FLOP_BUDGET", 1e11)
     circuit, observable = surface_code_trotter(distance=5, steps=4)
     result = _model(circuit, 64).recipe(observable)
     assert result.classical_log2_bond > 6
-    assert result.verdict == "classical"
-    assert result.classical_error <= 0.5 * result.epsilon
-    assert result.classical_fidelity > 0.999
-    assert result.classical_seconds > 0
-    assert "classical check" in result.summary()
+    assert result.verdict == "classical" and result.certified is True
+    assert result.classical_method == "exact_contraction"
+    assert result.classical_frame == "full"
+    assert result.classical_error == 0.0
+    assert result.classical_seconds < 30
+    assert "Exact contraction" in result.summary()
 
 
 def test_recipe_forward_check_needs_fidelity():
@@ -344,18 +356,25 @@ def test_recipe_forward_check_needs_fidelity():
     state = circuit().state()
     exact = np.real(np.conj(state) @ _full(observable) @ state)
     model = _model(circuit, 2)
-    result = model.recipe(observable, epsilon=0.03)
+    result = model.recipe(observable, epsilon=0.03, classical_check="forward")
     assert result.classical_error <= 0.5 * result.epsilon
     assert abs(result.classical_expectation - exact) > result.epsilon
     assert result.classical_fidelity < 0.99
     assert result.verdict != "classical"
-    loose = model.recipe(observable, epsilon=0.03, classical_min_fidelity=0.9)
+    loose = model.recipe(
+        observable,
+        epsilon=0.03,
+        classical_check="forward",
+        classical_min_fidelity=0.9,
+    )
     assert loose.verdict == "classical"
 
 
 def test_recipe_hard_head_stays_hybrid():
+    # Forward check only: the telescopic check finds an exact classical split
+    # inside the chain (test_recipe_telescopic_finds_internal_split).
     circuit, observable = _twelve_qubits(tail_angle=0.01)
-    result = _model(circuit, 4).recipe(observable)
+    result = _model(circuit, 4).recipe(observable, classical_check="forward")
     assert result.classical_error > 0.5 * result.epsilon
     assert result.verdict == "hybrid"
     assert result.first_exact_cut <= result.cut < result.n_rotations
@@ -367,7 +386,7 @@ def test_recipe_frame():
     # in one group, at variance 1, and one gate fewer makes that cut hybrid;
     # at 0.05 the tail costs more than the gate it saves.
     circuit, observable = _twelve_qubits(tail_angle=0.05)
-    result = _model(circuit, 2).recipe(observable)
+    result = _model(circuit, 2).recipe(observable, classical_check="forward")
     assert result.verdict == "frame"
     best = min(result.scores, key=lambda score: score.log_shots)
     assert best.last_equivalent_cut == result.n_rotations
@@ -377,11 +396,14 @@ def test_recipe_frame():
 def test_recipe_infeasible():
     circuit, observable = _twelve_qubits(tail_angle=0.01)
     model = _model(circuit, 4)
-    result = model.recipe(observable, gamma=2.0)
+    result = model.recipe(observable, gamma=2.0, classical_check="forward")
     assert result.verdict == "infeasible"
     assert result.within_shot_budget is False
     assert min(score.log_shots for score in result.scores) > np.log(1e8)
-    assert model.recipe(observable, gamma=2.0, max_shots=None).verdict == "hybrid"
+    forward = model.recipe(
+        observable, gamma=2.0, max_shots=None, classical_check="forward"
+    )
+    assert forward.verdict == "hybrid"
 
 
 def test_recipe_prices_the_causal_cone():
@@ -418,7 +440,7 @@ def test_recipe_classical_exact_split():
         _pauli_rotation(circuit, pauli, 1.0)
     observable = "YZXZ"
     model = _model(circuit, 2)
-    result = model.recipe(observable)
+    result = model.recipe(observable, classical_check="forward")
     assert result.classical_error > 0.5 * result.epsilon
     assert result.verdict == "classical"
     assert result.cut == result.first_exact_cut == 3
@@ -428,3 +450,43 @@ def test_recipe_classical_exact_split():
     )
     assert split.value == pytest.approx(exact, abs=1e-12)
     assert abs(result.classical_expectation - exact) > 0.5 * result.epsilon
+
+
+def _kicked_ising():
+    return RampedKickedIsing(
+        nqubits=8, n_steps=8, delta_h=0.4, delta_h_last=0.02, disorder=0.2, seed=0
+    ).circuit
+
+
+def _statevector_expectation(circuit, observable):
+    state = circuit().state()
+    return float(np.real(np.vdot(state, pauli_matrix(observable) @ state)))
+
+
+def test_recipe_contracts_a_small_light_cone_exactly(monkeypatch):
+    monkeypatch.setattr(contraction, "EXACT_CONTRACTION_FLOP_BUDGET", 1e11)
+    circuit, observable = _kicked_ising(), "IIIIZIII"
+    model = HQSMPO(circuit, max_bond_dimension=2, progress=False, light_cone=True)
+    result = model.recipe(observable, epsilon=0.03)
+    assert result.verdict == "classical" and result.certified is True
+    assert result.classical_method == "exact_contraction"
+    assert result.cut is None and result.optimal_cuts == ()
+    assert result.telescopic is None
+    assert result.classical_expectation == pytest.approx(
+        _statevector_expectation(circuit, observable), abs=1e-10
+    )
+    assert "Exact contraction" in result.summary()
+
+
+def test_recipe_exact_contraction_can_be_skipped(monkeypatch):
+    # Skipped, the truncated checks run, and the forward one evolves an MPS:
+    # method="auto" would otherwise contract the light cone behind its back.
+    monkeypatch.setattr(contraction, "EXACT_CONTRACTION_FLOP_BUDGET", 1e11)
+    circuit, observable = _kicked_ising(), "IIIIZIII"
+    model = HQSMPO(circuit, max_bond_dimension=2, progress=False, light_cone=True)
+    for check in ("telescopic", "forward"):
+        result = model.recipe(
+            observable, epsilon=0.03, classical_check=check, exact_contraction=False
+        )
+        assert result.classical_method != "exact_contraction"
+        assert result.classical_method == check

@@ -15,9 +15,10 @@ from __future__ import annotations
 import numpy as np
 from scipy.optimize import least_squares
 
+from mpstab.pauli import PAULI_MATRICES
 from mpstab.qpu.synthesis.utils import head_to_qibo_circuit
 
-_YY = np.kron(np.array([[0, -1j], [1j, 0]]), np.array([[0, -1j], [1j, 0]]))
+_YY = np.kron(PAULI_MATRICES["Y"], PAULI_MATRICES["Y"])
 _CNOT = np.array(
     [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]], dtype=complex
 )

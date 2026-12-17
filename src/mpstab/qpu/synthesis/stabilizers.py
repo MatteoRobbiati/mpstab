@@ -8,6 +8,7 @@ A Pauli is ``(x, z, sign)``, bit ``q`` of ``x`` (``z``) set when it has an
 
 from __future__ import annotations
 
+from mpstab.pauli import SYMPLECTIC_CODES, SYMPLECTIC_LABELS
 from mpstab.qpu.synthesis.paulis import PAIR_IMAGE, PAIR_SIGN
 from mpstab.qpu.synthesis.utils import CLIFFORD_CONJUGATION
 
@@ -147,7 +148,7 @@ class StabilizerGroup:
 
 
 def _label(pauli, q):
-    return "IXZY"[_code(pauli, q)]
+    return SYMPLECTIC_LABELS[_code(pauli, q)]
 
 
 def apply_named_gate(group: StabilizerGroup, name: str, qubits) -> None:
@@ -159,7 +160,7 @@ def apply_named_gate(group: StabilizerGroup, name: str, qubits) -> None:
         if local.strip("I"):
             image, sign = table[local]
             for q, label in zip(qubits, image):
-                pauli = _with_code(pauli, q, "IXZY".index(label))
+                pauli = _with_code(pauli, q, SYMPLECTIC_CODES[label])
             pauli = (pauli[0], pauli[1], pauli[2] * sign)
         updated.append(pauli)
     group.generators = updated

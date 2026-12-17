@@ -40,6 +40,7 @@ Circuits that are both highly entangled and moderately non-Clifford become tract
 | 🌫️ **Fast noise** | Pauli, coherent, non-unital, crosstalk, idle, prep and readout noise, no density matrix |
 | 🛡️ **Error mitigation** | Clifford data regression (CDR, vnCDR) trained with HSMPO |
 | 📈 **Analytic gradients** | Every parameter in one forward and one backward pass |
+| 🕸️ **Exact light cones** | Local observables contracted exactly in the Clifford frame with [cotengra](https://cotengra.readthedocs.io/), on any qubit geometry |
 | 📊 **Metrics** | Fidelity lower bounds, truncation tracking, entanglement entropies |
 | 🧩 **Ansätze** | Ready-made circuits: hardware-efficient, kicked Ising, QFT, QPE, Grover, … |
 

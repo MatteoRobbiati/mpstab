@@ -52,13 +52,14 @@ import warnings
 from collections import OrderedDict, namedtuple
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Tuple, Union
+from typing import List, Sequence, Tuple, Union
 
 import numpy as np
 from qibo import Circuit
 
 from mpstab.evolutors.hsmpo import HSMPO
 from mpstab.evolutors.recipe import CutRecipe, run_recipe
+from mpstab.evolutors.telescopic import TelescopicScan, telescopic_scan
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.pauli import pauli_light_cone, validate_pauli_string
 from mpstab.qibo_tools.utilized_backends.statevector_exact_simulator import (
@@ -86,7 +87,11 @@ from mpstab.qpu.synthesis import (
     resolve_synthesis,
 )
 from mpstab.qpu.synthesis.blocks import consolidate_blocks
-from mpstab.qpu.synthesis.hybrid import circuit_gates, original_then_extraction
+from mpstab.qpu.synthesis.hybrid import (
+    OriginalSynthesis,
+    circuit_gates,
+    original_then_extraction,
+)
 from mpstab.qpu.synthesis.search import SearchSynthesis
 from mpstab.qpu.synthesis.utils import (
     SymbolicAngle,
@@ -177,8 +182,13 @@ class HQSMPO(HSMPO):
         head_synthesis: how the head is resynthesised, a
             :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis` such as
             ``ExtractionSynthesis(connectivity="line")``, or the name of one
-            with its default options: ``"extraction"`` (default), ``"best"``,
-            ``"rustiq"`` or ``"cnot_ladder"``.
+            with its default options: ``"extraction"`` (default), ``"search"``,
+            ``"rustiq"``, ``"cnot_ladder"`` or ``"original"``, the original
+            circuit up to the cut, not resynthesised
+            (:class:`~mpstab.qpu.synthesis.hybrid.OriginalSynthesis`). A list
+            of them runs each and keeps the cheapest head (fewest two-qubit
+            gates, then the lowest two-qubit depth), e.g.
+            ``["extraction", "rustiq"]``.
         light_cone: drop the rotations the observable cannot see, from the
             head the device runs and from the tail that is folded, see
             :meth:`relevant_rotations`. Exact, and off by default.
@@ -188,10 +198,11 @@ class HQSMPO(HSMPO):
             keeping whichever head has the fewest two-qubit gates. With a light
             cone, the magic gates outside it are dropped from the original
             circuit too. Skipped for a synthesis bound to a connectivity and
-            for the CNOT ladder, which is kept as built.
+            for the CNOT ladder, which is kept as built, and moot for
+            ``"original"``, which is the original circuit itself.
     """
 
-    head_synthesis: Union[str, HeadSynthesis] = "extraction"
+    head_synthesis: Union[str, HeadSynthesis, Sequence] = "extraction"
     light_cone: bool = False
     original_prefix: bool = True
 
@@ -235,9 +246,14 @@ class HQSMPO(HSMPO):
         n_cuts: Union[int, None] = 32,
         shot_tolerance: float = 2.0,
         max_shots: Union[float, None] = 1e8,
-        classical_check: str = "forward",
+        classical_check: str = "telescopic",
         classical_safety: float = 0.5,
         classical_min_fidelity: float = 0.99,
+        tail_bias: float = 0.0,
+        checkpoint: Union[int, None] = None,
+        classical_safety_both: float = 0.25,
+        clifford_frame: str = "auto",
+        exact_contraction: bool = True,
     ) -> CutRecipe:
         """
         Decide whether ``observable`` on this circuit is best computed
@@ -296,15 +312,51 @@ class HQSMPO(HSMPO):
                 this factor of the fewest.
             max_shots: the shot budget; above it the verdict is
                 ``"infeasible"``. ``None`` sets no budget.
-            classical_check: ``"forward"`` (default) runs the forward HSMPO
-                check and the exact split; ``"bounds"`` relies on the bounds
-                and the backward fold alone.
-            classical_safety: the forward check is classical when
-                ``|<O>_chi - <O>_{chi/2}| <= classical_safety * epsilon``.
-            classical_min_fidelity: and when the truncation fidelity of the
-                run at ``chi_max`` is at least this. Two runs that both lose
-                most of the state can agree on a wrong value; the fidelity
-                says whether their difference measures the error.
+            classical_check: ``"telescopic"`` (default) runs
+                :meth:`telescopic_scan` at ``chi_max``: the classical split at
+                every cut with an estimate of its error, the best classical
+                cut, ``k*`` and the bias of every truncated tail, in one
+                forward and one backward sweep. ``"forward"`` runs HSMPO at
+                ``chi_max`` and ``chi_max // 2`` and the exact split at
+                ``k*``; ``"bounds"`` relies on the bounds and the backward
+                fold alone.
+            classical_safety_both: the telescopic threshold at the cuts where
+                head and tail both truncate, ``classical_safety_both *
+                epsilon``: there the first-order estimate can miss the error by
+                a factor of a few, so it is held to a tighter bound.
+            classical_safety: the check is classical when its error estimate
+                (telescopic: of the best classical cut; forward:
+                ``|<O>_chi - <O>_{chi/2}|``) is at most
+                ``classical_safety * epsilon``.
+            classical_min_fidelity: the forward check also needs the
+                truncation fidelity of the run at ``chi_max`` to be at least
+                this. Two runs that both lose most of the state can agree on a
+                wrong value; the fidelity says whether their difference
+                measures the error. The telescopic check does not use it.
+            tail_bias: the largest estimated bias of a truncated tail, as a
+                fraction of ``epsilon``, that a device cut may carry; its
+                shots are priced for the statistical error left,
+                ``epsilon - bias``. ``0`` (default) keeps the cuts
+                ``k >= k*``, whose tail is exact. Needs
+                ``classical_check="telescopic"``. The bias is an estimate, not
+                a certificate.
+            checkpoint: memory of the telescopic scan, see
+                :meth:`telescopic_scan`.
+            clifford_frame: the frames of the telescopic check. ``"auto"``
+                (default) scans the local frame too, when the circuit has
+                two-qubit Clifford gates, the full frame has no exact split
+                and the local light cone is at most four times the full one,
+                and takes the better classical split of the two: the local frame keeps every rotation on the
+                support of its gate, and often truncates less. The device cuts
+                always come from the full frame, whose heads the recipe
+                resynthesises. ``"full"`` scans the full frame only.
+            exact_contraction: before any truncated check, contract the light
+                cone of the observable exactly
+                (:mod:`~mpstab.evolutors.contraction`), in the full frame or
+                else the local one, if it fits
+                :data:`~mpstab.evolutors.contraction.EXACT_CONTRACTION_FLOP_BUDGET`
+                flops: the verdict is then ``"classical"`` and certified, with
+                no cut. ``False`` skips it.
 
         Returns:
             A :class:`~mpstab.evolutors.recipe.CutRecipe`; its ``verdict``,
@@ -341,6 +393,62 @@ class HQSMPO(HSMPO):
             classical_check=classical_check,
             classical_safety=classical_safety,
             classical_min_fidelity=classical_min_fidelity,
+            tail_bias=tail_bias,
+            checkpoint=checkpoint,
+            classical_safety_both=classical_safety_both,
+            clifford_frame=clifford_frame,
+            exact_contraction=exact_contraction,
+        )
+
+    def telescopic_scan(
+        self,
+        observable: Observable,
+        max_bond_dimension: Union[int, None] = -1,
+        checkpoint: Union[int, None] = None,
+        frame: str = "full",
+    ) -> TelescopicScan:
+        """
+        The classical split of ``observable`` at every cut, with a telescopic
+        estimate of its error, from one forward and one backward sweep.
+
+        The head of each cut is evolved at ``max_bond_dimension`` on the
+        rotations in the light cone of the observable (of any of its strings),
+        and each string's tail is folded at the same cap on the rotations in
+        its own light cone. At every step that truncates, the same step taken
+        exactly gives a jump of the value, computed from the capped head and
+        tail without building anything above the cap. The exact value minus
+        the split at cut ``k`` is, to first order, the sum of the head jumps
+        up to ``k`` and of the tail jumps from ``k`` on (an identity when
+        either side is exact). Their absolute sum estimates the error of each
+        classical split; the tail jumps alone estimate the bias of a
+        truncated tail paired with an exact head, as in a hybrid run.
+
+        See :mod:`mpstab.evolutors.telescopic`.
+
+        Args:
+            observable: a Pauli string (qubit-0-leftmost) or a sum of them,
+                e.g. a ``SymbolicHamiltonian``, as for
+                :meth:`expectation_at_cut`.
+            max_bond_dimension: the cap of head and tail; ``-1`` means
+                ``self.max_bond_dimension``.
+            checkpoint: keep one head MPS every ``checkpoint`` positions and
+                recompute the rest, trading a second head evolution for
+                memory; ``None`` (default) keeps them all.
+            frame: the Clifford frame of the chain: ``"full"`` (default), the
+                one the heads are cut from, or ``"local"``, which keeps the
+                two-qubit Clifford gates as rotations on their own support
+                (as ``HSMPO(clifford_frame="local")``). The cuts of a local
+                scan count the local chain's rotations.
+
+        Returns:
+            A :class:`~mpstab.evolutors.telescopic.TelescopicScan`.
+        """
+        return telescopic_scan(
+            self,
+            observable,
+            self._bond(max_bond_dimension),
+            checkpoint=checkpoint,
+            frame=frame,
         )
 
     def build_post_head_mpo(
@@ -443,6 +551,22 @@ class HQSMPO(HSMPO):
         self._apply_rotations(state_mps, head, "building head MPS")
         return state_mps
 
+    def _classical_head(self, observable: Observable, cut_index: int):
+        """
+        The dressed rotations ``[:cut_index]`` of the classical head; with
+        :attr:`light_cone`, only those inside the light cone of ``observable``
+        (:meth:`relevant_rotations`), as for its tail. The others cancel in the
+        exact value, so leaving them out spares only their truncation.
+        """
+        rotations = self._dressed_rotations()
+        if not self.light_cone:
+            return rotations[:cut_index]
+        return [
+            rotations[index]
+            for index in self.relevant_rotations(observable)
+            if index < cut_index
+        ]
+
     def _simulate_at_cut(
         self, terms: dict, constant: float, cut_index: int, max_bond_dimension
     ) -> ExpectationResult:
@@ -450,13 +574,15 @@ class HQSMPO(HSMPO):
         ``expectation_at_cut(method="simulation")``: the classical split, with
         the head applied to the state MPS and the tail folded into each term.
 
-        The head MPS is built once and shared by every term. ``truncation_l2``
+        The head MPS is built once and shared by every term; with
+        :attr:`light_cone` it skips the rotations no term can see, as each
+        term's tail does. ``truncation_l2``
         estimates the tail truncation only, with the same norm-ratio proxy as the
         ``"shadows"`` route; the head truncation is reported separately as
         ``state_fidelity``, the head MPS's squared norm, and is not part of
         ``total_error``.
         """
-        state_mps = self._head_state_mps(self._dressed_rotations()[:cut_index])
+        state_mps = self._head_state_mps(self._classical_head(terms, cut_index))
 
         value = constant
         truncation_l2 = 0.0
@@ -565,7 +691,7 @@ class HQSMPO(HSMPO):
         if not with_expval:
             return TailTruncation(fidelity_estimate, relative_frobenius_error, None)
 
-        state_mps = self._head_state_mps(self._dressed_rotations()[:cut_index])
+        state_mps = self._head_state_mps(self._classical_head(observable, cut_index))
 
         def expval(operator):
             return (
@@ -584,7 +710,7 @@ class HQSMPO(HSMPO):
     def resynthesize_head(
         self,
         cut_index: int,
-        synthesis: Union[str, HeadSynthesis, None] = None,
+        synthesis: Union[str, HeadSynthesis, Sequence, None] = None,
         observable: Union[Observable, None] = None,
     ) -> ResynthesizedHead:
         """
@@ -605,8 +731,9 @@ class HQSMPO(HSMPO):
 
         Args:
             cut_index: the split point.
-            synthesis: a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`
-                or the name of one (default: the instance's
+            synthesis: a :class:`~mpstab.qpu.synthesis.abstract.HeadSynthesis`,
+                the name of one, or a list of them, of which the cheapest head
+                is kept (default: the instance's
                 ``head_synthesis``).
             observable: keep only the head rotations inside the light cone of
                 this observable (:meth:`relevant_rotations`). The head is then
@@ -615,9 +742,21 @@ class HQSMPO(HSMPO):
         Raises:
             ValueError: on an unknown synthesis name.
         """
-        synthesis = resolve_synthesis(
-            self.head_synthesis if synthesis is None else synthesis
-        )
+        synthesis = self.head_synthesis if synthesis is None else synthesis
+        if isinstance(synthesis, (list, tuple)):
+            if not synthesis:
+                raise ValueError("An empty list of head syntheses.")
+            heads = [
+                self._resynthesize_head(cut_index, resolve_synthesis(s), observable)
+                for s in synthesis
+            ]
+            return min(heads, key=lambda pair: pair[1])[0]
+        return self._resynthesize_head(
+            cut_index, resolve_synthesis(synthesis), observable
+        )[0]
+
+    def _resynthesize_head(self, cut_index, synthesis, observable):
+        """:meth:`resynthesize_head` for one synthesis: the head and its cost."""
         dressed = self._dressed_rotations()
         values = [float(angle) for _, angle in dressed]
         indices = range(cut_index)
@@ -627,13 +766,27 @@ class HQSMPO(HSMPO):
             indices = keep = tuple(index for index in relevant if index < cut_index)
         indices = tuple(indices)
         original = None
-        if (
+        if isinstance(synthesis, OriginalSynthesis):
+            original = self._original_structure(cut_index, values)
+            if original is None:
+                raise ValueError(
+                    "The original head needs every gate in gate-list form, and "
+                    "the circuit has one without (e.g. GPI2)."
+                )
+        elif (
             self.original_prefix
             and cut_index > 0
             and synthesis.optimize
             and getattr(synthesis, "connectivity", None) is None
         ):
             original = self._original_structure(cut_index, values)
+            if original is None:
+                warnings.warn(
+                    "original_prefix is skipped: the circuit has a gate with no "
+                    "gate-list form (e.g. GPI2), so only "
+                    f"the {synthesis.name} head is tried.",
+                    stacklevel=3,
+                )
         cached = _resynthesize(
             tuple(dressed[index][0] for index in indices),
             indices,
@@ -649,7 +802,7 @@ class HQSMPO(HSMPO):
         if getattr(synthesis, "consolidate", False):
             head = consolidate_blocks(head, getattr(synthesis, "seed", 0))
             n_two_qubit_gates = count_two_qubit_gates(head)
-        return ResynthesizedHead(
+        resynthesized = ResynthesizedHead(
             circuit=head_to_qibo_circuit(head, self.nqubits),
             residual_circuit=head_to_qibo_circuit(cached.residual_gates, self.nqubits),
             residual_gates=cached.residual_gates,
@@ -658,6 +811,8 @@ class HQSMPO(HSMPO):
             cut_index=cut_index,
             method=cached.method,
         )
+        cost = head_cost(head, self.nqubits)
+        return resynthesized, cost
 
     def _original_structure(self, cut_index: int, values):
         """
@@ -969,6 +1124,16 @@ def _synthesize_head(
     paulis, indices, values, nqubits, cut_index, synthesis, original, keep
 ) -> _CachedHead:
     """One synthesis for :func:`_resynthesize`, on symbolic angles."""
+    if isinstance(synthesis, OriginalSynthesis):
+        head, residual_gates = synthesis.head(
+            _with_symbols(original, values), cut_index, keep
+        )
+        return _CachedHead(
+            head=_frozen_gates(head),
+            residual_gates=_frozen_gates(residual_gates),
+            n_two_qubit_gates=count_two_qubit_gates(head),
+            method=synthesis.name,
+        )
     angles = [_symbolic(index, values) for index in indices]
     searching = isinstance(synthesis, SearchSynthesis) and original is not None
     try:
