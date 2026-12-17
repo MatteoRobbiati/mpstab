@@ -138,26 +138,107 @@ def noise_mpo_expectation(
         # The same value, the density matrix covering half of the chain:
         print(noise_mpo_expectation(compiled=compiled, observable="ZZ", split=0.5).mean)
     """
-    mpo_passes = _NoiseMPOPasses(compiled, [observable])
+    (result,) = noise_mpo_expectations(compiled, [observable], split=split)
+    return result
+
+
+def noise_mpo_expectations(
+    compiled: CompiledNoise,
+    observables: Sequence[Observable],
+    split: float = 0.0,
+) -> list[NoisyExpectation]:
+    """
+    :func:`noise_mpo_expectation` for several observables of one circuit,
+    sharing what they can.
+
+    The density matrix covers the first ``split`` of the chain once, for all
+    the observables, inside the causal cone of all of them together; each
+    observable then covers the rest backward on its own, inside its own
+    cone. So ``split`` sets what is shared:
+
+    - ``0``, the default, shares nothing but the compilation: one Heisenberg
+      pass per observable, each over its own light cone. Its cost grows with
+      the number of observables and the size of their cones, and each value
+      is as accurate as with :func:`noise_mpo_expectation` alone.
+    - ``1`` shares almost everything: one density matrix carried over the
+      chain, each observable only across the noise after the last rotation,
+      then ``Tr(rho O_k)``, so the cost hardly grows with the number of
+      observables. The density matrix holds the
+      whole state, not one light cone, so it needs a larger bond than the
+      observables to be as accurate, and it loses its accuracy first as the
+      circuit gets deeper: compare the ``truncation_error`` of the two on
+      one circuit before choosing for many.
+
+    Args:
+        compiled: the noisy circuit, from :func:`~mpstab.models.noise.compile_noise`.
+        observables: the observables, each a Pauli string or any other format
+            :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+        split: fraction of the rotation chain the shared density matrix
+            covers, as in :class:`NoiseMPO`.
+
+    Returns:
+        One :class:`~mpstab.models.noise.NoisyExpectation` per observable, in
+        order, as :func:`noise_mpo_expectation` gives it: its
+        ``operator_fidelity`` and ``truncation_error`` count the truncations
+        of the shared density matrix and of its own observable.
+
+    Example::
+
+        from qibo import Circuit, gates
+        from mpstab import HSMPO
+        from mpstab.models.noise.compile import compile_noise
+        from mpstab.models.noise.events import PauliChannel
+        from mpstab.models.noise.noise_mpo import noise_mpo_expectations
+
+        circuit = Circuit(3)
+        circuit.add(gates.RY(0, theta=0.4))
+        circuit.add(gates.CNOT(0, 1))
+        circuit.add(gates.CNOT(1, 2))
+        events = [
+            PauliChannel(after_gate=g, qubits=(0, 1), probs={"XX": 0.02, "ZI": 0.01})
+            for g in range(2)
+        ]
+        compiled = compile_noise(HSMPO(circuit), events)
+        observables = ["ZII", "ZZI", "IZZ", "XXX"]
+        # One Heisenberg pass each, or one density matrix for all:
+        each = noise_mpo_expectations(compiled=compiled, observables=observables)
+        shared = noise_mpo_expectations(
+            compiled=compiled, observables=observables, split=1.0
+        )
+        print([result.mean for result in each], [result.mean for result in shared])
+    """
+    mpo_passes = _NoiseMPOPasses(compiled, list(observables))
     meeting_position = int(round(np.clip(split, 0.0, 1.0) * mpo_passes.n_rotations))
-    observable_operator = mpo_passes.observable_from(meeting_position)
     density = mpo_passes.density_until(meeting_position)
-    value = mpo_passes.engine.operator_trace_product(density, observable_operator)
-    operator_fidelity = float(np.prod(mpo_passes.kept_squared_norm_fractions))
-    _, terms = pauli_terms(observable, compiled.nqubits)
-    coefficient_l1_norm = sum(abs(coefficient) for coefficient in terms.values())
-    return NoisyExpectation(
-        mean=float(np.real(value)),
-        stderr=0.0,
-        n_patterns=0,
-        fidelities=np.zeros(0),
-        stratum_weights=_stratum_weights(mpo_passes.compiled).stratum_weights,
-        n_samples=0,
-        operator_bond=mpo_passes.largest_bond_dimension,
-        operator_fidelity=operator_fidelity,
-        truncation_error=coefficient_l1_norm
-        * math.sqrt(max(1.0 - operator_fidelity, 0.0)),
-    )
+    forward_fidelity = float(np.prod(mpo_passes.kept_squared_norm_fractions))
+    results = []
+    for observable_index, (_, coefficients) in enumerate(mpo_passes.dressed_pauli_sums):
+        observable_operator, kept_fractions, largest_bond_dimension = (
+            mpo_passes.observable_from(meeting_position, observable_index)
+        )
+        value = mpo_passes.engine.operator_trace_product(density, observable_operator)
+        operator_fidelity = forward_fidelity * float(np.prod(kept_fractions))
+        # The last coefficient is the constant, carried by the identity.
+        coefficient_l1_norm = sum(abs(c) for c in coefficients[:-1])
+        results.append(
+            NoisyExpectation(
+                mean=float(np.real(value)),
+                stderr=0.0,
+                n_patterns=0,
+                fidelities=np.zeros(0),
+                stratum_weights=_stratum_weights(
+                    mpo_passes.restricted_to_observable(observable_index)
+                ).stratum_weights,
+                n_samples=0,
+                operator_bond=max(
+                    mpo_passes.largest_bond_dimension, largest_bond_dimension
+                ),
+                operator_fidelity=operator_fidelity,
+                truncation_error=coefficient_l1_norm
+                * math.sqrt(max(1.0 - operator_fidelity, 0.0)),
+            )
+        )
+    return results
 
 
 @dataclass
@@ -382,6 +463,7 @@ class _ObservableCone(NamedTuple):
     """What can reach one observable, inside the cone shared by all of them."""
 
     active_elements: np.ndarray  # one boolean per chain element
+    kept_rotations: np.ndarray  # indices
     kept_fault_mask: np.ndarray
     kept_coherence_mask: np.ndarray
 
@@ -470,7 +552,9 @@ class _NoiseMPOPasses:
             ],
             dtype=bool,
         )
-        return _ObservableCone(active_elements, kept_fault_mask, kept_coherence_mask)
+        return _ObservableCone(
+            active_elements, kept_rotations, kept_fault_mask, kept_coherence_mask
+        )
 
     def _channel_terms_in_cone(self, location, cone) -> list[_ChannelTerm]:
         """
@@ -572,23 +656,52 @@ class _NoiseMPOPasses:
             self._record_largest_bond(density)
         return density
 
-    def observable_from(self, position: int):
+    def observable_from(self, position: int, observable_index: int = 0):
         """
-        The first observable after the locations at positions ``position``
-        onwards and the rotations ``position`` onwards, in the Heisenberg
-        picture.
+        Observable ``observable_index`` after the locations at positions
+        ``position`` onwards and the rotations ``position`` onwards, in the
+        Heisenberg picture, crossing only the elements of its own cone.
+
+        Returns:
+            ``(observable_operator, kept_fractions, largest_bond_dimension)``:
+            its MPO, the squared-norm fraction each truncation kept, and the
+            largest bond dimension it reached.
         """
         observable_operator = self.engine.pauli_sum_operator(
-            *self.dressed_pauli_sums[0], self.max_bond_dimension
+            *self.dressed_pauli_sums[observable_index], self.max_bond_dimension
         )
-        self._record_largest_bond(observable_operator)
+        cone = self.observable_cones[observable_index]
+        kept_fractions = []
+        largest_bond_dimension = self.engine.operator_bond_dimension(
+            observable_operator
+        )
         first_element = self.first_element_of_position[position]
-        for element in reversed(self.chain_elements[first_element:]):
-            self.kept_squared_norm_fractions.append(
-                self._carry_observable_backward(observable_operator, element)
+        for element_index in range(len(self.chain_elements) - 1, first_element - 1, -1):
+            if cone is not None and not cone.active_elements[element_index]:
+                continue
+            kind, index = self.chain_elements[element_index]
+            channel_terms = (
+                self._channel_terms_in_cone(index, cone) if kind == _LOCATION else None
             )
-            self._record_largest_bond(observable_operator)
-        return observable_operator
+            kept_fractions.append(
+                self._carry_observable_backward(
+                    observable_operator, (kind, index), channel_terms
+                )
+            )
+            largest_bond_dimension = max(
+                largest_bond_dimension,
+                self.engine.operator_bond_dimension(observable_operator),
+            )
+        return observable_operator, kept_fractions, largest_bond_dimension
+
+    def restricted_to_observable(self, observable_index: int) -> CompiledNoise:
+        """The compiled circuit reduced to the cone of one observable."""
+        cone = self.observable_cones[observable_index]
+        if cone is None:
+            return self.compiled
+        return self.compiled._restricted(
+            cone.kept_rotations, cone.kept_fault_mask, cone.kept_coherence_mask
+        )
 
     # -- Meeting at every element, for the gradient ---------------------------
 

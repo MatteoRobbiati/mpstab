@@ -55,6 +55,15 @@ same value up to truncation; they differ in the bond dimension they need:
 To choose on a given circuit, run both at the same ``max_bond_dimension`` and
 keep the one with the smaller ``truncation_error``, as in the example below.
 
+Many observables of one circuit, as a fit needs, go in one call with
+``observables=[...]``, which returns arrays of values and errors. The split
+then also sets what they share: with ``split=0`` each observable has its own
+Heisenberg pass over its own light cone, with ``split=1`` one density matrix
+serves them all and each costs only a trace. The shared density matrix is
+much cheaper for many observables but holds the whole state, so it needs a
+larger ``max_bond_dimension`` for the same accuracy, the more so the deeper
+the circuit: check its ``truncation_error`` before relying on it.
+
 :meth:`~mpstab.HSMPO.noisy_gradient` gives, from the same matrix product
 operators, the derivative with respect to every gate angle and every noise
 parameter, and the change when each error is removed. With
@@ -186,7 +195,7 @@ chosen method. The steps are available on their own.
    :members:
 
 .. automodule:: mpstab.models.noise.noise_mpo
-   :members: noise_mpo_expectation, noise_gradient
+   :members: noise_mpo_expectation, noise_mpo_expectations, noise_gradient
 
 .. automodule:: mpstab.models.noise.mc_noise_estimator
    :members: monte_carlo_expectation

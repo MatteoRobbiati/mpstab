@@ -45,7 +45,11 @@ from mpstab.models.noise.mc_noise_estimator import (
     monte_carlo_expectation,
 )
 from mpstab.models.noise.model import _depth, _moments, _qibo_gate
-from mpstab.models.noise.noise_mpo import noise_gradient, noise_mpo_expectation
+from mpstab.models.noise.noise_mpo import (
+    noise_gradient,
+    noise_mpo_expectation,
+    noise_mpo_expectations,
+)
 from mpstab.pauli import anticommutation, pauli_light_cone, pauli_matrix
 
 OBSERVABLE = {"ZZIII": 0.7, "IXIXI": -0.4, "IIYZI": 0.3}
@@ -1470,6 +1474,57 @@ def test_hsmpo_noisy_gradient_with_readout():
     for pauli in OBSERVABLE:
         alone = hsmpo.noisy_expectation(pauli, noise)
         assert gradient.term_values[pauli] == pytest.approx(alone, abs=1e-7)
+
+
+@pytest.mark.parametrize("split", [0.0, 0.5, 1.0])
+def test_hsmpo_noisy_expectation_of_several_observables(split):
+    ansatz = _kicked_ising()
+    noise = (
+        NoiseModel()
+        .add(CoherentError("ZZ", 0.03), gates.CNOT)
+        .add(DepolarizingError(0.01), gates.CNOT)
+        .add(ThermalRelaxationError(t1=1.0, t2=0.8, time=0.01))
+        .add(ReadoutError(0.02, 0.05))
+    )
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    # The last one is a single observable, the sum of its two strings.
+    observables = [OBSERVABLE, "ZZIII", "XIIII", "IIIXX", ["IIIXZ", "XIIII"]]
+    values, errors = hsmpo.noisy_expectation(
+        observables=observables,
+        noise=noise,
+        method=NoiseMPO(split=split),
+        return_error=True,
+    )
+    assert values.shape == errors.shape == (len(observables),)
+    rho = noise.apply(ansatz.circuit)().state()
+    for observable, value, error in zip(observables, values, errors):
+        alone, alone_error = hsmpo.noisy_expectation(
+            observable=observable,
+            noise=noise,
+            method=NoiseMPO(split=split),
+            return_error=True,
+        )
+        assert value == pytest.approx(alone, abs=1e-10)
+        assert error == pytest.approx(alone_error, abs=1e-6)
+        constant, terms = noise.readout_observable(observable, 5)
+        exact = constant + sum(
+            c * np.real(np.trace(rho @ pauli_matrix(p))) for p, c in terms.items()
+        )
+        assert value == pytest.approx(exact, abs=1e-10)
+
+    compiled = compile_noise(hsmpo, noise.events(ansatz.circuit))
+    for observable, result in zip(
+        observables, noise_mpo_expectations(compiled, observables, split=split)
+    ):
+        alone = noise_mpo_expectation(compiled, observable, split=split)
+        assert result.stratum_weights == pytest.approx(alone.stratum_weights)
+
+    sampled = hsmpo.noisy_expectation(
+        observables=observables[:2],
+        noise=noise,
+        method=MonteCarloNoiseSampling(n_samples=200, seed=1),
+    )
+    assert sampled.shape == (2,)
 
 
 def test_hsmpo_noisy_gradient_of_several_observables():

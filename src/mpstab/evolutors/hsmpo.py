@@ -32,7 +32,7 @@ from mpstab.models.noise.mc_noise_estimator import (
 from mpstab.models.noise.noise_mpo import (
     NoiseMPO,
     noise_gradient,
-    noise_mpo_expectation,
+    noise_mpo_expectations,
 )
 from mpstab.pauli import pauli_light_cone
 
@@ -524,10 +524,11 @@ class HSMPO:
 
     def noisy_expectation(
         self,
-        observable: Observable,
-        noise,
+        observable: Observable = None,
+        noise=None,
         method: NoiseMPO | MonteCarloNoiseSampling = NoiseMPO(),
         return_error: bool = False,
+        observables: Sequence[Observable] = None,
     ):
         """
         Expectation value of ``observable`` on the circuit with ``noise``, the
@@ -567,10 +568,24 @@ class HSMPO:
                 truncation error of the MPOs and, with
                 :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, the
                 statistical standard error, in quadrature.
+            observables: several observables of the circuit, each in any
+                format ``observable`` accepts, given instead of
+                ``observable``. A list of Pauli strings as ``observable`` is
+                one observable, their sum; as ``observables`` it is one
+                observable per string. With
+                :class:`~mpstab.models.noise.NoiseMPO` they share the
+                compilation and, for ``split > 0``, the density matrix
+                (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):
+                for many observables of one circuit ``split=1``, one density
+                matrix for all of them, is the cheap choice, if its
+                ``truncation_error`` is small enough;
+                :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes
+                them one by one.
 
         Returns:
             The noisy expectation value, or ``(value, error)`` with
-            ``return_error``. The full report of each method, with the
+            ``return_error``; with ``observables``, arrays of the values and
+            errors, in order. The full report of each method, with the
             statistical and truncation errors apart, comes from
             :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and
             :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.
@@ -583,6 +598,7 @@ class HSMPO:
                 DepolarizingError,
                 MonteCarloNoiseSampling,
                 NoiseModel,
+                NoiseMPO,
             )
             from mpstab.models.ansatze import KickedIsing
 
@@ -597,33 +613,60 @@ class HSMPO:
                 method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
                 return_error=True,
             )
+
+            # Many observables of the circuit, from one density matrix:
+            values, errors = hs.noisy_expectation(
+                observables=["ZIII", "ZZII", "IXXI"],
+                noise=noise_model,
+                method=NoiseMPO(split=1.0),
+                return_error=True,
+            )
         """
         if self.frame != "full":
             raise ValueError(
                 "noisy_expectation places the noise on the circuit's gates, so it "
                 "needs clifford_frame='full'."
             )
-        constant, terms = noise.readout_observable(observable, self.nqubits)
+        observable_list = _one_or_many_observables(observable, observables, noise)
+        readout_observables = [
+            noise.readout_observable(one_observable, self.nqubits)
+            for one_observable in observable_list
+        ]
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
         if isinstance(method, NoiseMPO):
-            result = noise_mpo_expectation(compiled, terms, split=method.split)
-        elif isinstance(method, MonteCarloNoiseSampling):
-            result = monte_carlo_expectation(
+            results = noise_mpo_expectations(
                 compiled,
-                terms,
-                n_samples=method.n_samples,
-                seed=method.seed,
-                target_stderr=method.target_stderr,
-                n_workers=method.n_workers,
+                [terms for _, terms in readout_observables],
+                split=method.split,
             )
+        elif isinstance(method, MonteCarloNoiseSampling):
+            results = [
+                monte_carlo_expectation(
+                    compiled,
+                    terms,
+                    n_samples=method.n_samples,
+                    seed=method.seed,
+                    target_stderr=method.target_stderr,
+                    n_workers=method.n_workers,
+                )
+                for _, terms in readout_observables
+            ]
         else:
             raise TypeError(
                 f"method={method!r}: use NoiseMPO(...) or MonteCarloNoiseSampling(...)."
             )
-        value = result.mean + constant
+        values = np.array(
+            [
+                result.mean + constant
+                for result, (constant, _) in zip(results, readout_observables)
+            ]
+        )
+        errors = np.array([result.total_error for result in results])
+        if observables is None:
+            values, errors = float(values[0]), float(errors[0])
         if return_error:
-            return value, result.total_error
-        return value
+            return values, errors
+        return values
 
     def noisy_gradient(
         self,
