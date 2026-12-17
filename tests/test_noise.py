@@ -1476,6 +1476,56 @@ def test_hsmpo_noisy_gradient_with_readout():
         assert gradient.term_values[pauli] == pytest.approx(alone, abs=1e-7)
 
 
+def test_doubled_bond_error_estimate():
+    ansatz = KickedIsing(nqubits=6, n_steps=4, theta_h=0.8, theta_z=0.3, theta_j=0.4)
+    noise = (
+        NoiseModel()
+        .add(CoherentError("ZZ", 0.03), gates.CNOT)
+        .add(DepolarizingError(0.01), gates.CNOT)
+        .add(ThermalRelaxationError(t1=1.0, t2=0.8, time=0.01))
+    )
+    observables = ["ZZIIII", "IIXXII", "IIIZZI", "XIIIIX"]
+    rho = noise.apply(ansatz.circuit)().state()
+    exact = np.array(
+        [np.real(np.trace(rho @ pauli_matrix(pauli))) for pauli in observables]
+    )
+    bond = 4
+    hsmpo = HSMPO(ansatz, max_bond_dimension=bond)
+    values, norm_errors = hsmpo.noisy_expectation(
+        observables=observables, noise=noise, return_error=True
+    )
+    same_values, doubled_errors = hsmpo.noisy_expectation(
+        observables=observables,
+        noise=noise,
+        method=NoiseMPO(error_estimate="doubled_bond"),
+        return_error=True,
+    )
+    # The value stays the one at the cap; the error is the change at twice it.
+    assert np.array_equal(same_values, values)
+    values_at_twice = HSMPO(ansatz, max_bond_dimension=2 * bond).noisy_expectation(
+        observables=observables, noise=noise
+    )
+    assert doubled_errors == pytest.approx(np.abs(values - values_at_twice), abs=1e-12)
+    # Here the truncation matters, and the doubled bond sees about the true
+    # error while the norm estimate is far above it.
+    true_errors = np.abs(values - exact)
+    assert np.all(true_errors > 1e-5)
+    assert np.all(doubled_errors > true_errors / 3)
+    assert np.all(doubled_errors < 3 * true_errors)
+    assert np.all(norm_errors > doubled_errors)
+
+    with pytest.raises(ValueError, match="does not set"):
+        HSMPO(ansatz).noisy_expectation(
+            observable="ZZIIII",
+            noise=noise,
+            method=NoiseMPO(error_estimate="doubled_bond"),
+        )
+    with pytest.raises(ValueError, match="use 'norm' or 'doubled_bond'"):
+        hsmpo.noisy_expectation(
+            observable="ZZIIII", noise=noise, method=NoiseMPO(error_estimate="bond")
+        )
+
+
 @pytest.mark.parametrize("split", [0.0, 0.5, 1.0])
 def test_hsmpo_noisy_expectation_of_several_observables(split):
     ansatz = _kicked_ising()

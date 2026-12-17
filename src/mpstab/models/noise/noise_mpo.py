@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import numpy as np
@@ -78,15 +78,39 @@ class NoiseMPO:
             To choose on a given circuit, run both at the same
             ``max_bond_dimension`` and keep the one with the smaller
             ``truncation_error``.
+        error_estimate: how
+            :attr:`~mpstab.models.noise.NoisyExpectation.truncation_error` is
+            estimated.
+
+            - ``"norm"``, the default, from the squared norm the truncations
+              drop, in the same run: the sum of the absolute coefficients of
+              the observable times ``sqrt(1 - operator_fidelity)``. It is
+              cheap and errs on the safe side, often by an order of
+              magnitude, as if all the dropped weight landed on the value.
+            - ``"doubled_bond"`` runs once more with ``max_bond_dimension``
+              doubled and gives the difference of the two values. The value
+              returned is still the one at ``max_bond_dimension``. Since the
+              truncation error falls quickly with the bond, the difference is
+              close to the error of that value. It costs a run at twice the
+              bond, and it sees only what the bond cap drops: what the engine
+              drops below its ``svd_cutoff`` is the same in both runs.
+
+            To choose the bond of a fit, run one of its circuits with
+            ``"doubled_bond"`` at increasing ``max_bond_dimension`` and keep
+            the smallest whose errors are well below the shot noise of the
+            data, a tenth of it for instance. ``"norm"`` would pick a larger
+            bond than needed.
     """
 
     split: float = 0.0
+    error_estimate: str = "norm"
 
 
 def noise_mpo_expectation(
     compiled: CompiledNoise,
     observable: Observable,
     split: float = 0.0,
+    error_estimate: str = "norm",
 ) -> NoisyExpectation:
     """
     Expectation value of ``observable`` on the noisy circuit, by
@@ -104,19 +128,22 @@ def noise_mpo_expectation(
             backward: ``0`` is the Heisenberg picture alone, ``1`` the
             Schrödinger picture alone. :class:`NoiseMPO` explains how to
             choose it.
+        error_estimate: ``"norm"`` or ``"doubled_bond"``, how
+            ``truncation_error`` is estimated, as in :class:`NoiseMPO`.
 
     Returns:
         A :class:`~mpstab.models.noise.NoisyExpectation` with ``stderr``
         zero and nothing sampled. ``operator_bond`` is the largest bond of
         either MPO and ``operator_fidelity`` the product of the squared-norm
-        fractions their truncations kept; ``truncation_error``, the sum of
-        the absolute coefficients times ``sqrt(1 - operator_fidelity)``,
-        estimates the bias the truncation leaves in the value.
+        fractions their truncations kept; ``truncation_error`` estimates the
+        bias the truncation leaves in the value.
 
     Raises:
         NotImplementedError: if the tensor-network engine cannot build density
             matrices
             (:meth:`~mpstab.engines.TensorNetworkEngine.density_operator`).
+        ValueError: on an unknown ``error_estimate``, or ``"doubled_bond"``
+            for a surrogate with no ``max_bond_dimension``.
 
     Example::
 
@@ -138,7 +165,9 @@ def noise_mpo_expectation(
         # The same value, the density matrix covering half of the chain:
         print(noise_mpo_expectation(compiled=compiled, observable="ZZ", split=0.5).mean)
     """
-    (result,) = noise_mpo_expectations(compiled, [observable], split=split)
+    (result,) = noise_mpo_expectations(
+        compiled, [observable], split=split, error_estimate=error_estimate
+    )
     return result
 
 
@@ -146,6 +175,7 @@ def noise_mpo_expectations(
     compiled: CompiledNoise,
     observables: Sequence[Observable],
     split: float = 0.0,
+    error_estimate: str = "norm",
 ) -> list[NoisyExpectation]:
     """
     :func:`noise_mpo_expectation` for several observables of one circuit,
@@ -175,12 +205,18 @@ def noise_mpo_expectations(
             :func:`~mpstab.hamiltonians.pauli_terms` accepts.
         split: fraction of the rotation chain the shared density matrix
             covers, as in :class:`NoiseMPO`.
+        error_estimate: ``"norm"`` or ``"doubled_bond"``, how
+            ``truncation_error`` is estimated, as in :class:`NoiseMPO`.
 
     Returns:
         One :class:`~mpstab.models.noise.NoisyExpectation` per observable, in
         order, as :func:`noise_mpo_expectation` gives it: its
         ``operator_fidelity`` and ``truncation_error`` count the truncations
         of the shared density matrix and of its own observable.
+
+    Raises:
+        ValueError: on an unknown ``error_estimate``, or ``"doubled_bond"``
+            for a surrogate with no ``max_bond_dimension``.
 
     Example::
 
@@ -207,7 +243,31 @@ def noise_mpo_expectations(
         )
         print([result.mean for result in each], [result.mean for result in shared])
     """
-    mpo_passes = _NoiseMPOPasses(compiled, list(observables))
+    if error_estimate not in ("norm", "doubled_bond"):
+        raise ValueError(
+            f"error_estimate={error_estimate!r}: use 'norm' or 'doubled_bond'."
+        )
+    if error_estimate == "doubled_bond" and compiled.hsmpo.max_bond_dimension is None:
+        raise ValueError(
+            "error_estimate='doubled_bond' doubles max_bond_dimension, which this "
+            "surrogate does not set."
+        )
+    results = _expectations_at_bond(compiled, observables, split, bond_factor=1)
+    if error_estimate == "doubled_bond":
+        doubled = _expectations_at_bond(compiled, observables, split, bond_factor=2)
+        results = [
+            replace(result, truncation_error=abs(result.mean - doubled_result.mean))
+            for result, doubled_result in zip(results, doubled)
+        ]
+    return results
+
+
+def _expectations_at_bond(compiled, observables, split, bond_factor):
+    """
+    :func:`noise_mpo_expectations` with the bond cap of the surrogate times
+    ``bond_factor``, and the ``"norm"`` estimate of the truncation error.
+    """
+    mpo_passes = _NoiseMPOPasses(compiled, list(observables), bond_factor)
     meeting_position = int(round(np.clip(split, 0.0, 1.0) * mpo_passes.n_rotations))
     density = mpo_passes.density_until(meeting_position)
     forward_fidelity = float(np.prod(mpo_passes.kept_squared_norm_fractions))
@@ -481,10 +541,15 @@ class _NoiseMPOPasses:
     ...), on the operators it hands back.
     """
 
-    def __init__(self, compiled, observables):
+    def __init__(self, compiled, observables, bond_factor: int = 1):
         self.hsmpo = compiled.hsmpo
         self.engine = self.hsmpo.tn_engine
-        self.max_bond_dimension = self.hsmpo.max_bond_dimension
+        # The surrogate's cap, times bond_factor for an error estimate.
+        self.max_bond_dimension = (
+            None
+            if self.hsmpo.max_bond_dimension is None
+            else bond_factor * self.hsmpo.max_bond_dimension
+        )
         n_qubits = compiled.nqubits
         # Each observable as (constant, {Pauli: coefficient}, [(dressed
         # Pauli, sign)]).

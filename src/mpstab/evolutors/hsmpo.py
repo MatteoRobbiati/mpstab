@@ -638,6 +638,7 @@ class HSMPO:
                 compiled,
                 [terms for _, terms in readout_observables],
                 split=method.split,
+                error_estimate=method.error_estimate,
             )
         elif isinstance(method, MonteCarloNoiseSampling):
             results = [
