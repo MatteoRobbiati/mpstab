@@ -2,7 +2,7 @@
 
 import time
 from dataclasses import MISSING, dataclass, fields, replace
-from typing import List, Tuple, Union
+from typing import List, Sequence, Tuple, Union
 
 import numpy as np
 from qibo import Circuit, gates
@@ -627,10 +627,11 @@ class HSMPO:
 
     def noisy_gradient(
         self,
-        observable: Observable,
-        noise,
+        observable: Observable = None,
+        noise=None,
         return_term_values: bool = False,
         return_value: bool = False,
+        observables: Sequence[Observable] = None,
     ):
         """
         Gradient of :meth:`noisy_expectation` with respect to every gate angle
@@ -640,8 +641,9 @@ class HSMPO:
 
         One forward pass of the noisy density matrix and one backward pass of
         the observable, both as MPOs capped at :attr:`max_bond_dimension`
-        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`, which also
-        shares the forward pass among several observables).
+        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`). With
+        ``observables``, all of them share the forward pass and each has its
+        own backward pass, which is cheaper than one call per observable.
 
         Args:
             observable: a Pauli string or any other format
@@ -652,14 +654,23 @@ class HSMPO:
                 (:attr:`~mpstab.models.noise.noise_mpo.NoiseGradient.term_values`).
             return_value: also return the noisy expectation value, which the
                 two passes compute anyway.
+            observables: several observables, each in any format
+                ``observable`` accepts, given instead of ``observable``. A
+                list of Pauli strings as ``observable`` is one observable,
+                their sum; as ``observables`` it is one observable per
+                string.
 
         Returns:
             A :class:`~mpstab.models.noise.noise_mpo.NoiseGradient`, or
-            ``(value, gradient)`` with ``return_value``. Its
-            ``gate_derivatives`` are keyed by the index of the gate in
-            ``ansatz.circuit.queue``, its ``event_derivatives`` and
-            ``removal_changes`` by the index of the event in
-            ``noise.events(ansatz.circuit)``.
+            ``(value, gradient)`` with ``return_value``; with ``observables``,
+            a list of them, in order. Its ``gate_derivatives`` are keyed by
+            the index of the gate in ``ansatz.circuit.queue``, its
+            ``event_derivatives`` and ``removal_changes`` by the index of the
+            event in ``noise.events(ansatz.circuit)``.
+
+        Raises:
+            ValueError: unless exactly one of ``observable`` and
+                ``observables`` is given, or without ``noise``.
 
         Example::
 
@@ -677,34 +688,51 @@ class HSMPO:
             changes = gradient.removal_changes
             worst = max(changes, key=lambda event: abs(changes[event]))
             print(value, events[worst], changes[worst])
+
+            # Several observables, sharing the forward pass:
+            gradients = HSMPO(ansatz).noisy_gradient(
+                observables=["ZIII", "ZZII", "XXII"], noise=noise_model
+            )
+            print([gradient.mean for gradient in gradients])
         """
         if self.frame != "full":
             raise ValueError(
                 "noisy_gradient places the noise on the circuit's gates, so it "
                 "needs clifford_frame='full'."
             )
-        constant, terms = noise.readout_observable(observable, self.nqubits)
+        observable_list = _one_or_many_observables(observable, observables, noise)
+        readout_observables = [
+            noise.readout_observable(one_observable, self.nqubits)
+            for one_observable in observable_list
+        ]
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
-        (gradient,) = noise_gradient(
-            compiled, [terms], return_term_values=return_term_values
+        gradients = noise_gradient(
+            compiled,
+            [terms for _, terms in readout_observables],
+            return_term_values=return_term_values,
         )
-        term_values = gradient.term_values
-        if return_term_values:
-            # Readout maps each Pauli term of the observable to a sum of
-            # subterms, whose noisy values the passes gave.
-            term_values = {}
-            for pauli in pauli_terms(observable, self.nqubits)[1]:
-                offset, subterms = noise.readout_observable({pauli: 1.0}, self.nqubits)
-                term_values[pauli] = offset + sum(
-                    coefficient * gradient.term_values[subterm]
-                    for subterm, coefficient in subterms.items()
-                )
-        gradient = replace(
-            gradient, mean=gradient.mean + constant, term_values=term_values
-        )
-        if return_value:
-            return gradient.mean, gradient
-        return gradient
+        results = []
+        for one_observable, (constant, _), gradient in zip(
+            observable_list, readout_observables, gradients
+        ):
+            term_values = gradient.term_values
+            if return_term_values:
+                # Readout maps each Pauli term of the observable to a sum of
+                # subterms, whose noisy values the passes gave.
+                term_values = {}
+                for pauli in pauli_terms(one_observable, self.nqubits)[1]:
+                    offset, subterms = noise.readout_observable(
+                        {pauli: 1.0}, self.nqubits
+                    )
+                    term_values[pauli] = offset + sum(
+                        coefficient * gradient.term_values[subterm]
+                        for subterm, coefficient in subterms.items()
+                    )
+            gradient = replace(
+                gradient, mean=gradient.mean + constant, term_values=term_values
+            )
+            results.append((gradient.mean, gradient) if return_value else gradient)
+        return results if observables is not None else results[0]
 
     def _evaluate_terms(self, terms: dict, backpropagated: list, state_mps) -> float:
         """
@@ -937,6 +965,27 @@ _EXACT_TOLERANCE = 1e-12
 #: Rounds a race of trial runs takes, each advancing every frame by this
 #: fraction of its rotations.
 _RACE_STEPS = 64
+
+
+def _one_or_many_observables(observable, observables, noise) -> list:
+    """
+    The observables of a noisy method as a list: ``[observable]``, or
+    ``observables``. Exactly one of the two must be given, and ``noise`` too.
+    """
+    if (observable is None) == (observables is None):
+        raise ValueError(
+            "Give either observable= or observables=, not both or neither."
+        )
+    if noise is None:
+        raise ValueError("noise= is missing: give a NoiseModel.")
+    if observables is None:
+        return [observable]
+    if isinstance(observables, (str, dict)):
+        raise ValueError(
+            "observables= takes a list of observables: for one observable use "
+            "observable=."
+        )
+    return list(observables)
 
 
 def _localize_cliffords(magic_gates, clifford_circuit):

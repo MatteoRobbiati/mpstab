@@ -1472,6 +1472,69 @@ def test_hsmpo_noisy_gradient_with_readout():
         assert gradient.term_values[pauli] == pytest.approx(alone, abs=1e-7)
 
 
+def test_hsmpo_noisy_gradient_of_several_observables():
+    ansatz = _kicked_ising()
+
+    def noise_with(angle):
+        return (
+            NoiseModel()
+            .add(CoherentError("ZZ", angle), gates.CNOT)
+            .add(DepolarizingError(0.01), gates.CNOT)
+            .add(ReadoutError(0.02, 0.05))
+        )
+
+    noise = noise_with(0.03)
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    # The last one is a single observable, the sum of its two strings.
+    observables = [OBSERVABLE, "ZZIII", ["IIIXZ", "XIIII"]]
+    results = hsmpo.noisy_gradient(
+        observables=observables,
+        noise=noise,
+        return_term_values=True,
+        return_value=True,
+    )
+    assert len(results) == len(observables)
+    coherent = [
+        index
+        for index, event in enumerate(noise.events(ansatz.circuit))
+        if isinstance(event, CoherentRotation)
+    ]
+
+    def exact(observable, angle):
+        model = noise_with(angle)
+        constant, terms = model.readout_observable(observable, 5)
+        return constant + _model_expectation_exact(model, ansatz.circuit, terms)
+
+    step = 1e-4
+    for observable, (value, gradient) in zip(observables, results):
+        alone_value, alone = hsmpo.noisy_gradient(
+            observable=observable,
+            noise=noise,
+            return_term_values=True,
+            return_value=True,
+        )
+        assert value == pytest.approx(alone_value, abs=1e-10)
+        assert gradient.gate_derivatives.keys() == alone.gate_derivatives.keys()
+        for gate, derivative in alone.gate_derivatives.items():
+            assert gradient.gate_derivatives[gate] == pytest.approx(
+                derivative, abs=1e-10
+            )
+        assert gradient.term_values == pytest.approx(alone.term_values, abs=1e-10)
+        # Against the exact density matrix, and its central differences in the
+        # angle of the ZZ error, shared by every CNOT.
+        assert value == pytest.approx(exact(observable, 0.03), abs=1e-10)
+        finite = (exact(observable, 0.03 + step) - exact(observable, 0.03 - step)) / (
+            2 * step
+        )
+        analytic = sum(gradient.event_derivatives.get(index, 0.0) for index in coherent)
+        assert analytic == pytest.approx(finite, rel=1e-6, abs=1e-9)
+
+    with pytest.raises(ValueError, match="either"):
+        hsmpo.noisy_gradient(observable="ZZIII", observables=["ZZIII"], noise=noise)
+    with pytest.raises(ValueError, match="list of observables"):
+        hsmpo.noisy_gradient(observables="ZZIII", noise=noise)
+
+
 # -- Gradients with respect to every noise parameter ------------------------------
 
 GRADIENT_OBSERVABLES = [OBSERVABLE, "ZZIII", "IIIXZ", {"IXYII": 0.5, "IIIIZ": -1.0}]
