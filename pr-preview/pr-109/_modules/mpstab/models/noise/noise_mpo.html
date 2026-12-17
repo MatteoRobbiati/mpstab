@@ -511,73 +511,7 @@
     <span class="n">removals</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>
     <span class="n">coefficients</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>
     <span class="n">operator_bond</span><span class="p">:</span> <span class="nb">int</span>
-    <span class="n">operator_fidelity</span><span class="p">:</span> <span class="nb">float</span>
-
-<div class="viewcode-block" id="NoiseGradient.derivative">
-<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.NoiseGradient.derivative">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">derivative</span><span class="p">(</span>
-        <span class="bp">self</span><span class="p">,</span> <span class="n">events</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">gates</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The change of :attr:`mean` along a change of the parameters, to first</span>
-<span class="sd">        order.</span>
-
-<span class="sd">        Args:</span>
-<span class="sd">            events: the change of each event&#39;s parameters, keyed and shaped</span>
-<span class="sd">                as :attr:`events`: a float for an angle, ``{P: d probs[P]}``</span>
-<span class="sd">                for a Pauli channel, ``{A: d chi[A, A], (A, B): d chi[A, B]}``</span>
-<span class="sd">                for a Kraus channel.</span>
-<span class="sd">            gates: the change of each gate angle, keyed as :attr:`gates`.</span>
-
-<span class="sd">        Returns:</span>
-<span class="sd">            The sum of each derivative times its change, ``Re(conj(g) d)``</span>
-<span class="sd">            for a complex entry ``g`` of ``chi``.</span>
-
-<span class="sd">        Example:</span>
-<span class="sd">            The derivative with respect to the rate of an amplitude damping,</span>
-<span class="sd">            from the change of its process matrix::</span>
-
-<span class="sd">                import numpy as np</span>
-<span class="sd">                from qibo import Circuit, gates</span>
-<span class="sd">                from mpstab import HSMPO</span>
-<span class="sd">                from mpstab.models.noise.compile import compile_noise</span>
-<span class="sd">                from mpstab.models.noise.events import KrausChannel</span>
-<span class="sd">                from mpstab.models.noise.noise_mpo import noise_gradient</span>
-
-<span class="sd">                def damping(gamma):</span>
-<span class="sd">                    kraus = (</span>
-<span class="sd">                        np.array([[1, 0], [0, np.sqrt(1 - gamma)]]),</span>
-<span class="sd">                        np.array([[0, np.sqrt(gamma)], [0, 0]]),</span>
-<span class="sd">                    )</span>
-<span class="sd">                    return KrausChannel(after_gate=0, qubits=(0,), kraus=kraus)</span>
-
-<span class="sd">                circuit = Circuit(1)</span>
-<span class="sd">                circuit.add(gates.RY(0, theta=0.4))</span>
-<span class="sd">                gamma, step = 0.05, 1e-6</span>
-<span class="sd">                compiled = compile_noise(HSMPO(circuit), [damping(gamma)])</span>
-<span class="sd">                (gradient,) = noise_gradient(compiled=compiled, observables=[&quot;Z&quot;])</span>
-<span class="sd">                plus, minus = damping(gamma + step).chi, damping(gamma - step).chi</span>
-<span class="sd">                change = {</span>
-<span class="sd">                    (a if a == b else (a, b)): (plus[a, b] - minus[a, b]) / (2 * step)</span>
-<span class="sd">                    for a, b in plus</span>
-<span class="sd">                    if a &lt; b or a == b != &quot;I&quot;</span>
-<span class="sd">                }</span>
-<span class="sd">                print(gradient.derivative(events={0: change}))</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">total</span> <span class="o">=</span> <span class="mf">0.0</span>
-        <span class="k">for</span> <span class="n">gate</span><span class="p">,</span> <span class="n">change</span> <span class="ow">in</span> <span class="p">(</span><span class="n">gates</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">total</span> <span class="o">+=</span> <span class="bp">self</span><span class="o">.</span><span class="n">gates</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">*</span> <span class="n">change</span>
-        <span class="k">for</span> <span class="n">event</span><span class="p">,</span> <span class="n">change</span> <span class="ow">in</span> <span class="p">(</span><span class="n">events</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">derivative</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">events</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">event</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">derivative</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">continue</span>
-            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">change</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
-                <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">delta</span> <span class="ow">in</span> <span class="n">change</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                    <span class="n">total</span> <span class="o">+=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">conj</span><span class="p">(</span><span class="n">derivative</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))</span> <span class="o">*</span> <span class="n">delta</span><span class="p">))</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">total</span> <span class="o">+=</span> <span class="n">derivative</span> <span class="o">*</span> <span class="n">change</span>
-        <span class="k">return</span> <span class="n">total</span></div>
-</div>
+    <span class="n">operator_fidelity</span><span class="p">:</span> <span class="nb">float</span></div>
 
 
 
