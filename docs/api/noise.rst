@@ -66,9 +66,11 @@ the circuit: check its ``truncation_error`` before relying on it.
 
 :meth:`~mpstab.HSMPO.noisy_gradient` gives, from the same matrix product
 operators, the derivative with respect to every gate angle and every noise
-parameter, and the change when each error is removed. With
-``observables=[...]`` several observables of one circuit share the forward
-pass of the density matrix, and each has its own backward pass.
+parameter, and the change when each error is removed. Its ``observable=``
+is one observable, in any format, sums of Pauli strings included. Its
+``observables=`` is a list of Pauli strings, such as ``["ZIIZ", "XIIX"]``, and
+gives one gradient per string: the strings share the forward pass of the
+density matrix, and each has its own backward pass.
 
 For the Monte Carlo method, a Pauli fault pulled into the Clifford frame leaves
 the tableau unchanged: it
@@ -160,7 +162,7 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
     print(gradient.gate_derivatives, gradient.event_derivatives)
     print(gradient.removal_changes)
 
-    # Several observables, sharing the forward pass:
+    # One gradient per Pauli string, sharing the forward pass:
     gradients = surrogate.noisy_gradient(observables=["ZIIZ", "XIIX"], noise=noise)
     print([gradient.mean for gradient in gradients])
 
