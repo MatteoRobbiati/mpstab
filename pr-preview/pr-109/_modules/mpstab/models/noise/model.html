@@ -1058,8 +1058,10 @@
 
 <span class="sd">        hs = HSMPO(KickedIsing(nqubits=4, n_steps=1, theta_h=0.7))</span>
 <span class="sd">        ideal = hs.expectation(&quot;ZIIZ&quot;)</span>
-<span class="sd">        noisy = hs.noisy_expectation(observable=&quot;ZIIZ&quot;, noise=noise)</span>
-<span class="sd">        print(f&quot;{ideal:+.4f} -&gt; {noisy.mean:+.4f} +- {noisy.total_error:.4f}&quot;)</span>
+<span class="sd">        noisy, error = hs.noisy_expectation(</span>
+<span class="sd">            observable=&quot;ZIIZ&quot;, noise=noise, return_error=True</span>
+<span class="sd">        )</span>
+<span class="sd">        print(f&quot;{ideal:+.4f} -&gt; {noisy:+.4f} +- {error:.4f}&quot;)</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">rules</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">_Rule</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>

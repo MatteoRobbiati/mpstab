@@ -354,7 +354,7 @@
 <span class="sd">            seed=0,</span>
 <span class="sd">        )</span>
 <span class="sd">        noisy = HSMPO(ansatz).noisy_expectation(observable=&quot;ZZII&quot;, noise=noise_model)</span>
-<span class="sd">        mitigated = noise_map(noisy.mean)</span>
+<span class="sd">        mitigated = noise_map(noisy)</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        ansatz: the circuit to mitigate.</span>

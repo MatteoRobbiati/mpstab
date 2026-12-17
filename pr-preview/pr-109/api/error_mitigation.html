@@ -448,7 +448,7 @@ quantum-circuit data</em>, <a class="reference external" href="https://arxiv.org
     <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="n">noisy</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">)</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZZII&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span><span class="p">)</span>
-<span class="n">mitigated</span> <span class="o">=</span> <span class="n">noise_map</span><span class="p">(</span><span class="n">noisy</span><span class="o">.</span><span class="n">mean</span><span class="p">)</span>
+<span class="n">mitigated</span> <span class="o">=</span> <span class="n">noise_map</span><span class="p">(</span><span class="n">noisy</span><span class="p">)</span>
 </pre></div>
 </div>
 <dl class="field-list simple">

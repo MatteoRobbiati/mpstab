@@ -841,28 +841,30 @@
         <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
         <span class="n">noise</span><span class="p">,</span>
         <span class="n">method</span><span class="p">:</span> <span class="n">NoiseMPO</span> <span class="o">|</span> <span class="n">MonteCarloNoiseSampling</span> <span class="o">=</span> <span class="n">NoiseMPO</span><span class="p">(),</span>
+        <span class="n">return_error</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        Expectation value of ``observable`` on the circuit with ``noise``.</span>
+<span class="sd">        Expectation value of ``observable`` on the circuit with ``noise``, the</span>
+<span class="sd">        noisy counterpart of :meth:`expectation`.</span>
 
 <span class="sd">        Two methods, each with its own options:</span>
 
 <span class="sd">        - :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every</span>
 <span class="sd">          gate and every noise channel exactly to matrix product operators.</span>
 <span class="sd">          It is deterministic; its only error is their truncation to</span>
-<span class="sd">          :attr:`max_bond_dimension`, estimated by ``truncation_error``. Its</span>
-<span class="sd">          ``split`` sets where the observable, carried backward, meets the</span>
-<span class="sd">          density matrix, carried forward: ``0`` carries the observable alone</span>
-<span class="sd">          and is the safe default, ``0.5`` can need a smaller bond on deep</span>
-<span class="sd">          circuits (see :class:`~mpstab.models.noise.NoiseMPO`).</span>
+<span class="sd">          :attr:`max_bond_dimension`. Its ``split`` sets where the</span>
+<span class="sd">          observable, carried backward, meets the density matrix, carried</span>
+<span class="sd">          forward: ``0`` carries the observable alone and is the safe</span>
+<span class="sd">          default, ``0.5`` can need a smaller bond on deep circuits (see</span>
+<span class="sd">          :class:`~mpstab.models.noise.NoiseMPO`).</span>
 <span class="sd">        - :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over</span>
 <span class="sd">          realizations of the noise: each set of Pauli faults only flips the</span>
 <span class="sd">          signs of some dressed-rotation angles, so the noisy value is an</span>
 <span class="sd">          average of noiseless HSMPO values, those with zero and one fault</span>
-<span class="sd">          summed exactly and those with more sampled. Its error is the</span>
-<span class="sd">          statistical ``stderr``. A general channel, such as amplitude</span>
-<span class="sd">          damping, adds transition amplitudes between two sign patterns, one</span>
-<span class="sd">          for the ket and one for the bra.</span>
+<span class="sd">          summed exactly and those with more sampled. Its error is mostly</span>
+<span class="sd">          statistical. A general channel, such as amplitude damping, adds</span>
+<span class="sd">          transition amplitudes between two sign patterns, one for the ket</span>
+<span class="sd">          and one for the bra.</span>
 
 <span class="sd">        Both keep only the rotations and errors in the observable&#39;s light</span>
 <span class="sd">        cone, which is exact, and fold readout errors into the observable&#39;s</span>
@@ -875,12 +877,17 @@
 <span class="sd">            method: :class:`~mpstab.models.noise.NoiseMPO` or</span>
 <span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, with</span>
 <span class="sd">                the options of that method.</span>
+<span class="sd">            return_error: also return the estimated error of the value: the</span>
+<span class="sd">                truncation error of the MPOs and, with</span>
+<span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, the</span>
+<span class="sd">                statistical standard error, in quadrature.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            :class:`~mpstab.models.noise.NoisyExpectation`, with the value in</span>
-<span class="sd">            ``mean`` and the error to compare against in ``total_error``: the</span>
-<span class="sd">            statistical ``stderr`` and the ``truncation_error`` of the MPOs in</span>
-<span class="sd">            quadrature.</span>
+<span class="sd">            The noisy expectation value, or ``(value, error)`` with</span>
+<span class="sd">            ``return_error``. The full report of each method, with the</span>
+<span class="sd">            statistical and truncation errors apart, comes from</span>
+<span class="sd">            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and</span>
+<span class="sd">            :func:`~mpstab.models.noise.mc_noise_estimator.noisy_expectation`.</span>
 
 <span class="sd">        Example::</span>
 
@@ -896,15 +903,14 @@
 <span class="sd">            hs = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))</span>
 <span class="sd">            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)</span>
 
-<span class="sd">            result = hs.noisy_expectation(observable=&quot;ZIIZ&quot;, noise=noise_model)</span>
-<span class="sd">            print(result.mean, result.total_error)</span>
+<span class="sd">            value = hs.noisy_expectation(observable=&quot;ZIIZ&quot;, noise=noise_model)</span>
 
-<span class="sd">            result = hs.noisy_expectation(</span>
+<span class="sd">            value, error = hs.noisy_expectation(</span>
 <span class="sd">                observable=&quot;ZIIZ&quot;,</span>
 <span class="sd">                noise=noise_model,</span>
 <span class="sd">                method=MonteCarloNoiseSampling(n_samples=2000, seed=1),</span>
+<span class="sd">                return_error=True,</span>
 <span class="sd">            )</span>
-<span class="sd">            print(result.mean, result.stderr)</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -929,7 +935,10 @@
             <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;method=</span><span class="si">{</span><span class="n">method</span><span class="si">!r}</span><span class="s2">: use NoiseMPO(...) or MonteCarloNoiseSampling(...).&quot;</span>
             <span class="p">)</span>
-        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">)</span></div>
+        <span class="n">value</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span>
+        <span class="k">if</span> <span class="n">return_error</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">value</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">total_error</span>
+        <span class="k">return</span> <span class="n">value</span></div>
 
 
 <div class="viewcode-block" id="HSMPO.noisy_gradient">

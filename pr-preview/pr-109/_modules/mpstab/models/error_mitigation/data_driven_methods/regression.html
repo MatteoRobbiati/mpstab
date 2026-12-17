@@ -409,12 +409,13 @@
 <span class="sd">        amplification: ``&quot;scale&quot;`` or ``&quot;fold&quot;``, as in</span>
 <span class="sd">            :func:`~mpstab.models.error_mitigation.vncdr`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">_noisy_result</span><span class="p">(</span><span class="n">hsmpo</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">level</span><span class="p">,</span> <span class="n">amplification</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">)</span></div>
+    <span class="n">value</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">_noisy_result</span><span class="p">(</span><span class="n">hsmpo</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">level</span><span class="p">,</span> <span class="n">amplification</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">value</span><span class="p">)</span></div>
 
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_noisy_result</span><span class="p">(</span><span class="n">hsmpo</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="n">level</span><span class="p">,</span> <span class="n">amplification</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;:func:`noisy_value`, as the full :class:`~mpstab.models.noise.NoisyExpectation`.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;:func:`noisy_value` and its estimated error.&quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">amplification</span> <span class="o">==</span> <span class="s2">&quot;fold&quot;</span> <span class="ow">and</span> <span class="n">level</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
         <span class="n">hsmpo</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span>
             <span class="n">fold_circuit</span><span class="p">(</span><span class="n">hsmpo</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">,</span> <span class="n">level</span><span class="p">),</span>
@@ -429,7 +430,7 @@
             <span class="sa">f</span><span class="s2">&quot;Unknown amplification </span><span class="si">{</span><span class="n">amplification</span><span class="si">!r}</span><span class="s2">, expected &#39;scale&#39; or &#39;fold&#39;.&quot;</span>
         <span class="p">)</span>
     <span class="k">return</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
-        <span class="n">observable</span><span class="o">=</span><span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">NoiseMPO</span><span class="p">()</span>
+        <span class="n">observable</span><span class="o">=</span><span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">NoiseMPO</span><span class="p">(),</span> <span class="n">return_error</span><span class="o">=</span><span class="kc">True</span>
     <span class="p">)</span>
 
 
@@ -513,11 +514,11 @@
     <span class="n">noisy</span><span class="p">,</span> <span class="n">error</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">level</span> <span class="ow">in</span> <span class="n">levels</span> <span class="ow">or</span> <span class="p">(</span><span class="kc">None</span><span class="p">,):</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">noise</span><span class="p">,</span> <span class="n">NoiseModel</span><span class="p">):</span>
-            <span class="n">result</span> <span class="o">=</span> <span class="n">_noisy_result</span><span class="p">(</span>
+            <span class="n">value</span><span class="p">,</span> <span class="n">value_error</span> <span class="o">=</span> <span class="n">_noisy_result</span><span class="p">(</span>
                 <span class="n">hsmpo</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">noise</span><span class="p">,</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">level</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">level</span><span class="p">,</span> <span class="n">amplification</span>
             <span class="p">)</span>
-            <span class="n">noisy</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">mean</span><span class="p">))</span>
-            <span class="n">error</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">total_error</span><span class="p">))</span>
+            <span class="n">noisy</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">value</span><span class="p">))</span>
+            <span class="n">error</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">value_error</span><span class="p">))</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">full</span> <span class="o">=</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">initial_state</span> <span class="o">+</span> <span class="n">hsmpo</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span>
             <span class="n">value</span> <span class="o">=</span> <span class="n">noise</span><span class="p">(</span><span class="n">full</span><span class="p">)</span> <span class="k">if</span> <span class="n">level</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">noise</span><span class="p">(</span><span class="n">full</span><span class="p">,</span> <span class="n">level</span><span class="p">)</span>
