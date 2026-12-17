@@ -615,7 +615,6 @@ class HSMPO:
                 seed=method.seed,
                 target_stderr=method.target_stderr,
                 n_workers=method.n_workers,
-                first_order=method.first_order,
             )
         else:
             raise TypeError(

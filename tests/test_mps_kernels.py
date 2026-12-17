@@ -483,23 +483,39 @@ def test_pauli_sum_operator_compresses():
 
 
 @pytest.mark.parametrize("n_sites", [1, 3, 6])
-def test_operator_sandwiches_match_dense(n_sites):
+def test_operator_expectation_matches_dense(n_sites):
     sites = _random_sites(n_sites)
     psi = _dense(sites)
     paulis = _random_paulis(5, n_sites)
     weights = RNG.normal(size=len(paulis))
     operator, _ = kernels.pauli_sum_operator(paulis, weights, None, 0.0)
     hamiltonian = sum(w * pauli_matrix(p) for p, w in zip(paulis, weights))
-    pairs = list(zip(_random_paulis(8, n_sites), _random_paulis(8, n_sites)))
-    pairs += [("I" * n_sites,) * 2, (paulis[0],) * 2]
-    values = kernels.operator_sandwiches(sites, operator, pairs)
-    expected = [
-        psi.conj() @ pauli_matrix(b) @ hamiltonian @ pauli_matrix(a) @ psi
-        for a, b in pairs
-    ]
-    np.testing.assert_allclose(values, expected, atol=1e-10)
     assert kernels.operator_expectation(sites, operator) == pytest.approx(
         psi.conj() @ hamiltonian @ psi
+    )
+
+
+@pytest.mark.parametrize("n_sites", [1, 3, 6])
+def test_pauli_pair_traces_match_dense(n_sites):
+    """Tr(X A Y B) for Pauli pairs, against dense matrices."""
+    operator_a, _ = kernels.pauli_sum_operator(
+        _random_paulis(4, n_sites), RNG.normal(size=4), None, 0.0
+    )
+    operator_b, _ = kernels.pauli_sum_operator(
+        _random_paulis(5, n_sites), RNG.normal(size=5), None, 0.0
+    )
+    matrix_a = _dense_operator(operator_a, n_sites)
+    matrix_b = _dense_operator(operator_b, n_sites)
+    pairs = list(zip(_random_paulis(8, n_sites), _random_paulis(8, n_sites)))
+    pairs += [("I" * n_sites,) * 2]
+    values = kernels.pauli_pair_traces(operator_a, operator_b, pairs)
+    expected = [
+        np.trace(pauli_matrix(x) @ matrix_a @ pauli_matrix(y) @ matrix_b)
+        for x, y in pairs
+    ]
+    np.testing.assert_allclose(values, expected, atol=1e-10)
+    assert values[-1] == pytest.approx(
+        kernels.operator_trace_product(operator_a, operator_b)
     )
 
 

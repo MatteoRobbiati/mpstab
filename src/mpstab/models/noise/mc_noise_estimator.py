@@ -43,7 +43,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from mpstab.engines.tensor_networks._core import kernels
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.noise.compile import CompiledNoise
 from mpstab.pauli import POWERS_OF_I, multiply_codes, pauli_codes, pauli_labels
@@ -73,19 +72,12 @@ class MonteCarloNoiseSampling:
         n_workers: processes evaluating the realizations in parallel. The
             result does not depend on it; each extra process costs about a
             second to start, so use it for large runs.
-        first_order: how the realizations with one fault are evaluated.
-            ``"replay"`` re-evolves the chain after each fault, which is cheap
-            for few noise locations; ``"adjoint"`` takes them all from one
-            forward pass of the state and one backward pass of the observable
-            as an MPO, which scales with the number of locations plus
-            rotations instead of their product.
     """
 
     n_samples: int = 1000
     seed: int | None = None
     target_stderr: float | None = None
     n_workers: int = 1
-    first_order: str = "replay"
 
 
 @dataclass
@@ -111,12 +103,12 @@ class NoisyExpectation:
         n_samples: configurations sampled for the ``k >= 2`` stratum.
         n_transitions: transition amplitudes evaluated for coherences, exact
             and sampled.
-        operator_bond: largest bond dimension of the Heisenberg-evolved
-            observable, with ``first_order="adjoint"``; ``0`` otherwise.
-        operator_fidelity: squared Frobenius norm of that operator after the
-            backward pass over the one it started from. Conjugation by a
-            rotation preserves it, so only truncation lowers it; ``nan``
-            without a backward pass.
+        operator_bond: largest bond dimension of the MPOs of
+            :class:`~mpstab.models.noise.noise_mpo.NoiseMPO`; ``0`` for the
+            Monte Carlo estimate.
+        operator_fidelity: product of the squared-norm fractions the
+            truncations of those MPOs kept; ``nan`` for the Monte Carlo
+            estimate.
         variance_reduction: variance of the ``k >= 2`` samples over that of
             their residuals after the control variates; ``1`` when nothing is
             sampled.
@@ -159,7 +151,6 @@ def monte_carlo_expectation(
     seed: int | None = None,
     target_stderr: float | None = None,
     n_workers: int = 1,
-    first_order: str = "replay",
 ) -> NoisyExpectation:
     """
     Expectation value of ``observable`` on the noisy circuit, by
@@ -187,18 +178,6 @@ def monte_carlo_expectation(
             (:attr:`~mpstab.engines.TensorNetworkEngine.process_start_method`):
             ``"spawn"`` for a GPU engine, which needs the calling script's
             ``if __name__ == "__main__":`` guard.
-        first_order: how the ``k = 1`` stratum is evaluated. ``"replay"``
-            re-evolves the chain from the fault's position for every fault
-            pattern, ``O(L R)`` rotations for ``L`` locations and ``R``
-            rotations. ``"adjoint"`` evolves the state forward once, keeping
-            it at every location, and the dressed observable backward once as
-            an MPO, ``H_t = T_t^dag O T_t`` with ``T_t`` the rest of the chain;
-            a fault ``P'`` at position ``t`` is then ``<psi_t| P' H_t P'
-            |psi_t>`` and a coherence ``<psi_t| B' H_t A' |psi_t>``, which is
-            ``O(L + R)``, with the observable capped at the surrogate's
-            ``max_bond_dimension``. It needs an engine with a site view and
-            falls back to ``"replay"`` otherwise. The two agree up to
-            truncation.
 
     Returns:
         The :class:`NoisyExpectation`. ``stratum_weights`` count only the
@@ -241,14 +220,6 @@ def monte_carlo_expectation(
 
     null, order_one, coherence_one, tails, weights = _strata(compiled)
 
-    if first_order not in ("replay", "adjoint"):
-        raise ValueError(f"first_order={first_order!r}: use 'replay' or 'adjoint'.")
-    adjoint = (
-        first_order == "adjoint"
-        and compiled.hsmpo.tn_engine.has_site_view
-        and compiled.location_position is not None
-    )
-
     n_rotations, n_terms = len(compiled.generators), len(terms)
     n_faults = len(compiled.fault_probs)
     n_coherences = len(compiled.coherence_weights)
@@ -263,8 +234,7 @@ def monte_carlo_expectation(
         samples = _Samples.empty(n_rotations, n_terms)
 
     # One pass of the chains for the noiseless pattern, each single fault and
-    # coherence (unless the backward pass gives them) and the first samples.
-    single = slice(0, 0) if adjoint else slice(None)
+    # coherence, and the first samples.
     first_jobs = [
         (
             compiled.ket_flips[c],
@@ -272,7 +242,7 @@ def monte_carlo_expectation(
             [compiled.coherence_ket[c]],
             [compiled.coherence_bra[c]],
         )
-        for c in range(0 if adjoint else n_coherences)
+        for c in range(n_coherences)
     ]
     patterns, observable_patterns, jobs = _sample_rows(samples)
     outcomes, transitions, fidelities = _evaluate(
@@ -281,28 +251,20 @@ def monte_carlo_expectation(
         coefficients,
         constant,
         n_workers,
-        np.vstack([np.zeros((1, n_rotations), bool), compiled.flips[single], patterns]),
+        np.vstack([np.zeros((1, n_rotations), bool), compiled.flips, patterns]),
         np.vstack(
-            [
-                np.zeros((1, n_terms), bool),
-                observable_flips[single],
-                observable_patterns,
-            ]
+            [np.zeros((1, n_terms), bool), observable_flips, observable_patterns]
         ),
         first_jobs + jobs,
     )
     noiseless = outcomes[0]
-    lead = 1 + (0 if adjoint else n_faults)
-    backward = {}
-    if adjoint:
-        fault_values, coherence_values, backward = _first_order_values(
-            compiled, dressed, coefficients, constant
-        )
-    else:
-        fault_values = outcomes[1:lead]
-        coherence_values = transitions[:n_coherences]
-    sampled = _sampled_values(samples, outcomes[lead:], transitions[len(first_jobs) :])
-    n_transitions = len(first_jobs) + len(jobs) + (n_coherences if adjoint else 0)
+    # outcomes: the noiseless pattern, one per single fault, then the samples.
+    fault_values = outcomes[1 : 1 + n_faults]
+    coherence_values = transitions[:n_coherences]
+    sampled = _sampled_values(
+        samples, outcomes[1 + n_faults :], transitions[len(first_jobs) :]
+    )
+    n_transitions = len(first_jobs) + len(jobs)
 
     mean = weights[0] * noiseless + order_one @ fault_values
     mean += float(np.real(coherence_one @ coherence_values))
@@ -361,7 +323,6 @@ def monte_carlo_expectation(
         n_samples=len(sampled) if sampling else 0,
         n_transitions=n_transitions,
         variance_reduction=float(reduction),
-        **backward,
     )
 
 
@@ -424,88 +385,6 @@ def _sampled_values(samples: _Samples, outcomes, transitions) -> np.ndarray:
     sampled[~samples.coherent] = outcomes
     sampled[samples.coherent] = np.real(samples.phase[samples.coherent] * transitions)
     return sampled
-
-
-def _first_order_values(compiled, dressed, coefficients, constant):
-    """
-    The ``k = 1`` stratum by one forward and one backward pass.
-
-    The state is evolved along the chain once, keeping a checkpoint at every
-    position with a location (a shallow copy, as the kernels replace site
-    arrays rather than write into them). The dressed observable, its constant
-    included, is then built as an MPO and conjugated backward by each
-    rotation, ``H_t = R_t^dag H_{t+1} R_t``; at each position the faults and
-    coherences there are contracted with it,
-    :func:`~mpstab.engines.tensor_networks._core.kernels.operator_sandwiches`.
-
-    Returns:
-        ``(fault values, coherence values, backward)``: the outcome of each
-        fault, the transition amplitude of each coherence and the
-        :class:`NoisyExpectation` fields of the backward pass.
-    """
-    hsmpo = compiled.hsmpo
-    engine = hsmpo.tn_engine
-    linalg, cutoff = engine.linalg, engine.truncation_cutoff
-    n = compiled.nqubits
-    operator_bond = hsmpo.max_bond_dimension
-    fault_position = compiled.location_position[compiled.fault_location]
-    coherence_position = compiled.location_position[compiled.coherence_location]
-    needed = set(fault_position.tolist()) | set(coherence_position.tolist())
-    fault_values = np.zeros(len(compiled.fault_probs))
-    coherence_values = np.zeros(len(compiled.coherence_weights), dtype=complex)
-    if not needed:
-        return fault_values, coherence_values, {}
-    earliest = min(needed)
-
-    arrays, center = engine.site_arrays(hsmpo.initial_mps())
-    checkpoints = {0: list(arrays)} if 0 in needed else {}
-    for j, (generator, angle) in enumerate(zip(compiled.generators, compiled.angles)):
-        center = kernels.pauli_rotation(
-            arrays, center, generator, angle, hsmpo.max_bond_dimension, cutoff, linalg
-        )
-        if j + 1 in needed:
-            checkpoints[j + 1] = list(arrays)
-
-    paulis = [pauli for pauli, _ in dressed] + ["I" * n]
-    weights = np.append(
-        coefficients * np.array([sign for _, sign in dressed], dtype=float), constant
-    )
-    operator, operator_center = kernels.pauli_sum_operator(
-        paulis, weights, operator_bond, cutoff, linalg
-    )
-    initial_norm = kernels.squared_norm(operator, operator_center, linalg)
-    largest = max(site.shape[2] for site in operator)
-
-    for t in range(len(compiled.generators), -1, -1):
-        if t in checkpoints:
-            faults = np.flatnonzero(fault_position == t)
-            coherences = np.flatnonzero(coherence_position == t)
-            pairs = [(compiled.fault_paulis[f],) * 2 for f in faults] + [
-                (compiled.coherence_ket[c], compiled.coherence_bra[c])
-                for c in coherences
-            ]
-            values = kernels.operator_sandwiches(
-                checkpoints.pop(t), operator, pairs, linalg
-            )
-            fault_values[faults] = values[: len(faults)].real
-            coherence_values[coherences] = values[len(faults) :]
-        if t > earliest:
-            operator_center = kernels.operator_conjugation(
-                operator,
-                operator_center,
-                compiled.generators[t - 1],
-                float(compiled.angles[t - 1]),
-                operator_bond,
-                cutoff,
-                linalg,
-            )
-            largest = max(largest, max(site.shape[2] for site in operator))
-    final_norm = kernels.squared_norm(operator, operator_center, linalg)
-    backward = {
-        "operator_bond": int(largest),
-        "operator_fidelity": final_norm / initial_norm if initial_norm else 1.0,
-    }
-    return fault_values, coherence_values, backward
 
 
 #: Samples drawn before the variance is estimated, with ``target_stderr``.

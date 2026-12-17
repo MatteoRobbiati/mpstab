@@ -420,7 +420,7 @@ def _docstring_examples():
     objects += [HSMPO.noisy_expectation, HSMPO.noisy_gradient]
     objects += [noise_gradient, NoiseGradient.derivative]
     objects += [CompiledNoise.fold_observable_faults]
-    objects += [kernels.operator_channel, kernels.operator_sandwiches]
+    objects += [kernels.operator_channel]
     objects += [kernels.operator_trace_product]
     objects += [PauliChannel, CoherentRotation, KrausChannel]
     objects += [anticommutation, pauli_light_cone]
@@ -1117,31 +1117,12 @@ def test_folding_matches_density_matrix(kind):
     assert abs(value - exact) <= 4 * error + 1e-10
 
 
-# -- First-order stratum by a forward and a backward pass --------------------------
-
-
-@pytest.mark.parametrize("kind", list(_noise_models()))
-def test_adjoint_first_order_matches_replay_and_density_matrix(kind):
-    """Same samples, same k = 1 values: the two paths agree to rounding."""
-    ansatz = _kicked_ising()
-    noise = _noise_models()[kind]
-    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
-    replay = monte_carlo_expectation_from_noise_model(
-        hsmpo, OBSERVABLE, noise, n_samples=2000, seed=16
-    )
-    adjoint = monte_carlo_expectation_from_noise_model(
-        hsmpo, OBSERVABLE, noise, n_samples=2000, seed=16, first_order="adjoint"
-    )
-    assert adjoint.mean == pytest.approx(replay.mean, abs=1e-10)
-    assert adjoint.stderr == pytest.approx(replay.stderr, abs=1e-12)
-    assert adjoint.n_patterns <= replay.n_patterns
-    assert adjoint.operator_fidelity == pytest.approx(1.0, abs=1e-10)
-    exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
-    assert abs(adjoint.mean - exact) <= 4 * adjoint.stderr + 1e-10
+# -- Exact strata ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("make_ansatz", ANSATZE)
-def test_adjoint_single_kraus_location_is_exact(make_ansatz):
+def test_single_kraus_location_is_exact(make_ansatz):
+    """With one location there is nothing to sample: the estimate is exact."""
     circuit = make_ansatz().circuit
     hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0))
     observable = dict(OBSERVABLE, IIIII=0.2, IIIIZ=0.5)
@@ -1157,67 +1138,20 @@ def test_adjoint_single_kraus_location_is_exact(make_ansatz):
     ]
     for event in events:
         compiled = compile_noise(hsmpo, [event])
-        result = monte_carlo_expectation(compiled, observable, first_order="adjoint")
-        assert result.n_patterns == 1
+        result = monte_carlo_expectation(compiled, observable)
         exact = _events_exact(circuit, [event], observable)
         assert result.mean == pytest.approx(exact, abs=1e-10)
 
 
-def test_adjoint_with_fold_and_coherent_errors():
+def test_fold_and_coherent_errors_match_density_matrix():
     ansatz = _hardware_efficient()
     events = _coherent(ansatz.circuit, np.random.default_rng(18))
     events += _correlated(ansatz.circuit, np.random.default_rng(19))
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
     compiled = compile_noise(hsmpo, events)
-    options = dict(n_samples=1500, seed=20)
-    replay = monte_carlo_expectation(compiled, OBSERVABLE, **options)
-    adjoint = monte_carlo_expectation(
-        compiled, OBSERVABLE, first_order="adjoint", **options
-    )
-    assert adjoint.mean == pytest.approx(replay.mean, abs=1e-10)
+    result = monte_carlo_expectation(compiled, OBSERVABLE, n_samples=1500, seed=20)
     exact = _exact_expectation(ansatz.circuit, events, OBSERVABLE)
-    assert abs(adjoint.mean - exact) <= 4 * adjoint.stderr + 1e-10
-
-
-def test_adjoint_operator_bond_cap():
-    """The backward-evolved observable is capped at max_bond_dimension."""
-    ansatz = KickedIsing(nqubits=6, n_steps=3, theta_h=0.8, theta_z=0.3, theta_j=0.4)
-    noise = NoiseModel().add(DepolarizingError(0.01))
-    observable = {"I" * q + "Z" + "I" * (5 - q): 1.0 for q in range(6)}
-    adjoint = dict(n_samples=0, first_order="adjoint")
-    engine = QuimbEngine(svd_cutoff=0.0)
-    hsmpo = HSMPO(ansatz, tn_engine=engine)
-    full = monte_carlo_expectation_from_noise_model(hsmpo, observable, noise, **adjoint)
-    capped = monte_carlo_expectation_from_noise_model(
-        HSMPO(ansatz, max_bond_dimension=4, tn_engine=engine),
-        observable,
-        noise,
-        **adjoint,
-    )
-    assert full.operator_bond > 4 and full.operator_fidelity == pytest.approx(1.0)
-    assert capped.operator_bond == 4 and capped.operator_fidelity < 1.0
-    replay = monte_carlo_expectation_from_noise_model(
-        hsmpo, observable, noise, n_samples=0
-    )
-    assert full.mean == pytest.approx(replay.mean, abs=1e-10)
-
-
-def test_adjoint_falls_back_without_a_site_view():
-    ansatz = _kicked_ising()
-    noise = NoiseModel().add(DepolarizingError(0.01))
-    hsmpo = HSMPO(ansatz, tn_engine=NativeTensorNetworkEngine())
-    replay = monte_carlo_expectation_from_noise_model(
-        hsmpo, OBSERVABLE, noise, n_samples=200, seed=21
-    )
-    adjoint = monte_carlo_expectation_from_noise_model(
-        hsmpo, OBSERVABLE, noise, n_samples=200, seed=21, first_order="adjoint"
-    )
-    assert adjoint.mean == replay.mean
-    assert np.isnan(adjoint.operator_fidelity)
-    with pytest.raises(ValueError, match="first_order"):
-        hsmpo.noisy_expectation(
-            OBSERVABLE, noise, method=MonteCarloNoiseSampling(first_order="backward")
-        )
+    assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
 
 
 # -- Control variates and sample allocation for k >= 2 ----------------------------
@@ -1286,7 +1220,7 @@ def test_control_variates_match_density_matrix(kind):
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
     exact = _model_expectation_exact(noise, ansatz.circuit, OBSERVABLE)
     result = monte_carlo_expectation_from_noise_model(
-        hsmpo, OBSERVABLE, noise, n_samples=2000, seed=23, first_order="adjoint"
+        hsmpo, OBSERVABLE, noise, n_samples=2000, seed=23
     )
     assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
     # The residuals vary less than the samples themselves.
