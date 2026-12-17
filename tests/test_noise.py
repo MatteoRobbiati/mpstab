@@ -768,8 +768,8 @@ def test_depolarizing_from_average_gate_fidelity(nqubits):
     assert (dimension * entanglement_fidelity + 1) / (dimension + 1) == pytest.approx(
         fidelity, abs=1e-12
     )
-    # The ends of the range: no error, and the completely depolarizing
-    # channel, which leaves I / d whatever the input.
+    # The ends of the range: no error, and lam = d^2 / (d^2 - 1), the channel
+    # with no weight on the identity.
     assert DepolarizingError.from_average_gate_fidelity(
         fidelity=1.0, nqubits=nqubits
     ).lam == pytest.approx(0.0, abs=1e-15)

@@ -124,8 +124,9 @@ class DepolarizingError:
         add it only to gates on ``nqubits`` qubits.
 
         Args:
-            fidelity: average gate fidelity, in ``[1 / (d + 1), 1]``; the lower
-                end is the completely depolarizing channel.
+            fidelity: average gate fidelity, in ``[1 / (d + 1), 1]``. ``F = 1 / d``
+                is the completely depolarizing channel; below it the identity
+                gets less weight than each other Pauli, and none at ``1 / (d + 1)``.
             nqubits: number of qubits of the gate.
 
         Returns:
