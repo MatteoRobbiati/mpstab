@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 from qibo import gates
 
-from mpstab import CoherentError, DepolarizingError, NoiseModel, ReadoutError
+from mpstab import HSMPO, CoherentError, DepolarizingError, NoiseModel, ReadoutError
+from mpstab.engines import QuimbEngine
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
@@ -40,13 +41,27 @@ def test_many_observables_tutorial(capsys):
     assert rule_values[2] == pytest.approx(
         0.5 * rule_values[0] - rule_values[1], abs=1e-10
     )
-    # The column of the Jacobian against central finite differences of the
-    # noisy values in the ZZ angle.
+    # The recipe of the column of the Jacobian, on a surrogate with no
+    # truncation, against central finite differences of its noisy values in the
+    # ZZ angle. Finite differences of a truncated surrogate would also measure
+    # how the truncation moves with the angle.
+    exact = HSMPO(namespace["ansatz"], tn_engine=QuimbEngine(svd_cutoff=0.0))
+    coherent_events = namespace["coherent_events"]
+    exact_column = np.array(
+        [
+            sum(gradient.event_derivatives.get(index, 0.0) for index in coherent_events)
+            for gradient in exact.noisy_gradient(
+                observable=observables, noise=_noise(0.02)
+            )
+        ]
+    )
     step = 1e-4
     plus, minus = (
-        hsmpo.noisy_expectation(observable=observables, noise=_noise(angle))
+        exact.noisy_expectation(observable=observables, noise=_noise(angle))
         for angle in (0.02 + step, 0.02 - step)
     )
     np.testing.assert_allclose(
-        namespace["zz_angle_column"], (plus - minus) / (2 * step), rtol=1e-3, atol=1e-6
+        exact_column, (plus - minus) / (2 * step), rtol=1e-5, atol=1e-6
     )
+    # The column of the script, at bond dimension 16, is close to it.
+    np.testing.assert_allclose(namespace["zz_angle_column"], exact_column, atol=1e-4)
