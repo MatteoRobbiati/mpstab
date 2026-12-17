@@ -196,29 +196,15 @@ def operator_conjugation(
 ) -> int:
     """Replace the MPO ``O`` by ``R^dag O R``, ``R = exp(-i angle/2 generator)``.
 
-    The MPO is stored as an MPS whose site tensors are ``(left_bond, 4,
-    right_bond)``, the physical index being ``2 * out + in``, in mixed
-    canonical form for the Frobenius inner product. With ``c = cos(angle/2)``
-    and ``s = sin(angle/2)``,
+    With ``c = cos(angle/2)`` and ``s = sin(angle/2)``,
 
     ``R^dag O R = c^2 O + s^2 P O P + i c s P O - i c s O P``,
 
-    and on the vectorized index left multiplication by ``P`` is ``P (x) I``
-    and right multiplication ``I (x) P^T``, both products of one-site
-    matrices. The four terms are therefore four branches of a bond-4 MPO on
-    the generator's window, written into it as block tensors like the two
-    branches of :func:`pauli_rotation`, and the window is truncated once.
-
-    Only the conjugated operator is truncated. Applying ``R`` and ``R^dag``
-    one after the other, each truncated, would cap the intermediate ``O R``,
-    whose rank can be twice that of ``R^dag O R`` (when ``P`` commutes with
-    ``O``, ``R^dag O R = O``), and truncate an operator that fits.
-
-    Memory: before the truncation the window's inner bonds reach four times
-    the operator's bond (twice for a one-sided rotation), so each window site
-    holds up to 16 times the elements of a site at the cap. This is transient,
-    but grows with the window: a generator spanning the whole chain at a large
-    cap needs a large peak.
+    four terms of :func:`operator_channel`, truncated once. Only the
+    conjugated operator is truncated. Applying ``R`` and ``R^dag`` one after
+    the other, each truncated, would cap the intermediate ``O R``, whose rank
+    can be twice that of ``R^dag O R`` (when ``P`` commutes with ``O``,
+    ``R^dag O R = O``), and truncate an operator that fits.
 
     Args:
         mps_sites: operator site tensors ``(left_bond, 4, right_bond)`` in
@@ -236,85 +222,20 @@ def operator_conjugation(
     Returns:
         The new orthogonality center.
     """
-    window = bounds(generator)
-    if window is None:  # a global phase, which conjugation cancels
-        return center
-    array_module = linalg.xp
-    # In the operator's own precision, so complex64 sites stay complex64.
-    dtype = np.result_type(mps_sites[window[0]].dtype, np.complex64)
-    letters = set(generator) - {"I"}
-    left = {
-        label: linalg.asarray(_LEFT_PAULI[label].astype(dtype)) for label in letters
-    }
-    right = {
-        label: linalg.asarray(_RIGHT_PAULI[label].astype(dtype)) for label in letters
-    }
-
-    def multiply(matrices, site, tensor):
-        if generator[site] == "I":
-            return tensor
-        return array_module.einsum("pq,lqr->lpr", matrices[generator[site]], tensor)
-
-    def branches(site):
-        """The site tensor of the four terms: O, P O P, P O and O P."""
-        tensor = mps_sites[site]
-        p_o = multiply(left, site, tensor)
-        o_p = multiply(right, site, tensor)
-        return tensor, multiply(right, site, p_o), p_o, o_p
-
+    identity = "I" * len(generator)
     # Python floats: a numpy float64 scalar would promote complex64 sites.
     cos_half_angle = float(np.cos(angle / 2))
     sin_half_angle = float(np.sin(angle / 2))
-    weights = (
-        cos_half_angle**2,
-        sin_half_angle**2,
-        1j * cos_half_angle * sin_half_angle,
-        -1j * cos_half_angle * sin_half_angle,
-    )
-
-    window_start, window_end = window
-    if window_start == window_end:
-        # A physical-index map that keeps every isometry an isometry (it is
-        # the unitary superoperator R^dag . R on one site).
-        mps_sites[window_start] = sum(
-            weight * term for weight, term in zip(weights, branches(window_start))
-        )
-        return center
-
-    # Enter the window from whichever end the center is closer to.
-    from_left = abs(center - window_start) <= abs(center - window_end)
-    center = move_center(
-        mps_sites, center, window_start if from_left else window_end, linalg
-    )
-
-    for site in range(window_start, window_end + 1):
-        terms = branches(site)
-        if site == window_start:
-            # Open the four branches: (left_bond, 4, 4 * right_bond).
-            mps_sites[site] = array_module.concatenate(terms, axis=2)
-        elif site == window_end:
-            # Close them with their weights: (4 * left_bond, 4, right_bond).
-            mps_sites[site] = array_module.concatenate(
-                [weight * term for weight, term in zip(weights, terms)], axis=0
-            )
-        else:
-            # Carry the branches independently: block-diagonal in the bonds.
-            left_bond, physical_dim, right_bond = terms[0].shape
-            block = array_module.zeros(
-                (4 * left_bond, physical_dim, 4 * right_bond), dtype=terms[0].dtype
-            )
-            for branch, term in enumerate(terms):
-                block[
-                    branch * left_bond : (branch + 1) * left_bond,
-                    :,
-                    branch * right_bond : (branch + 1) * right_bond,
-                ] = term
-            mps_sites[site] = block
-
-    return _truncate_window(
+    terms = [
+        (cos_half_angle**2, identity, identity),
+        (sin_half_angle**2, generator, generator),
+        (1j * cos_half_angle * sin_half_angle, generator, identity),
+        (-1j * cos_half_angle * sin_half_angle, identity, generator),
+    ]
+    return operator_channel(
         mps_sites,
-        window,
-        from_left,
+        center,
+        terms,
         max_bond,
         cutoff,
         linalg,
@@ -334,13 +255,25 @@ def operator_channel(
     """Replace the MPO ``O`` by ``sum_k w_k L_k O R_k``, for Pauli strings.
 
     This is the Heisenberg picture of a noise channel: a Pauli channel is
-    ``q O + sum_P p_P P O P``, a general one ``sum_{A, B} chi[A, B] B O A``.
-    As in :func:`operator_conjugation`, left and right multiplication are
-    one-site matrices on the vectorized index ``2 * out + in``, so each term
-    is a bond-1 MPO on the window spanned by all the strings, and the ``K``
-    terms are written into it as ``K`` branches, block-diagonal in the bonds,
-    then truncated once. A window of one site is a ``4 x 4`` map on that
-    site's physical index and needs no truncation.
+    ``q O + sum_P p_P P O P``, a general one ``sum_{A, B} chi[A, B] B O A``;
+    the conjugation by a rotation is four such terms
+    (:func:`operator_conjugation`).
+
+    The MPO is stored as an MPS whose site tensors are ``(left_bond, 4,
+    right_bond)``, the physical index being ``2 * out + in``, in mixed
+    canonical form for the Frobenius inner product. On that index left
+    multiplication by a Pauli ``P`` is ``P (x) I`` and right multiplication
+    ``I (x) P^T``, both one-site matrices, so each term is a bond-1 MPO on the
+    window spanned by all the strings. The ``K`` terms are written into the
+    window as ``K`` branches, block-diagonal in the bonds, then truncated
+    once. A window of one site is a ``4 x 4`` map on that site's physical
+    index and needs no truncation.
+
+    Memory: before the truncation the window's inner bonds reach ``K`` times
+    the operator's bond, so each window site holds up to ``K^2`` times the
+    elements of a site at the cap. This is transient, but grows with the
+    window: a generator spanning the whole chain at a large cap needs a large
+    peak.
 
     Args:
         mps_sites: operator site tensors ``(left_bond, 4, right_bond)`` in
@@ -389,11 +322,22 @@ def operator_channel(
         return tensor
 
     if window_start == window_end:
-        # A physical-index map that is not unitary: apply it at the center.
-        center = move_center(mps_sites, center, window_start, linalg)
-        mps_sites[window_start] = sum(
-            weight * branch(window_start, a, b)
-            for weight, (_, a, b) in zip(weights, terms)
+        # One site: the terms add up to a 4 x 4 map on its physical index. A
+        # unitary map, such as the conjugation by a rotation, keeps every
+        # isometry an isometry and applies anywhere; any other map is applied
+        # at the center.
+        superoperator = sum(
+            weight
+            * _LEFT_PAULI[left_string[window_start]]
+            @ _RIGHT_PAULI[right_string[window_start]]
+            for weight, (_, left_string, right_string) in zip(weights, terms)
+        )
+        if not np.allclose(superoperator.conj().T @ superoperator, np.eye(4)):
+            center = move_center(mps_sites, center, window_start, linalg)
+        mps_sites[window_start] = array_module.einsum(
+            "pq,lqr->lpr",
+            linalg.asarray(superoperator.astype(dtype)),
+            mps_sites[window_start],
         )
         return center
 
@@ -1346,29 +1290,3 @@ def _trace_transfer_left(environment, a_site, b_site, array_module=np):
     partial = array_module.tensordot(a_site, environment, axes=(3, 0))
     # A's out meets B's in, A's in meets B's out: (a_left, b_left)
     return array_module.tensordot(partial, b_site, axes=([1, 2, 3], [2, 1, 3]))
-
-
-def multiply_pauli(sites, pauli: str, left: bool, linalg: Linalg = NUMPY) -> list:
-    """Return ``P O`` (``left``) or ``O P`` as new MPO site arrays.
-
-    A Pauli string is a product of one-site matrices, so this only changes
-    the physical index of the sites where ``P`` is not the identity: no bond
-    grows and no truncation is needed. ``sites`` is left untouched.
-
-    Args:
-        sites: operator site tensors ``(left_bond, 4, right_bond)``.
-        pauli: Pauli string ``P``, one letter per site.
-        left: multiply on the left if ``True``, on the right otherwise.
-        linalg: array module and factorizations to run on.
-
-    Returns:
-        The site arrays of the product, sharing the untouched ones.
-    """
-    matrices = _LEFT_PAULI if left else _RIGHT_PAULI
-    result = list(sites)
-    for site, label in enumerate(pauli):
-        if label != "I":
-            dtype = np.result_type(sites[site].dtype, np.complex64)
-            matrix = linalg.asarray(matrices[label].astype(dtype))
-            result[site] = linalg.xp.einsum("pq,lqr->lpr", matrix, sites[site])
-    return result

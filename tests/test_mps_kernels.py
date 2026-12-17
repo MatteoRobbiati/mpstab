@@ -577,11 +577,3 @@ def test_density_sites_and_trace_product():
     expected = np.trace(np.outer(psi, psi.conj()) @ _dense_operator(operator, 4))
     assert kernels.operator_trace_product(density, operator) == pytest.approx(expected)
     assert kernels.operator_trace_product(operator, density) == pytest.approx(expected)
-    for left in (True, False):
-        product = kernels.multiply_pauli(operator, "XIYZ", left)
-        dense, pauli = _dense_operator(operator, 4), pauli_matrix("XIYZ")
-        np.testing.assert_allclose(
-            _dense_operator(product, 4),
-            pauli @ dense if left else dense @ pauli,
-            atol=1e-12,
-        )

@@ -210,69 +210,6 @@ class NoiseGradient:
     operator_bond: int
     operator_fidelity: float
 
-    def derivative(
-        self, events: dict | None = None, gates: dict | None = None
-    ) -> float:
-        """
-        The change of :attr:`mean` along a change of the parameters, to first
-        order.
-
-        Args:
-            events: the change of each event's parameters, keyed and shaped
-                as :attr:`events`: a float for an angle, ``{P: d probs[P]}``
-                for a Pauli channel, ``{A: d chi[A, A], (A, B): d chi[A, B]}``
-                for a Kraus channel.
-            gates: the change of each gate angle, keyed as :attr:`gates`.
-
-        Returns:
-            The sum of each derivative times its change, ``Re(conj(g) d)``
-            for a complex entry ``g`` of ``chi``.
-
-        Example:
-            The derivative with respect to the rate of an amplitude damping,
-            from the change of its process matrix::
-
-                import numpy as np
-                from qibo import Circuit, gates
-                from mpstab import HSMPO
-                from mpstab.models.noise.compile import compile_noise
-                from mpstab.models.noise.events import KrausChannel
-                from mpstab.models.noise.noise_mpo import noise_gradient
-
-                def damping(gamma):
-                    kraus = (
-                        np.array([[1, 0], [0, np.sqrt(1 - gamma)]]),
-                        np.array([[0, np.sqrt(gamma)], [0, 0]]),
-                    )
-                    return KrausChannel(after_gate=0, qubits=(0,), kraus=kraus)
-
-                circuit = Circuit(1)
-                circuit.add(gates.RY(0, theta=0.4))
-                gamma, step = 0.05, 1e-6
-                compiled = compile_noise(HSMPO(circuit), [damping(gamma)])
-                (gradient,) = noise_gradient(compiled=compiled, observables=["Z"])
-                plus, minus = damping(gamma + step).chi, damping(gamma - step).chi
-                change = {
-                    (a if a == b else (a, b)): (plus[a, b] - minus[a, b]) / (2 * step)
-                    for a, b in plus
-                    if a < b or a == b != "I"
-                }
-                print(gradient.derivative(events={0: change}))
-        """
-        total = 0.0
-        for gate, change in (gates or {}).items():
-            total += self.gates.get(gate, 0.0) * change
-        for event, change in (events or {}).items():
-            derivative = self.events.get(event)
-            if derivative is None:
-                continue
-            if isinstance(change, dict):
-                for key, delta in change.items():
-                    total += float(np.real(np.conj(derivative.get(key, 0.0)) * delta))
-            else:
-                total += derivative * change
-        return total
-
 
 def noise_gradient(
     compiled: CompiledNoise,

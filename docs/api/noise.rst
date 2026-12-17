@@ -163,7 +163,6 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
 .. autoclass:: mpstab.models.noise.NoisyExpectation
 
 .. autoclass:: mpstab.models.noise.NoiseGradient
-   :members: derivative
 
 Low-level interface
 -------------------

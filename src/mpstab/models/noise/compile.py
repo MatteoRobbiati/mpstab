@@ -18,7 +18,7 @@ differently and contributes a transition amplitude between the two.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
@@ -107,26 +107,19 @@ class CompiledNoise:
     fault_location: np.ndarray
     location_probs: np.ndarray
     flips: np.ndarray
-    coherence_ket: list[str] = field(default_factory=list)
-    coherence_bra: list[str] = field(default_factory=list)
-    coherence_weights: np.ndarray = field(default_factory=lambda: np.zeros(0, complex))
-    coherence_location: np.ndarray = field(default_factory=lambda: np.zeros(0, int))
-    ket_flips: np.ndarray | None = None
-    bra_flips: np.ndarray | None = None
-    location_position: np.ndarray | None = None
-    location_event: np.ndarray | None = None
-    rotation_source: np.ndarray | None = None
-    rotation_sign: np.ndarray | None = None
-    fault_labels: list[str] = field(default_factory=list)
-    coherence_labels: list[tuple[str, str]] = field(default_factory=list)
-    coherence_signs: np.ndarray = field(default_factory=lambda: np.zeros(0))
-
-    def __post_init__(self):
-        empty = np.zeros((0, len(self.generators)), dtype=bool)
-        if self.ket_flips is None:
-            self.ket_flips = empty
-        if self.bra_flips is None:
-            self.bra_flips = empty
+    coherence_ket: list[str]
+    coherence_bra: list[str]
+    coherence_weights: np.ndarray
+    coherence_location: np.ndarray
+    ket_flips: np.ndarray
+    bra_flips: np.ndarray
+    location_position: np.ndarray
+    location_event: np.ndarray
+    rotation_source: np.ndarray
+    rotation_sign: np.ndarray
+    fault_labels: list[str]
+    coherence_labels: list[tuple[str, str]]
+    coherence_signs: np.ndarray
 
     @property
     def nqubits(self) -> int:
@@ -315,22 +308,12 @@ class CompiledNoise:
             ),
             ket_flips=self.ket_flips[coherent][:, kept],
             bra_flips=self.bra_flips[coherent][:, kept],
-            location_position=(
-                None
-                if self.location_position is None
-                else np.searchsorted(kept, self.location_position[old_locations])
+            location_position=np.searchsorted(
+                kept, self.location_position[old_locations]
             ),
-            location_event=(
-                None
-                if self.location_event is None
-                else self.location_event[old_locations]
-            ),
-            rotation_source=(
-                None if self.rotation_source is None else self.rotation_source[kept]
-            ),
-            rotation_sign=(
-                None if self.rotation_sign is None else self.rotation_sign[kept]
-            ),
+            location_event=self.location_event[old_locations],
+            rotation_source=self.rotation_source[kept],
+            rotation_sign=self.rotation_sign[kept],
             fault_labels=[label for label, r in zip(self.fault_labels, relevant) if r],
             coherence_labels=[
                 labels for labels, c in zip(self.coherence_labels, coherent) if c

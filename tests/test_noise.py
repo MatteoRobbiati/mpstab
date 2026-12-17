@@ -45,11 +45,7 @@ from mpstab.models.noise.mc_noise_estimator import (
     monte_carlo_expectation,
 )
 from mpstab.models.noise.model import _depth, _moments, _qibo_gate
-from mpstab.models.noise.noise_mpo import (
-    NoiseGradient,
-    noise_gradient,
-    noise_mpo_expectation,
-)
+from mpstab.models.noise.noise_mpo import noise_gradient, noise_mpo_expectation
 from mpstab.pauli import anticommutation, pauli_light_cone, pauli_matrix
 
 OBSERVABLE = {"ZZIII": 0.7, "IXIXI": -0.4, "IIYZI": 0.3}
@@ -418,7 +414,7 @@ def _docstring_examples():
     ]
     objects += [compile_noise, monte_carlo_expectation, noise_mpo_expectation]
     objects += [HSMPO.noisy_expectation, HSMPO.noisy_gradient]
-    objects += [noise_gradient, NoiseGradient.derivative]
+    objects += [noise_gradient]
     objects += [CompiledNoise.fold_observable_faults]
     objects += [kernels.operator_channel]
     objects += [kernels.operator_trace_product]
@@ -1566,7 +1562,15 @@ def test_noise_gradient_events_match_finite_differences():
                 if a < b or a == b != "I"
             }
         expected = (value(e, shifted[0]) - value(e, shifted[1])) / (2 * step)
-        found = gradient.derivative(events={e: change})
+        derivative = gradient.events[e]
+        if isinstance(change, dict):
+            # Re(conj(g) d) for a complex entry g of chi, as NoiseGradient says.
+            found = sum(
+                float(np.real(np.conj(derivative.get(key, 0.0)) * delta))
+                for key, delta in change.items()
+            )
+        else:
+            found = derivative * change
         assert found == pytest.approx(expected, abs=1e-7)
         checked[kind] += 1
     assert list(checked.values()) == [3, 3, 3]
