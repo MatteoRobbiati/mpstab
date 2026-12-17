@@ -565,10 +565,10 @@ def _dense_operator(operator, n_sites):
     return dense.reshape(2**n_sites, 2**n_sites)
 
 
-def test_density_sites_and_trace_product():
+def test_pure_state_density_sites_and_trace_product():
     sites = _random_sites(4)
     psi = _dense(sites)
-    density = kernels.density_sites(sites)
+    density = kernels.pure_state_density_sites(sites)
     np.testing.assert_allclose(
         _dense_operator(density, 4), np.outer(psi, psi.conj()), atol=1e-12
     )

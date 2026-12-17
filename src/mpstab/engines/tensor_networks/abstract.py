@@ -832,7 +832,9 @@ class TensorNetworkEngine(ABC):
                 hint=" Use MonteCarloNoiseSampling for noisy expectation values.",
             )
         mps_sites, center = self.site_arrays(state_circuit)
-        return CanonicalMPO(kernels.density_sites(mps_sites, self.linalg), center)
+        return CanonicalMPO(
+            kernels.pure_state_density_sites(mps_sites, self.linalg), center
+        )
 
     def pauli_sum_operator(
         self, paulis, coefficients, max_bond_dimension: int | None
