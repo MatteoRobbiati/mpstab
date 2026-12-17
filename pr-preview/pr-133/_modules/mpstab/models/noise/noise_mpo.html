@@ -474,8 +474,10 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        compiled: the noisy circuit, from :func:`~mpstab.models.noise.compile_noise`.</span>
-<span class="sd">        observables: the observables, each a Pauli string or any other format</span>
-<span class="sd">            :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
+<span class="sd">        observables: a list with one entry per result, each one observable in</span>
+<span class="sd">            any format :func:`~mpstab.hamiltonians.pauli_terms` accepts:</span>
+<span class="sd">            ``[&quot;ZII&quot;, {&quot;ZZI&quot;: 0.5, &quot;IZZ&quot;: 0.5}]`` gives two results, ``&lt;ZII&gt;``</span>
+<span class="sd">            and ``0.5 &lt;ZZI&gt; + 0.5 &lt;IZZ&gt;``.</span>
 <span class="sd">        split: fraction of the rotation chain the shared density matrix</span>
 <span class="sd">            covers, as in :class:`NoiseMPO`.</span>
 
