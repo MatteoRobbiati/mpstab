@@ -32,7 +32,7 @@ from mpstab.models.noise.mc_noise_estimator import (
 from mpstab.models.noise.noise_mpo import (
     NoiseMPO,
     noise_gradient,
-    noise_mpo_expectation,
+    noise_mpo_expectations,
 )
 from mpstab.pauli import pauli_light_cone
 
@@ -647,8 +647,16 @@ class HSMPO:
                   ``0.5 <ZZII> - <IXXI>``;
                 - a list of observables, each in one of the two forms above,
                   such as ``["ZZII", "IXXI", {"ZZII": 0.5, "IXXI": -1.0}]``,
-                  for one value per entry. They share the compilation of the
-                  noise onto the circuit.
+                  for one value per entry. With
+                  :class:`~mpstab.models.noise.NoiseMPO` they share the
+                  compilation of the noise and, for ``split > 0``, the density
+                  matrix
+                  (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):
+                  for many observables of one circuit, ``split=1``, one
+                  density matrix for all of them, is the cheap choice, if its
+                  ``truncation_error`` is small enough.
+                  :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes
+                  them one by one.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
             method: :class:`~mpstab.models.noise.NoiseMPO` or
                 :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, with
@@ -661,9 +669,10 @@ class HSMPO:
         Returns:
             The noisy expectation value, or ``(value, error)`` with
             ``return_error``. For a list, an array with one value per entry,
-            in order, or ``(values, errors)``, two such arrays. The full report of each method, with the statistical and
-            truncation errors apart, comes from
-            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and
+            in order, or ``(values, errors)``, two such arrays. The full
+            report of each method, with the statistical and truncation errors
+            apart, comes from
+            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations` and
             :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.
 
         Raises:
@@ -681,6 +690,7 @@ class HSMPO:
                 DepolarizingError,
                 MonteCarloNoiseSampling,
                 NoiseModel,
+                NoiseMPO,
             )
             from mpstab.models.ansatze import KickedIsing
 
@@ -699,10 +709,12 @@ class HSMPO:
                 return_error=True,
             )
 
-            # A list: one value and one error per entry.
+            # A list: one value and one error per entry, here from one
+            # density matrix for all of them.
             values, errors = hsmpo.noisy_expectation(
                 observable=["ZIII", "ZZII", {"ZIIZ": 0.5, "IXXI": -1.0}],
                 noise=noise_model,
+                method=NoiseMPO(split=1.0),
                 return_error=True,
             )
             print(values)  # [<ZIII>, <ZZII>, 0.5 <ZIIZ> - <IXXI>]
@@ -717,14 +729,21 @@ class HSMPO:
                 f"method={method!r}: use NoiseMPO(...) or MonteCarloNoiseSampling(...)."
             )
         observables, several = observable_list(observable)
+        readout_observables = [
+            noise.readout_observable(one_observable, self.nqubits)
+            for one_observable in observables
+        ]
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
-        values, errors = [], []
-        for one_observable in observables:
-            constant, terms = noise.readout_observable(one_observable, self.nqubits)
-            if isinstance(method, NoiseMPO):
-                result = noise_mpo_expectation(compiled, terms, split=method.split)
-            else:
-                result = monte_carlo_expectation(
+        if isinstance(method, NoiseMPO):
+            results = noise_mpo_expectations(
+                compiled,
+                [terms for _, terms in readout_observables],
+                split=method.split,
+                error_estimate=method.error_estimate,
+            )
+        else:
+            results = [
+                monte_carlo_expectation(
                     compiled,
                     terms,
                     n_samples=method.n_samples,
@@ -732,10 +751,15 @@ class HSMPO:
                     target_stderr=method.target_stderr,
                     n_workers=method.n_workers,
                 )
-            values.append(result.mean + constant)
-            errors.append(result.total_error)
+                for _, terms in readout_observables
+            ]
+        values = [
+            result.mean + constant
+            for result, (constant, _) in zip(results, readout_observables)
+        ]
         values = _one_or_array(values, several)
         if return_error:
+            errors = [result.total_error for result in results]
             return values, _one_or_array(errors, several)
         return values
 
