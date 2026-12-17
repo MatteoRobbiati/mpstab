@@ -297,6 +297,7 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span><span class="p">,</span> <span class="n">replace</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">product</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">Union</span>
@@ -809,6 +810,16 @@
     <span class="k">return</span> <span class="n">layers</span><span class="p">,</span> <span class="n">history</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_depth</span><span class="p">(</span><span class="n">circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Depth of the circuit: each gate one moment after the last gate on its qubits.&quot;&quot;&quot;</span>
+    <span class="n">depth</span> <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span>
+    <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">gate</span> <span class="ow">in</span> <span class="n">_gate_items</span><span class="p">(</span><span class="n">circuit</span><span class="p">):</span>
+        <span class="n">moment</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">depth</span><span class="p">[</span><span class="n">q</span><span class="p">]</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">:</span>
+            <span class="n">depth</span><span class="p">[</span><span class="n">q</span><span class="p">]</span> <span class="o">=</span> <span class="n">moment</span> <span class="o">+</span> <span class="mi">1</span>
+    <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">depth</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_last_before</span><span class="p">(</span><span class="n">history</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">moment</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Queue index of the last gate on ``q`` before ``moment``, or ``-1``.&quot;&quot;&quot;</span>
     <span class="n">previous</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span>
@@ -831,6 +842,7 @@
     <span class="n">gate</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">qubits</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">coupling</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">durations</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="nb">float</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">scaled</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">factor</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_Rule</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">error</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">error</span><span class="o">.</span><span class="n">scaled</span><span class="p">(</span><span class="n">factor</span><span class="p">))</span>
@@ -891,12 +903,23 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_idle_events</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">circuit</span><span class="p">:</span> <span class="n">Circuit</span><span class="p">):</span>
         <span class="n">n</span> <span class="o">=</span> <span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span>
         <span class="n">layers</span><span class="p">,</span> <span class="n">history</span> <span class="o">=</span> <span class="n">_moments</span><span class="p">(</span><span class="n">circuit</span><span class="p">)</span>
+        <span class="n">depth</span> <span class="o">=</span> <span class="n">_depth</span><span class="p">(</span><span class="n">circuit</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">layers</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">depth</span><span class="p">:</span>
+            <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;The gate queue has </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">layers</span><span class="p">)</span><span class="si">}</span><span class="s2"> moments in order but the circuit &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;has depth </span><span class="si">{</span><span class="n">depth</span><span class="si">}</span><span class="s2">: idle noise acts in every moment, so &quot;</span>
+                <span class="s2">&quot;it comes out larger than on a device running the circuit layer by &quot;</span>
+                <span class="s2">&quot;layer. Queue the gates layer by layer to avoid it.&quot;</span><span class="p">,</span>
+                <span class="n">stacklevel</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+            <span class="p">)</span>
         <span class="n">allowed</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_qubits</span><span class="p">(</span><span class="n">n</span><span class="p">))</span>
         <span class="n">pairs</span> <span class="o">=</span> <span class="n">_single_or_pair</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">error</span><span class="p">,</span> <span class="s2">&quot;Idle&quot;</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span>
         <span class="k">if</span> <span class="n">pairs</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">coupling</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;Two-qubit idle noise (</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">error</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">) needs coupling=.&quot;</span>
             <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">durations</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_timed_idle_events</span><span class="p">(</span><span class="n">circuit</span><span class="p">,</span> <span class="n">layers</span><span class="p">,</span> <span class="n">history</span><span class="p">,</span> <span class="n">allowed</span><span class="p">,</span> <span class="n">pairs</span><span class="p">)</span>
         <span class="n">events</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">moment</span><span class="p">,</span> <span class="n">busy</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">layers</span><span class="p">):</span>
             <span class="n">idle</span> <span class="o">=</span> <span class="n">allowed</span> <span class="o">-</span> <span class="n">busy</span>
@@ -909,6 +932,59 @@
                 <span class="c1"># in-order layering puts it before the next one on each qubit.</span>
                 <span class="n">anchor</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">_last_before</span><span class="p">(</span><span class="n">history</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">moment</span><span class="p">)</span> <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">support</span><span class="p">)</span>
                 <span class="n">events</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">error</span><span class="o">.</span><span class="n">_event</span><span class="p">(</span><span class="n">anchor</span><span class="p">,</span> <span class="n">support</span><span class="p">,</span> <span class="n">n</span><span class="p">))</span>
+        <span class="k">return</span> <span class="n">events</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_duration</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">gate</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">kind</span><span class="p">,</span> <span class="n">duration</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">durations</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">gate</span><span class="p">,</span> <span class="n">kind</span><span class="p">):</span>
+                <span class="k">return</span> <span class="n">duration</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Idle noise with durations= has no duration for </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">gate</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_timed_idle_events</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">circuit</span><span class="p">,</span> <span class="n">layers</span><span class="p">,</span> <span class="n">history</span><span class="p">,</span> <span class="n">allowed</span><span class="p">,</span> <span class="n">pairs</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Idle noise for the time each qubit is not driven: a moment lasts as</span>
+<span class="sd">        long as its longest gate, a qubit idles for that minus its own gate&#39;s</span>
+<span class="sd">        time, and the error is scaled to that time over the longest duration.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">n</span> <span class="o">=</span> <span class="n">circuit</span><span class="o">.</span><span class="n">nqubits</span>
+        <span class="n">queue</span> <span class="o">=</span> <span class="n">circuit</span><span class="o">.</span><span class="n">queue</span>
+        <span class="n">longest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">duration</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">duration</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">durations</span><span class="p">)</span>
+        <span class="n">own</span> <span class="o">=</span> <span class="p">[</span><span class="nb">dict</span><span class="p">()</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">layers</span><span class="p">]</span>  <span class="c1"># qubit -&gt; (its gate&#39;s index, duration)</span>
+        <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
+            <span class="k">for</span> <span class="n">moment</span><span class="p">,</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">history</span><span class="p">[</span><span class="n">q</span><span class="p">]:</span>
+                <span class="n">own</span><span class="p">[</span><span class="n">moment</span><span class="p">][</span><span class="n">q</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_duration</span><span class="p">(</span><span class="n">queue</span><span class="p">[</span><span class="n">index</span><span class="p">]))</span>
+        <span class="n">events</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">moment</span><span class="p">,</span> <span class="n">gates_on</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">own</span><span class="p">):</span>
+            <span class="n">length</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">d</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">gates_on</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span> <span class="n">default</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">length</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="k">if</span> <span class="n">pairs</span><span class="p">:</span>
+                <span class="n">supports</span> <span class="o">=</span> <span class="p">[</span>
+                    <span class="p">((</span><span class="n">u</span><span class="p">,</span> <span class="n">v</span><span class="p">),</span> <span class="n">length</span><span class="p">)</span>
+                    <span class="k">for</span> <span class="n">u</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">coupling</span>
+                    <span class="k">if</span> <span class="p">{</span><span class="n">u</span><span class="p">,</span> <span class="n">v</span><span class="p">}</span> <span class="o">&lt;=</span> <span class="n">allowed</span> <span class="ow">and</span> <span class="n">u</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">gates_on</span> <span class="ow">and</span> <span class="n">v</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">gates_on</span>
+                <span class="p">]</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">supports</span> <span class="o">=</span> <span class="p">[</span>
+                    <span class="p">((</span><span class="n">q</span><span class="p">,),</span> <span class="n">length</span> <span class="o">-</span> <span class="n">gates_on</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))[</span><span class="mi">1</span><span class="p">])</span>
+                    <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">allowed</span><span class="p">)</span>
+                <span class="p">]</span>
+            <span class="k">for</span> <span class="n">support</span><span class="p">,</span> <span class="n">idle</span> <span class="ow">in</span> <span class="n">supports</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">idle</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="k">continue</span>
+                <span class="n">anchor</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span>
+                    <span class="p">(</span>
+                        <span class="n">gates_on</span><span class="p">[</span><span class="n">q</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
+                        <span class="k">if</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">gates_on</span>
+                        <span class="k">else</span> <span class="n">_last_before</span><span class="p">(</span><span class="n">history</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">moment</span><span class="p">)</span>
+                    <span class="p">)</span>
+                    <span class="k">for</span> <span class="n">q</span> <span class="ow">in</span> <span class="n">support</span>
+                <span class="p">)</span>
+                <span class="n">events</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">error</span><span class="o">.</span><span class="n">scaled</span><span class="p">(</span><span class="n">idle</span> <span class="o">/</span> <span class="n">longest</span><span class="p">)</span><span class="o">.</span><span class="n">_event</span><span class="p">(</span><span class="n">anchor</span><span class="p">,</span> <span class="n">support</span><span class="p">,</span> <span class="n">n</span><span class="p">)</span>
+                <span class="p">)</span>
         <span class="k">return</span> <span class="n">events</span>
 
 
@@ -980,10 +1056,12 @@
 <span class="sd">        noise.add_crosstalk(PauliError({&quot;ZZ&quot;: 1e-3}), chain, gates.CNOT)</span>
 <span class="sd">        noise.add_idle(AmplitudeDampingError(1e-3))            # T1 while idle</span>
 
-<span class="sd">        hsmpo = HSMPO(KickedIsing(nqubits=4, n_steps=1, theta_h=0.7))</span>
-<span class="sd">        ideal = hsmpo.expectation(&quot;ZIIZ&quot;)</span>
-<span class="sd">        noisy = hsmpo.noisy_expectation(&quot;ZIIZ&quot;, noise, n_samples=500, seed=0)</span>
-<span class="sd">        print(f&quot;{ideal:+.4f} -&gt; {noisy.mean:+.4f} +- {noisy.stderr:.4f}&quot;)</span>
+<span class="sd">        hs = HSMPO(KickedIsing(nqubits=4, n_steps=1, theta_h=0.7))</span>
+<span class="sd">        ideal = hs.expectation(&quot;ZIIZ&quot;)</span>
+<span class="sd">        noisy, error = hs.noisy_expectation(</span>
+<span class="sd">            observable=&quot;ZIIZ&quot;, noise=noise, return_error=True</span>
+<span class="sd">        )</span>
+<span class="sd">        print(f&quot;{ideal:+.4f} -&gt; {noisy:+.4f} +- {error:.4f}&quot;)</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">rules</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">_Rule</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
@@ -1070,6 +1148,7 @@
         <span class="n">error</span><span class="p">:</span> <span class="n">GateError</span><span class="p">,</span>
         <span class="n">qubits</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">coupling</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">durations</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NoiseModel</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Put ``error`` on the qubits left idle in each moment of the circuit.</span>
@@ -1077,18 +1156,42 @@
 <span class="sd">        Moments are an in-order layering of the gate queue: a gate lands one</span>
 <span class="sd">        moment after the last gate on any of its qubits, and never before the</span>
 <span class="sd">        gate queued ahead of it, so a circuit queued layer by layer gets its</span>
-<span class="sd">        layers as moments. A single-qubit error acts on every idle qubit of</span>
-<span class="sd">        every moment, before its first gate and after its last one included. A two-qubit error,</span>
+<span class="sd">        layers as moments. The ansatze of :mod:`mpstab.models.ansatze` are</span>
+<span class="sd">        queued that way; for a circuit with more moments than its depth a</span>
+<span class="sd">        warning says so, and the circuit is not reordered. A single-qubit</span>
+<span class="sd">        error acts on every idle qubit of every moment, before its first gate</span>
+<span class="sd">        and after its last one included. A two-qubit error,</span>
 <span class="sd">        such as an always-on ``ZZ`` coupling, acts on each ``coupling`` edge</span>
 <span class="sd">        whose two qubits are both idle.</span>
+
+<span class="sd">        Without ``durations`` every moment counts the same and ``error`` is the</span>
+<span class="sd">        error of one moment. With them, a moment lasts as long as its longest</span>
+<span class="sd">        gate, and a qubit idles for that time minus its own gate&#39;s, so a</span>
+<span class="sd">        layer of virtual ``RZ`` (duration 0) adds nothing and a qubit next to</span>
+<span class="sd">        a long two-qubit gate idles through it; ``error`` is then the error</span>
+<span class="sd">        for the longest duration given, scaled by ``error.scaled`` to each</span>
+<span class="sd">        idle time (exact for relaxation times and coherent angles, to first</span>
+<span class="sd">        order for probabilities).</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            error: the error, on one qubit or on two.</span>
 <span class="sd">            qubits: restrict the error to these qubits.</span>
 <span class="sd">            coupling: the coupling graph, needed by two-qubit errors.</span>
+<span class="sd">            durations: gate type to its duration, in any unit; every gate type</span>
+<span class="sd">                of the circuit needs one.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            ``self``, so calls can be chained.</span>
+
+<span class="sd">        Example::</span>
+
+<span class="sd">            from qibo import gates</span>
+<span class="sd">            from mpstab import NoiseModel, ThermalRelaxationError</span>
+
+<span class="sd">            idle = ThermalRelaxationError(t1=100e-6, t2=80e-6, time=150e-9)</span>
+<span class="sd">            noise = NoiseModel().add_idle(</span>
+<span class="sd">                idle, durations={gates.CZ: 150e-9, gates.RX: 30e-9, gates.RZ: 0.0}</span>
+<span class="sd">            )</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check</span><span class="p">(</span><span class="n">error</span><span class="p">,</span> <span class="n">_GATE_ERRORS</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">rules</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
@@ -1097,6 +1200,7 @@
                 <span class="n">error</span><span class="p">,</span>
                 <span class="n">qubits</span><span class="o">=</span><span class="n">_qubit_set</span><span class="p">(</span><span class="n">qubits</span><span class="p">),</span>
                 <span class="n">coupling</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="n">coupling</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_coupling</span><span class="p">(</span><span class="n">coupling</span><span class="p">),</span>
+                <span class="n">durations</span><span class="o">=</span><span class="kc">None</span> <span class="k">if</span> <span class="n">durations</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">durations</span><span class="o">.</span><span class="n">items</span><span class="p">()),</span>
             <span class="p">)</span>
         <span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span></div>

@@ -545,36 +545,129 @@ measures it from then on.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="mpstab.evolutors.hsmpo.HSMPO.noisy_expectation">
-<span class="sig-name descname"><span class="pre">noisy_expectation</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">observable</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">noise</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_samples</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seed</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_workers</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/evolutors/hsmpo.html#HSMPO.noisy_expectation"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.evolutors.hsmpo.HSMPO.noisy_expectation" title="Link to this definition">¶</a></dt>
-<dd><p>Expectation value of <code class="docutils literal notranslate"><span class="pre">observable</span></code> on the circuit with <code class="docutils literal notranslate"><span class="pre">noise</span></code>.</p>
-<p>Every set of Pauli faults only flips the signs of some dressed-rotation
-angles, so the noisy value is an average of noiseless HSMPO values:
-patterns with zero and one fault are summed exactly, those with two or
-more are sampled. Coherent errors join the rotation chain like magic
-gates. A general channel, such as amplitude damping, adds transition
-amplitudes between two sign patterns, one for the ket and one for the
-bra. Only the rotations and faults in the light cone are kept, which is
-exact. Readout errors are folded into the observable’s terms.</p>
+<span class="sig-name descname"><span class="pre">noisy_expectation</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">observable</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">noise</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">method</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="noise.html#mpstab.models.noise.NoiseMPO" title="mpstab.models.noise.noise_mpo.NoiseMPO"><span class="pre">NoiseMPO</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference internal" href="noise.html#mpstab.models.noise.MonteCarloNoiseSampling" title="mpstab.models.noise.mc_noise_estimator.MonteCarloNoiseSampling"><span class="pre">MonteCarloNoiseSampling</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">NoiseMPO(split=0.0)</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">return_error</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/evolutors/hsmpo.html#HSMPO.noisy_expectation"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.evolutors.hsmpo.HSMPO.noisy_expectation" title="Link to this definition">¶</a></dt>
+<dd><p>Expectation value of <code class="docutils literal notranslate"><span class="pre">observable</span></code> on the circuit with <code class="docutils literal notranslate"><span class="pre">noise</span></code>, the
+noisy counterpart of <a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.expectation" title="mpstab.evolutors.hsmpo.HSMPO.expectation"><code class="xref py py-meth docutils literal notranslate"><span class="pre">expectation()</span></code></a>.</p>
+<p>Two methods, each with its own options:</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="noise.html#mpstab.models.noise.NoiseMPO" title="mpstab.models.noise.NoiseMPO"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseMPO</span></code></a>, the default, applies every
+gate and every noise channel exactly to matrix product operators.
+It is deterministic; its only error is their truncation to
+<a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.max_bond_dimension" title="mpstab.evolutors.hsmpo.HSMPO.max_bond_dimension"><code class="xref py py-attr docutils literal notranslate"><span class="pre">max_bond_dimension</span></code></a>. Its <code class="docutils literal notranslate"><span class="pre">split</span></code> sets where the
+observable, carried backward, meets the density matrix, carried
+forward: <code class="docutils literal notranslate"><span class="pre">0</span></code> carries the observable alone and is the safe
+default, <code class="docutils literal notranslate"><span class="pre">0.5</span></code> can need a smaller bond on deep circuits (see
+<a class="reference internal" href="noise.html#mpstab.models.noise.NoiseMPO" title="mpstab.models.noise.NoiseMPO"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseMPO</span></code></a>).</p></li>
+<li><p><a class="reference internal" href="noise.html#mpstab.models.noise.MonteCarloNoiseSampling" title="mpstab.models.noise.MonteCarloNoiseSampling"><code class="xref py py-class docutils literal notranslate"><span class="pre">MonteCarloNoiseSampling</span></code></a> averages over
+realizations of the noise: each set of Pauli faults only flips the
+signs of some dressed-rotation angles, so the noisy value is an
+average of noiseless HSMPO values, those with zero and one fault
+summed exactly and those with more sampled. Its error is mostly
+statistical. A general channel, such as amplitude damping, adds
+transition amplitudes between two sign patterns, one for the ket
+and one for the bra.</p></li>
+</ul>
+<p>Both keep only the rotations and errors in the observable’s light
+cone, which is exact, and fold readout errors into the observable’s
+terms.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>observable</strong> – a Pauli string or any other format
 <a class="reference internal" href="pauli.html#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a> accepts.</p></li>
 <li><p><strong>noise</strong> – a <code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseModel</span></code>.</p></li>
-<li><p><strong>n_samples</strong> – fault configurations sampled for two or more faults. With
-<code class="docutils literal notranslate"><span class="pre">0</span></code> that stratum is dropped, biasing the mean by at most
-<code class="docutils literal notranslate"><span class="pre">stratum_weights[2]</span></code> times the sum of the absolute coefficients.</p></li>
-<li><p><strong>seed</strong> – seed of the sampler.</p></li>
-<li><p><strong>n_workers</strong> – processes evaluating the fault patterns in parallel. The
-result does not depend on it; each extra process costs about a
-second to start, so use it for large runs.</p></li>
+<li><p><strong>method</strong> – <a class="reference internal" href="noise.html#mpstab.models.noise.NoiseMPO" title="mpstab.models.noise.NoiseMPO"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseMPO</span></code></a> or
+<a class="reference internal" href="noise.html#mpstab.models.noise.MonteCarloNoiseSampling" title="mpstab.models.noise.MonteCarloNoiseSampling"><code class="xref py py-class docutils literal notranslate"><span class="pre">MonteCarloNoiseSampling</span></code></a>, with
+the options of that method.</p></li>
+<li><p><strong>return_error</strong> – also return the estimated error of the value: the
+truncation error of the MPOs and, with
+<a class="reference internal" href="noise.html#mpstab.models.noise.MonteCarloNoiseSampling" title="mpstab.models.noise.MonteCarloNoiseSampling"><code class="xref py py-class docutils literal notranslate"><span class="pre">MonteCarloNoiseSampling</span></code></a>, the
+statistical standard error, in quadrature.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><a class="reference internal" href="noise.html#mpstab.models.noise.NoisyExpectation" title="mpstab.models.noise.NoisyExpectation"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoisyExpectation</span></code></a>, with the value in <code class="docutils literal notranslate"><span class="pre">mean</span></code>
-and its standard error in <code class="docutils literal notranslate"><span class="pre">stderr</span></code>.</p>
+<dd class="field-even"><p>The noisy expectation value, or <code class="docutils literal notranslate"><span class="pre">(value,</span> <span class="pre">error)</span></code> with
+<code class="docutils literal notranslate"><span class="pre">return_error</span></code>. The full report of each method, with the
+statistical and truncation errors apart, comes from
+<a class="reference internal" href="noise.html#mpstab.models.noise.noise_mpo.noise_mpo_expectation" title="mpstab.models.noise.noise_mpo.noise_mpo_expectation"><code class="xref py py-func docutils literal notranslate"><span class="pre">noise_mpo_expectation()</span></code></a> and
+<a class="reference internal" href="noise.html#mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation" title="mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation"><code class="xref py py-func docutils literal notranslate"><span class="pre">monte_carlo_expectation()</span></code></a>.</p>
 </dd>
 </dl>
+<p>Example:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">gates</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">HSMPO</span><span class="p">,</span>
+    <span class="n">DepolarizingError</span><span class="p">,</span>
+    <span class="n">MonteCarloNoiseSampling</span><span class="p">,</span>
+    <span class="n">NoiseModel</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">KickedIsing</span>
+
+<span class="n">hs</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">KickedIsing</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">n_steps</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">theta_h</span><span class="o">=</span><span class="mf">0.7</span><span class="p">))</span>
+<span class="n">noise_model</span> <span class="o">=</span> <span class="n">NoiseModel</span><span class="p">()</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">DepolarizingError</span><span class="p">(</span><span class="mf">1e-3</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">)</span>
+
+<span class="n">value</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span><span class="p">)</span>
+
+<span class="n">value</span><span class="p">,</span> <span class="n">error</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+    <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span>
+    <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span><span class="p">,</span>
+    <span class="n">method</span><span class="o">=</span><span class="n">MonteCarloNoiseSampling</span><span class="p">(</span><span class="n">n_samples</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+    <span class="n">return_error</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="mpstab.evolutors.hsmpo.HSMPO.noisy_gradient">
+<span class="sig-name descname"><span class="pre">noisy_gradient</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">observable</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">noise</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">return_term_values</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">return_value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/evolutors/hsmpo.html#HSMPO.noisy_gradient"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.evolutors.hsmpo.HSMPO.noisy_gradient" title="Link to this definition">¶</a></dt>
+<dd><p>Gradient of <a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.noisy_expectation" title="mpstab.evolutors.hsmpo.HSMPO.noisy_expectation"><code class="xref py py-meth docutils literal notranslate"><span class="pre">noisy_expectation()</span></code></a> with respect to every gate angle
+and every noise parameter, and the change of the noisy value when any
+single error of <code class="docutils literal notranslate"><span class="pre">noise</span></code> is removed: the noisy counterpart of
+<a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.gradient" title="mpstab.evolutors.hsmpo.HSMPO.gradient"><code class="xref py py-meth docutils literal notranslate"><span class="pre">gradient()</span></code></a>.</p>
+<p>One forward pass of the noisy density matrix and one backward pass of
+the observable, both as MPOs capped at <a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.max_bond_dimension" title="mpstab.evolutors.hsmpo.HSMPO.max_bond_dimension"><code class="xref py py-attr docutils literal notranslate"><span class="pre">max_bond_dimension</span></code></a>
+(<a class="reference internal" href="noise.html#mpstab.models.noise.noise_mpo.noise_gradient" title="mpstab.models.noise.noise_mpo.noise_gradient"><code class="xref py py-func docutils literal notranslate"><span class="pre">noise_gradient()</span></code></a>, which also
+shares the forward pass among several observables).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>observable</strong> – a Pauli string or any other format
+<a class="reference internal" href="pauli.html#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a> accepts.</p></li>
+<li><p><strong>noise</strong> – a <code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseModel</span></code>.</p></li>
+<li><p><strong>return_term_values</strong> – also give the noisy value of each Pauli term
+of the observable, readout errors included
+(<code class="xref py py-attr docutils literal notranslate"><span class="pre">term_values</span></code>).</p></li>
+<li><p><strong>return_value</strong> – also return the noisy expectation value, which the
+two passes compute anyway.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>A <a class="reference internal" href="noise.html#mpstab.models.noise.NoiseGradient" title="mpstab.models.noise.noise_mpo.NoiseGradient"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseGradient</span></code></a>, or
+<code class="docutils literal notranslate"><span class="pre">(value,</span> <span class="pre">gradient)</span></code> with <code class="docutils literal notranslate"><span class="pre">return_value</span></code>. Its
+<code class="docutils literal notranslate"><span class="pre">gate_derivatives</span></code> are keyed by the index of the gate in
+<code class="docutils literal notranslate"><span class="pre">ansatz.circuit.queue</span></code>, its <code class="docutils literal notranslate"><span class="pre">event_derivatives</span></code> and
+<code class="docutils literal notranslate"><span class="pre">removal_changes</span></code> by the index of the event in
+<code class="docutils literal notranslate"><span class="pre">noise.events(ansatz.circuit)</span></code>.</p>
+</dd>
+</dl>
+<p>Example:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">gates</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab</span><span class="w"> </span><span class="kn">import</span> <span class="n">HSMPO</span><span class="p">,</span> <span class="n">DepolarizingError</span><span class="p">,</span> <span class="n">NoiseModel</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">KickedIsing</span>
+
+<span class="n">ansatz</span> <span class="o">=</span> <span class="n">KickedIsing</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">n_steps</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">theta_h</span><span class="o">=</span><span class="mf">0.7</span><span class="p">)</span>
+<span class="n">noise_model</span> <span class="o">=</span> <span class="n">NoiseModel</span><span class="p">()</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">DepolarizingError</span><span class="p">(</span><span class="mf">1e-3</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">)</span>
+
+<span class="n">value</span><span class="p">,</span> <span class="n">gradient</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">)</span><span class="o">.</span><span class="n">noisy_gradient</span><span class="p">(</span>
+    <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span><span class="p">,</span> <span class="n">return_value</span><span class="o">=</span><span class="kc">True</span>
+<span class="p">)</span>
+<span class="n">events</span> <span class="o">=</span> <span class="n">noise_model</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">)</span>
+<span class="n">changes</span> <span class="o">=</span> <span class="n">gradient</span><span class="o">.</span><span class="n">removal_changes</span>
+<span class="n">worst</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">changes</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">event</span><span class="p">:</span> <span class="nb">abs</span><span class="p">(</span><span class="n">changes</span><span class="p">[</span><span class="n">event</span><span class="p">]))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">events</span><span class="p">[</span><span class="n">worst</span><span class="p">],</span> <span class="n">changes</span><span class="p">[</span><span class="n">worst</span><span class="p">])</span>
+</pre></div>
+</div>
 </dd></dl>
 
 <dl class="py property">
@@ -1601,6 +1694,7 @@ offset and identity terms.</p>
 <li><a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.n_gates"><code class="docutils literal notranslate"><span class="pre">HSMPO.n_gates</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.n_magic_gates"><code class="docutils literal notranslate"><span class="pre">HSMPO.n_magic_gates</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.noisy_expectation"><code class="docutils literal notranslate"><span class="pre">HSMPO.noisy_expectation()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.noisy_gradient"><code class="docutils literal notranslate"><span class="pre">HSMPO.noisy_gradient()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.nparams"><code class="docutils literal notranslate"><span class="pre">HSMPO.nparams</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.nqubits"><code class="docutils literal notranslate"><span class="pre">HSMPO.nqubits</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.progress"><code class="docutils literal notranslate"><span class="pre">HSMPO.progress</span></code></a></li>

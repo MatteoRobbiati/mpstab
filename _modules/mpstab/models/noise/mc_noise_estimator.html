@@ -319,7 +319,12 @@
 <span class="sd">Before any of this, the circuit is restricted to the light cone of the</span>
 <span class="sd">observable and the coherences</span>
 <span class="sd">(:meth:`~mpstab.models.noise.CompiledNoise.restricted_to`): rotations that cannot</span>
-<span class="sd">affect them are dropped, and so are faults that then do nothing. Patterns are</span>
+<span class="sd">affect them are dropped, and so are faults that then do nothing. The locations</span>
+<span class="sd">whose faults only flip the signs of observable terms are then integrated out</span>
+<span class="sd">exactly (:meth:`~mpstab.models.noise.CompiledNoise.fold_observable_faults`),</span>
+<span class="sd">and each ``k &gt;= 2`` sample is compared with two models of its value built from</span>
+<span class="sd">the ``k = 1`` values, whose sums over the stratum are known in closed form, so</span>
+<span class="sd">that only the residual is sampled (control variates). Patterns are</span>
 <span class="sd">deduplicated, then evaluated in lexicographic order, each one restarting from</span>
 <span class="sd">the MPS checkpoint before its first rotation that differs from the previous</span>
 <span class="sd">pattern; the bra of a transition branches off the ket&#39;s checkpoint at their</span>
@@ -329,7 +334,8 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">concurrent.futures</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProcessPoolExecutor</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">NamedTuple</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
@@ -338,12 +344,48 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">POWERS_OF_I</span><span class="p">,</span> <span class="n">multiply_codes</span><span class="p">,</span> <span class="n">pauli_codes</span><span class="p">,</span> <span class="n">pauli_labels</span>
 
 
+<div class="viewcode-block" id="MonteCarloNoiseSampling">
+<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.MonteCarloNoiseSampling">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MonteCarloNoiseSampling</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The Monte Carlo method of :meth:`~mpstab.HSMPO.noisy_expectation`: the</span>
+<span class="sd">    noisy value as an average over realizations of the noise.</span>
+
+<span class="sd">    Each realization, a set of faults, is a noiseless circuit whose</span>
+<span class="sd">    expectation value HSMPO computes exactly, with no shots. Realizations with</span>
+<span class="sd">    zero and one fault are summed exactly, those with two or more are sampled,</span>
+<span class="sd">    and only these give the statistical error</span>
+<span class="sd">    :attr:`NoisyExpectation.stderr`. A non-Pauli channel, such as amplitude</span>
+<span class="sd">    damping, makes the weights a quasi-probability.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        n_samples: realizations sampled with two or more faults. With ``0``</span>
+<span class="sd">            they are dropped, which biases the mean by at most</span>
+<span class="sd">            ``stratum_weights[2]`` times the sum of the absolute coefficients.</span>
+<span class="sd">        seed: seed of the sampler.</span>
+<span class="sd">        target_stderr: stop sampling once the standard error should reach this</span>
+<span class="sd">            value, estimated on a first batch of :data:`PILOT_SAMPLES`, with</span>
+<span class="sd">            ``n_samples`` as the most; ``None`` draws ``n_samples``.</span>
+<span class="sd">        n_workers: processes evaluating the realizations in parallel. The</span>
+<span class="sd">            result does not depend on it; each extra process costs about a</span>
+<span class="sd">            second to start, so use it for large runs.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span>
+    <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">target_stderr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">n_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span></div>
+
+
+
 <div class="viewcode-block" id="NoisyExpectation">
 <a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.NoisyExpectation">[docs]</a>
 <span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">NoisyExpectation</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Result of :func:`noisy_expectation`.</span>
+<span class="sd">    Full result of :func:`monte_carlo_expectation` and of</span>
+<span class="sd">    :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation`.</span>
 
 <span class="sd">    Attributes:</span>
 <span class="sd">        mean: the noisy expectation value.</span>
@@ -362,6 +404,24 @@
 <span class="sd">        n_samples: configurations sampled for the ``k &gt;= 2`` stratum.</span>
 <span class="sd">        n_transitions: transition amplitudes evaluated for coherences, exact</span>
 <span class="sd">            and sampled.</span>
+<span class="sd">        operator_bond: largest bond dimension of the MPOs of</span>
+<span class="sd">            :class:`~mpstab.models.noise.noise_mpo.NoiseMPO`; ``0`` for the</span>
+<span class="sd">            Monte Carlo estimate.</span>
+<span class="sd">        operator_fidelity: product of the squared-norm fractions the</span>
+<span class="sd">            truncations of those MPOs kept; ``nan`` for the Monte Carlo</span>
+<span class="sd">            estimate.</span>
+<span class="sd">        variance_reduction: variance of the ``k &gt;= 2`` samples over that of</span>
+<span class="sd">            their residuals after the control variates; ``1`` when nothing is</span>
+<span class="sd">            sampled.</span>
+<span class="sd">        truncation_error: estimate of the bias the truncation of the MPOs</span>
+<span class="sd">            leaves in ``mean`` with</span>
+<span class="sd">            :class:`~mpstab.models.noise.noise_mpo.NoiseMPO`, kept apart from</span>
+<span class="sd">            the statistical ``stderr``: the sum of the absolute coefficients</span>
+<span class="sd">            of the observable times ``sqrt(1 - operator_fidelity)``. On</span>
+<span class="sd">            circuits checked against the density matrix it was never below the</span>
+<span class="sd">            true error and typically ten times above it. ``0`` with</span>
+<span class="sd">            :class:`MonteCarloNoiseSampling`, whose truncation shows in</span>
+<span class="sd">            ``fidelities``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">mean</span><span class="p">:</span> <span class="nb">float</span>
@@ -370,22 +430,35 @@
     <span class="n">fidelities</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
     <span class="n">stratum_weights</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>
     <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span>
-    <span class="n">n_transitions</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span></div>
+    <span class="n">n_transitions</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">operator_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">operator_fidelity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;nan&quot;</span><span class="p">)</span>
+    <span class="n">variance_reduction</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>
+    <span class="n">truncation_error</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">total_error</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The error to compare against: ``stderr`` and ``truncation_error``</span>
+<span class="sd">        in quadrature, ``sqrt(stderr**2 + truncation_error**2)``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">hypot</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">stderr</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">truncation_error</span><span class="p">))</span></div>
 
 
 
-<div class="viewcode-block" id="noisy_expectation">
-<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.noisy_expectation">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">noisy_expectation</span><span class="p">(</span>
+<div class="viewcode-block" id="monte_carlo_expectation">
+<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.monte_carlo_expectation">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">monte_carlo_expectation</span><span class="p">(</span>
     <span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">,</span>
     <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
     <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span><span class="p">,</span>
     <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">target_stderr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">n_workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NoisyExpectation</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Expectation value of ``observable`` on the noisy circuit.</span>
+<span class="sd">    Expectation value of ``observable`` on the noisy circuit, by</span>
+<span class="sd">    :class:`MonteCarloNoiseSampling`.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        compiled: the noisy circuit, from :func:`~mpstab.models.noise.compile_noise`.</span>
@@ -395,10 +468,11 @@
 <span class="sd">            ``0`` that stratum is dropped, which biases the mean by at most</span>
 <span class="sd">            ``stratum_weights[2]`` times the sum of the absolute coefficients.</span>
 <span class="sd">        seed: seed of the sampler.</span>
-<span class="sd">        light_cone: restrict the circuit to the observable&#39;s light cone first.</span>
-<span class="sd">            This is exact, and it leaves fewer rotations per pattern and fewer</span>
-<span class="sd">            faults, so a smaller ``k &gt;= 2`` weight and a smaller standard error.</span>
-<span class="sd">            Turn it off only to compare against the unrestricted computation.</span>
+<span class="sd">        target_stderr: stop sampling once the standard error should reach</span>
+<span class="sd">            this value: the variance is estimated on a first batch of</span>
+<span class="sd">            :data:`PILOT_SAMPLES` samples and only as many more are drawn as</span>
+<span class="sd">            it needs, with ``n_samples`` as the most. ``None`` draws</span>
+<span class="sd">            ``n_samples``.</span>
 <span class="sd">        n_workers: processes evaluating the sign patterns of Pauli faults. The</span>
 <span class="sd">            distinct patterns are split into contiguous blocks, so the result is</span>
 <span class="sd">            identical for any value; each extra process costs a start-up of</span>
@@ -410,14 +484,18 @@
 <span class="sd">            ``if __name__ == &quot;__main__&quot;:`` guard.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        The :class:`NoisyExpectation`.</span>
+<span class="sd">        The :class:`NoisyExpectation`. ``stratum_weights`` count only the</span>
+<span class="sd">        locations left after the light cone and the folding of the</span>
+<span class="sd">        observable-only faults; the weights of the control variates are</span>
+<span class="sd">        fitted on the samples, which biases the mean by ``O(1 / n_samples)``,</span>
+<span class="sd">        far below the standard error.</span>
 
 <span class="sd">    Example::</span>
 
 <span class="sd">        from qibo import Circuit, gates</span>
 <span class="sd">        from mpstab import HSMPO</span>
 <span class="sd">        from mpstab.models.noise.compile import compile_noise</span>
-<span class="sd">        from mpstab.models.noise.mc_noise_estimator import noisy_expectation</span>
+<span class="sd">        from mpstab.models.noise.mc_noise_estimator import monte_carlo_expectation</span>
 <span class="sd">        from mpstab.models.noise.events import PauliChannel</span>
 
 <span class="sd">        circuit = Circuit(2)</span>
@@ -428,94 +506,391 @@
 <span class="sd">            for g in range(2)</span>
 <span class="sd">        ]</span>
 <span class="sd">        compiled = compile_noise(HSMPO(circuit), events)</span>
-<span class="sd">        result = noisy_expectation(compiled, &quot;ZZ&quot;, n_samples=200, seed=0)</span>
+<span class="sd">        result = monte_carlo_expectation(</span>
+<span class="sd">            compiled=compiled,</span>
+<span class="sd">            observable=&quot;ZZ&quot;,</span>
+<span class="sd">            n_samples=200,  # realizations with two or more faults</span>
+<span class="sd">            seed=0,</span>
+<span class="sd">        )</span>
 <span class="sd">        print(f&quot;{result.mean:.4f} +- {result.stderr:.4f}&quot;)</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">compiled</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
     <span class="n">dressed</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">dress_observables</span><span class="p">(</span><span class="n">terms</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">light_cone</span><span class="p">:</span>
-        <span class="n">compiled</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">restricted_to</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
-    <span class="n">observable_flips</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">observable_flips</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
     <span class="n">coefficients</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">terms</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="n">compiled</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">restricted_to</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
+    <span class="n">compiled</span><span class="p">,</span> <span class="n">factors</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fold_observable_faults</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
+    <span class="n">coefficients</span> <span class="o">=</span> <span class="n">coefficients</span> <span class="o">*</span> <span class="n">factors</span>
+    <span class="n">observable_flips</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">observable_flips</span><span class="p">([</span><span class="n">pauli</span> <span class="k">for</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">dressed</span><span class="p">])</span>
 
-    <span class="n">null</span> <span class="o">=</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_probs</span>
-    <span class="n">mass</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_probs</span> <span class="o">+</span> <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_mass</span>
-    <span class="n">leave_one_out</span> <span class="o">=</span> <span class="n">_leave_one_out_products</span><span class="p">(</span><span class="n">null</span><span class="p">)</span>
-    <span class="n">order_one</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span> <span class="o">*</span> <span class="n">leave_one_out</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">]</span>
-    <span class="n">coherence_one</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="mi">2</span> <span class="o">*</span> <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span> <span class="o">*</span> <span class="n">leave_one_out</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">]</span>
-    <span class="p">)</span>
-    <span class="n">tails</span> <span class="o">=</span> <span class="n">_tail_weights</span><span class="p">(</span><span class="n">mass</span><span class="p">,</span> <span class="n">null</span><span class="p">)</span>
-    <span class="n">weights</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">null</span><span class="p">)),</span>
-        <span class="nb">float</span><span class="p">(</span><span class="n">order_one</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">coherence_one</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()),</span>
-        <span class="nb">float</span><span class="p">(</span><span class="n">tails</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">]),</span>
-    <span class="p">)</span>
+    <span class="n">weights</span> <span class="o">=</span> <span class="n">_stratum_weights</span><span class="p">(</span><span class="n">compiled</span><span class="p">)</span>
+    <span class="n">stratum_weights</span> <span class="o">=</span> <span class="n">weights</span><span class="o">.</span><span class="n">stratum_weights</span>
 
-    <span class="n">n_rotations</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">n_samples</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">weights</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
-        <span class="n">samples</span> <span class="o">=</span> <span class="n">_sample_two_or_more</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">observable_flips</span><span class="p">,</span> <span class="n">tails</span><span class="p">,</span> <span class="n">n_samples</span><span class="p">,</span> <span class="n">rng</span><span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">n_samples</span> <span class="o">=</span> <span class="mi">0</span>
-        <span class="n">samples</span> <span class="o">=</span> <span class="n">_Samples</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">terms</span><span class="p">))</span>
-    <span class="n">diagonal</span> <span class="o">=</span> <span class="o">~</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span>
-
-    <span class="c1"># Expectation values: no fault, each fault, each sample without coherences.</span>
-    <span class="n">rotation_patterns</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">(</span>
-        <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">),</span> <span class="n">compiled</span><span class="o">.</span><span class="n">flips</span><span class="p">,</span> <span class="n">samples</span><span class="o">.</span><span class="n">ket</span><span class="p">[</span><span class="n">diagonal</span><span class="p">]]</span>
-    <span class="p">)</span>
-    <span class="n">observable_patterns</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">(</span>
-        <span class="p">[</span>
-            <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">terms</span><span class="p">)),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">),</span>
-            <span class="n">observable_flips</span><span class="p">,</span>
-            <span class="n">samples</span><span class="o">.</span><span class="n">observable</span><span class="p">[</span><span class="n">diagonal</span><span class="p">],</span>
-        <span class="p">]</span>
-    <span class="p">)</span>
-    <span class="n">values</span><span class="p">,</span> <span class="n">fidelities</span> <span class="o">=</span> <span class="n">_pattern_values</span><span class="p">(</span>
-        <span class="n">compiled</span><span class="p">,</span> <span class="n">rotation_patterns</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">n_workers</span>
-    <span class="p">)</span>
-    <span class="n">outcomes</span> <span class="o">=</span> <span class="n">constant</span> <span class="o">+</span> <span class="p">((</span><span class="mf">1.0</span> <span class="o">-</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">observable_patterns</span><span class="p">)</span> <span class="o">*</span> <span class="n">values</span><span class="p">)</span> <span class="o">@</span> <span class="n">coefficients</span>
-
-    <span class="c1"># Transition amplitudes: each coherence, each sample with coherences.</span>
-    <span class="n">n_coherences</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">)</span>
-    <span class="n">jobs</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="p">(</span>
-            <span class="n">compiled</span><span class="o">.</span><span class="n">ket_flips</span><span class="p">[</span><span class="n">c</span><span class="p">],</span>
-            <span class="n">compiled</span><span class="o">.</span><span class="n">bra_flips</span><span class="p">[</span><span class="n">c</span><span class="p">],</span>
-            <span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_ket</span><span class="p">[</span><span class="n">c</span><span class="p">]],</span>
-            <span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_bra</span><span class="p">[</span><span class="n">c</span><span class="p">]],</span>
-        <span class="p">)</span>
-        <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_coherences</span><span class="p">)</span>
-    <span class="p">]</span>
-    <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">):</span>
-        <span class="n">jobs</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">samples</span><span class="o">.</span><span class="n">ket</span><span class="p">[</span><span class="n">s</span><span class="p">],</span> <span class="n">samples</span><span class="o">.</span><span class="n">bra</span><span class="p">[</span><span class="n">s</span><span class="p">],</span> <span class="o">*</span><span class="n">samples</span><span class="o">.</span><span class="n">operators</span><span class="p">[</span><span class="n">s</span><span class="p">]))</span>
-    <span class="n">transitions</span> <span class="o">=</span> <span class="n">_transition_values</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">jobs</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">,</span> <span class="n">constant</span><span class="p">)</span>
-
+    <span class="n">n_rotations</span><span class="p">,</span> <span class="n">n_terms</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">generators</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">terms</span><span class="p">)</span>
     <span class="n">n_faults</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">)</span>
-    <span class="n">mean</span> <span class="o">=</span> <span class="n">weights</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">order_one</span> <span class="o">@</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">1</span> <span class="p">:</span> <span class="mi">1</span> <span class="o">+</span> <span class="n">n_faults</span><span class="p">]</span>
-    <span class="n">mean</span> <span class="o">+=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">coherence_one</span> <span class="o">@</span> <span class="n">transitions</span><span class="p">[:</span><span class="n">n_coherences</span><span class="p">]))</span>
-    <span class="n">stderr</span> <span class="o">=</span> <span class="mf">0.0</span>
-    <span class="k">if</span> <span class="n">n_samples</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="n">sampled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">n_samples</span><span class="p">)</span>
-        <span class="n">sampled</span><span class="p">[</span><span class="n">diagonal</span><span class="p">]</span> <span class="o">=</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">1</span> <span class="o">+</span> <span class="n">n_faults</span> <span class="p">:]</span>
-        <span class="n">sampled</span><span class="p">[</span><span class="o">~</span><span class="n">diagonal</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span>
-            <span class="n">samples</span><span class="o">.</span><span class="n">phase</span><span class="p">[</span><span class="o">~</span><span class="n">diagonal</span><span class="p">]</span> <span class="o">*</span> <span class="n">transitions</span><span class="p">[</span><span class="n">n_coherences</span><span class="p">:]</span>
+    <span class="n">n_coherences</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span><span class="p">)</span>
+    <span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">default_rng</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
+    <span class="n">sampling</span> <span class="o">=</span> <span class="n">n_samples</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">stratum_weights</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">0</span>
+    <span class="n">first_batch</span> <span class="o">=</span> <span class="n">n_samples</span> <span class="k">if</span> <span class="n">target_stderr</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">min</span><span class="p">(</span><span class="n">n_samples</span><span class="p">,</span> <span class="n">PILOT_SAMPLES</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">sampling</span><span class="p">:</span>
+        <span class="n">samples</span> <span class="o">=</span> <span class="n">_sample_two_or_more</span><span class="p">(</span>
+            <span class="n">compiled</span><span class="p">,</span> <span class="n">observable_flips</span><span class="p">,</span> <span class="n">weights</span><span class="o">.</span><span class="n">tail_weights</span><span class="p">,</span> <span class="n">first_batch</span><span class="p">,</span> <span class="n">rng</span>
         <span class="p">)</span>
-        <span class="n">mean</span> <span class="o">+=</span> <span class="n">weights</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="n">sampled</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
-        <span class="k">if</span> <span class="n">n_samples</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">stderr</span> <span class="o">=</span> <span class="n">weights</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="n">sampled</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">n_samples</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">samples</span> <span class="o">=</span> <span class="n">_Samples</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">n_rotations</span><span class="p">,</span> <span class="n">n_terms</span><span class="p">)</span>
+
+    <span class="c1"># One pass of the chains for the noiseless pattern, each single fault and</span>
+    <span class="c1"># coherence, and the first samples.</span>
+    <span class="n">single_coherence_jobs</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="p">(</span>
+            <span class="n">compiled</span><span class="o">.</span><span class="n">ket_flips</span><span class="p">[</span><span class="n">coherence_index</span><span class="p">],</span>
+            <span class="n">compiled</span><span class="o">.</span><span class="n">bra_flips</span><span class="p">[</span><span class="n">coherence_index</span><span class="p">],</span>
+            <span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_ket</span><span class="p">[</span><span class="n">coherence_index</span><span class="p">]],</span>
+            <span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_bra</span><span class="p">[</span><span class="n">coherence_index</span><span class="p">]],</span>
+        <span class="p">)</span>
+        <span class="k">for</span> <span class="n">coherence_index</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_coherences</span><span class="p">)</span>
+    <span class="p">]</span>
+    <span class="n">patterns</span><span class="p">,</span> <span class="n">observable_patterns</span><span class="p">,</span> <span class="n">sample_jobs</span> <span class="o">=</span> <span class="n">_sample_rows</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span>
+    <span class="n">outcomes</span><span class="p">,</span> <span class="n">transitions</span><span class="p">,</span> <span class="n">fidelities</span> <span class="o">=</span> <span class="n">_evaluate_patterns_and_transitions</span><span class="p">(</span>
+        <span class="n">compiled</span><span class="p">,</span>
+        <span class="n">dressed</span><span class="p">,</span>
+        <span class="n">coefficients</span><span class="p">,</span>
+        <span class="n">constant</span><span class="p">,</span>
+        <span class="n">n_workers</span><span class="p">,</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">),</span> <span class="nb">bool</span><span class="p">),</span> <span class="n">compiled</span><span class="o">.</span><span class="n">flips</span><span class="p">,</span> <span class="n">patterns</span><span class="p">]),</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">(</span>
+            <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="n">n_terms</span><span class="p">),</span> <span class="nb">bool</span><span class="p">),</span> <span class="n">observable_flips</span><span class="p">,</span> <span class="n">observable_patterns</span><span class="p">]</span>
+        <span class="p">),</span>
+        <span class="n">single_coherence_jobs</span> <span class="o">+</span> <span class="n">sample_jobs</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="c1"># outcomes: the noiseless pattern, one per single fault, then the samples.</span>
+    <span class="n">noiseless_value</span> <span class="o">=</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="n">fault_values</span> <span class="o">=</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">1</span> <span class="p">:</span> <span class="mi">1</span> <span class="o">+</span> <span class="n">n_faults</span><span class="p">]</span>
+    <span class="n">coherence_values</span> <span class="o">=</span> <span class="n">transitions</span><span class="p">[:</span><span class="n">n_coherences</span><span class="p">]</span>
+    <span class="n">sample_values</span> <span class="o">=</span> <span class="n">_sampled_values</span><span class="p">(</span>
+        <span class="n">samples</span><span class="p">,</span> <span class="n">outcomes</span><span class="p">[</span><span class="mi">1</span> <span class="o">+</span> <span class="n">n_faults</span> <span class="p">:],</span> <span class="n">transitions</span><span class="p">[</span><span class="n">n_coherences</span><span class="p">:]</span>
+    <span class="p">)</span>
+    <span class="n">n_transitions</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">single_coherence_jobs</span><span class="p">)</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_jobs</span><span class="p">)</span>
+
+    <span class="c1"># The k = 0 and k = 1 strata, exactly.</span>
+    <span class="n">mean</span> <span class="o">=</span> <span class="n">stratum_weights</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">noiseless_value</span>
+    <span class="n">mean</span> <span class="o">+=</span> <span class="n">weights</span><span class="o">.</span><span class="n">single_fault_weights</span> <span class="o">@</span> <span class="n">fault_values</span>
+    <span class="n">mean</span> <span class="o">+=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">weights</span><span class="o">.</span><span class="n">single_coherence_weights</span> <span class="o">@</span> <span class="n">coherence_values</span><span class="p">))</span>
+
+    <span class="n">stderr</span><span class="p">,</span> <span class="n">variance_reduction</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span>
+    <span class="k">if</span> <span class="n">sampling</span><span class="p">:</span>
+        <span class="n">control_variates</span> <span class="o">=</span> <span class="n">_ControlVariates</span><span class="p">(</span>
+            <span class="n">compiled</span><span class="p">,</span>
+            <span class="n">weights</span><span class="o">.</span><span class="n">no_fault_weights</span><span class="p">,</span>
+            <span class="n">noiseless_value</span><span class="p">,</span>
+            <span class="n">fault_values</span><span class="p">,</span>
+            <span class="n">coherence_values</span><span class="p">,</span>
+            <span class="n">stratum_weights</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span>
+        <span class="p">)</span>
+        <span class="n">estimate</span><span class="p">,</span> <span class="n">variance</span> <span class="o">=</span> <span class="n">_stratum_mean_and_variance</span><span class="p">(</span>
+            <span class="n">samples</span><span class="p">,</span> <span class="n">sample_values</span><span class="p">,</span> <span class="n">control_variates</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">target_stderr</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_values</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="c1"># Draw what the pilot&#39;s variance says the target needs.</span>
+            <span class="n">n_samples_needed</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">stratum_weights</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">variance</span> <span class="o">/</span> <span class="n">target_stderr</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="n">n_extra_samples</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">n_samples_needed</span><span class="p">,</span> <span class="n">n_samples</span><span class="p">)</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_values</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">n_extra_samples</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">extra_samples</span> <span class="o">=</span> <span class="n">_sample_two_or_more</span><span class="p">(</span>
+                    <span class="n">compiled</span><span class="p">,</span>
+                    <span class="n">observable_flips</span><span class="p">,</span>
+                    <span class="n">weights</span><span class="o">.</span><span class="n">tail_weights</span><span class="p">,</span>
+                    <span class="n">n_extra_samples</span><span class="p">,</span>
+                    <span class="n">rng</span><span class="p">,</span>
+                <span class="p">)</span>
+                <span class="n">patterns</span><span class="p">,</span> <span class="n">observable_patterns</span><span class="p">,</span> <span class="n">sample_jobs</span> <span class="o">=</span> <span class="n">_sample_rows</span><span class="p">(</span><span class="n">extra_samples</span><span class="p">)</span>
+                <span class="n">outcomes</span><span class="p">,</span> <span class="n">transitions</span><span class="p">,</span> <span class="n">extra_fidelities</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="n">_evaluate_patterns_and_transitions</span><span class="p">(</span>
+                        <span class="n">compiled</span><span class="p">,</span>
+                        <span class="n">dressed</span><span class="p">,</span>
+                        <span class="n">coefficients</span><span class="p">,</span>
+                        <span class="n">constant</span><span class="p">,</span>
+                        <span class="n">n_workers</span><span class="p">,</span>
+                        <span class="n">patterns</span><span class="p">,</span>
+                        <span class="n">observable_patterns</span><span class="p">,</span>
+                        <span class="n">sample_jobs</span><span class="p">,</span>
+                    <span class="p">)</span>
+                <span class="p">)</span>
+                <span class="n">samples</span> <span class="o">=</span> <span class="n">samples</span><span class="o">.</span><span class="n">extended</span><span class="p">(</span><span class="n">extra_samples</span><span class="p">)</span>
+                <span class="n">sample_values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span>
+                    <span class="p">[</span>
+                        <span class="n">sample_values</span><span class="p">,</span>
+                        <span class="n">_sampled_values</span><span class="p">(</span><span class="n">extra_samples</span><span class="p">,</span> <span class="n">outcomes</span><span class="p">,</span> <span class="n">transitions</span><span class="p">),</span>
+                    <span class="p">]</span>
+                <span class="p">)</span>
+                <span class="n">fidelities</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">fidelities</span><span class="p">,</span> <span class="n">extra_fidelities</span><span class="p">])</span>
+                <span class="n">n_transitions</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_jobs</span><span class="p">)</span>
+                <span class="n">estimate</span><span class="p">,</span> <span class="n">variance</span> <span class="o">=</span> <span class="n">_stratum_mean_and_variance</span><span class="p">(</span>
+                    <span class="n">samples</span><span class="p">,</span> <span class="n">sample_values</span><span class="p">,</span> <span class="n">control_variates</span>
+                <span class="p">)</span>
+        <span class="n">mean</span> <span class="o">+=</span> <span class="n">stratum_weights</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="n">estimate</span>
+        <span class="n">stderr</span> <span class="o">=</span> <span class="n">stratum_weights</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">variance</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_values</span><span class="p">))</span>
+        <span class="n">plain_variance</span> <span class="o">=</span> <span class="n">sample_values</span><span class="o">.</span><span class="n">var</span><span class="p">(</span><span class="n">ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_values</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="mf">0.0</span>
+        <span class="n">variance_reduction</span> <span class="o">=</span> <span class="n">plain_variance</span> <span class="o">/</span> <span class="n">variance</span> <span class="k">if</span> <span class="n">variance</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="s2">&quot;inf&quot;</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">NoisyExpectation</span><span class="p">(</span>
         <span class="n">mean</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">mean</span><span class="p">)),</span>
         <span class="n">stderr</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">stderr</span><span class="p">),</span>
         <span class="n">n_patterns</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">fidelities</span><span class="p">),</span>
         <span class="n">fidelities</span><span class="o">=</span><span class="n">fidelities</span><span class="p">,</span>
-        <span class="n">stratum_weights</span><span class="o">=</span><span class="n">weights</span><span class="p">,</span>
-        <span class="n">n_samples</span><span class="o">=</span><span class="n">n_samples</span><span class="p">,</span>
-        <span class="n">n_transitions</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">jobs</span><span class="p">),</span>
+        <span class="n">stratum_weights</span><span class="o">=</span><span class="n">stratum_weights</span><span class="p">,</span>
+        <span class="n">n_samples</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">sample_values</span><span class="p">)</span> <span class="k">if</span> <span class="n">sampling</span> <span class="k">else</span> <span class="mi">0</span><span class="p">,</span>
+        <span class="n">n_transitions</span><span class="o">=</span><span class="n">n_transitions</span><span class="p">,</span>
+        <span class="n">variance_reduction</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">variance_reduction</span><span class="p">),</span>
     <span class="p">)</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_stratum_mean_and_variance</span><span class="p">(</span><span class="n">samples</span><span class="p">,</span> <span class="n">sample_values</span><span class="p">,</span> <span class="n">control_variates</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Mean and variance of one sample of the ``k &gt;= 2`` stratum, corrected by</span>
+<span class="sd">    the control variates once there are enough samples to fit them.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_values</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">3</span><span class="p">:</span>
+        <span class="n">estimate</span><span class="p">,</span> <span class="n">variance</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">_control_variate_estimate</span><span class="p">(</span>
+            <span class="n">sample_values</span><span class="p">,</span>
+            <span class="n">control_variates</span><span class="o">.</span><span class="n">controls</span><span class="p">(</span><span class="n">samples</span><span class="p">),</span>
+            <span class="n">control_variates</span><span class="o">.</span><span class="n">expected_control_means</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">estimate</span><span class="p">,</span> <span class="n">variance</span>
+    <span class="n">variance</span> <span class="o">=</span> <span class="n">sample_values</span><span class="o">.</span><span class="n">var</span><span class="p">(</span><span class="n">ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">sample_values</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="mf">0.0</span>
+    <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">sample_values</span><span class="o">.</span><span class="n">mean</span><span class="p">()),</span> <span class="nb">float</span><span class="p">(</span><span class="n">variance</span><span class="p">)</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_StratumWeights</span><span class="p">(</span><span class="n">NamedTuple</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The weights of the strata of :class:`NoisyExpectation`, and their parts.&quot;&quot;&quot;</span>
+
+    <span class="n">no_fault_weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>  <span class="c1"># each location&#39;s no-fault weight</span>
+    <span class="n">single_fault_weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>  <span class="c1"># the k = 1 weight of each fault</span>
+    <span class="n">single_coherence_weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>  <span class="c1"># of each coherence, both orientations</span>
+    <span class="n">tail_weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>  <span class="c1"># :func:`_tail_weights`</span>
+    <span class="n">stratum_weights</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span>  <span class="c1"># k = 0, k = 1, k &gt;= 2</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_stratum_weights</span><span class="p">(</span><span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_StratumWeights</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The stratum weights of a compiled circuit, as :class:`_StratumWeights`.&quot;&quot;&quot;</span>
+    <span class="n">no_fault_weights</span> <span class="o">=</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_probs</span>
+    <span class="n">acting_weights</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">location_probs</span> <span class="o">+</span> <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_mass</span>
+    <span class="n">others_idle</span> <span class="o">=</span> <span class="n">_leave_one_out_products</span><span class="p">(</span><span class="n">no_fault_weights</span><span class="p">)</span>
+    <span class="n">single_fault_weights</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span> <span class="o">*</span> <span class="n">others_idle</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">]</span>
+    <span class="n">single_coherence_weights</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="mi">2</span> <span class="o">*</span> <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span> <span class="o">*</span> <span class="n">others_idle</span><span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">]</span>
+    <span class="p">)</span>
+    <span class="n">tail_weights</span> <span class="o">=</span> <span class="n">_tail_weights</span><span class="p">(</span><span class="n">acting_weights</span><span class="p">,</span> <span class="n">no_fault_weights</span><span class="p">)</span>
+    <span class="n">stratum_weights</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">no_fault_weights</span><span class="p">)),</span>
+        <span class="nb">float</span><span class="p">(</span><span class="n">single_fault_weights</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">single_coherence_weights</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()),</span>
+        <span class="nb">float</span><span class="p">(</span><span class="n">tail_weights</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">]),</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">_StratumWeights</span><span class="p">(</span>
+        <span class="n">no_fault_weights</span><span class="p">,</span>
+        <span class="n">single_fault_weights</span><span class="p">,</span>
+        <span class="n">single_coherence_weights</span><span class="p">,</span>
+        <span class="n">tail_weights</span><span class="p">,</span>
+        <span class="n">stratum_weights</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_sample_rows</span><span class="p">(</span><span class="n">samples</span><span class="p">:</span> <span class="n">_Samples</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The rotation and observable sign patterns of the samples without</span>
+<span class="sd">    coherences, and the transition jobs of the others.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">diagonal</span> <span class="o">=</span> <span class="o">~</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span>
+    <span class="n">jobs</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="p">(</span><span class="n">samples</span><span class="o">.</span><span class="n">ket</span><span class="p">[</span><span class="n">s</span><span class="p">],</span> <span class="n">samples</span><span class="o">.</span><span class="n">bra</span><span class="p">[</span><span class="n">s</span><span class="p">],</span> <span class="o">*</span><span class="n">samples</span><span class="o">.</span><span class="n">operators</span><span class="p">[</span><span class="n">s</span><span class="p">])</span>
+        <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">)</span>
+    <span class="p">]</span>
+    <span class="k">return</span> <span class="n">samples</span><span class="o">.</span><span class="n">ket</span><span class="p">[</span><span class="n">diagonal</span><span class="p">],</span> <span class="n">samples</span><span class="o">.</span><span class="n">observable</span><span class="p">[</span><span class="n">diagonal</span><span class="p">],</span> <span class="n">jobs</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_evaluate_patterns_and_transitions</span><span class="p">(</span>
+    <span class="n">compiled</span><span class="p">,</span>
+    <span class="n">dressed</span><span class="p">,</span>
+    <span class="n">coefficients</span><span class="p">,</span>
+    <span class="n">constant</span><span class="p">,</span>
+    <span class="n">n_workers</span><span class="p">,</span>
+    <span class="n">rotation_patterns</span><span class="p">,</span>
+    <span class="n">observable_sign_flips</span><span class="p">,</span>
+    <span class="n">transition_jobs</span><span class="p">,</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    ``(outcomes, transitions, fidelities)``: the observable&#39;s value for each</span>
+<span class="sd">    rotation sign pattern with its observable sign flips, and the transition</span>
+<span class="sd">    amplitude of each job.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">rotation_patterns</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="n">values</span><span class="p">,</span> <span class="n">fidelities</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">dressed</span><span class="p">))),</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">values</span><span class="p">,</span> <span class="n">fidelities</span> <span class="o">=</span> <span class="n">_pattern_values</span><span class="p">(</span>
+            <span class="n">compiled</span><span class="p">,</span> <span class="n">rotation_patterns</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">n_workers</span>
+        <span class="p">)</span>
+    <span class="n">outcomes</span> <span class="o">=</span> <span class="n">constant</span> <span class="o">+</span> <span class="p">((</span><span class="mf">1.0</span> <span class="o">-</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">observable_sign_flips</span><span class="p">)</span> <span class="o">*</span> <span class="n">values</span><span class="p">)</span> <span class="o">@</span> <span class="n">coefficients</span>
+    <span class="n">transitions</span> <span class="o">=</span> <span class="n">_transition_values</span><span class="p">(</span>
+        <span class="n">compiled</span><span class="p">,</span> <span class="n">transition_jobs</span><span class="p">,</span> <span class="n">dressed</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">,</span> <span class="n">constant</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">outcomes</span><span class="p">,</span> <span class="n">transitions</span><span class="p">,</span> <span class="n">fidelities</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_sampled_values</span><span class="p">(</span><span class="n">samples</span><span class="p">:</span> <span class="n">_Samples</span><span class="p">,</span> <span class="n">outcomes</span><span class="p">,</span> <span class="n">transitions</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Each sample&#39;s value: its outcome, or its phase times its transition.&quot;&quot;&quot;</span>
+    <span class="n">sampled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">))</span>
+    <span class="n">sampled</span><span class="p">[</span><span class="o">~</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">]</span> <span class="o">=</span> <span class="n">outcomes</span>
+    <span class="n">sampled</span><span class="p">[</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">samples</span><span class="o">.</span><span class="n">phase</span><span class="p">[</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">]</span> <span class="o">*</span> <span class="n">transitions</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">sampled</span>
+
+
+<span class="c1">#: Samples drawn before the variance is estimated, with ``target_stderr``.</span>
+<span class="n">PILOT_SAMPLES</span> <span class="o">=</span> <span class="mi">64</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_ControlVariates</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Two models of a ``k &gt;= 2`` sample&#39;s value built from the ``k = 1`` values</span>
+<span class="sd">    ``f_e`` of its faults and coherences and the noiseless value ``v0``, with</span>
+<span class="sd">    their exact means over the stratum:</span>
+
+<span class="sd">    - additive, ``v0 + sum_e (f_e - v0)`` for a sample of faults only, zero</span>
+<span class="sd">      for one with a coherence;</span>
+<span class="sd">    - multiplicative, ``v0 prod_e (f_e / v0)``, times the sample&#39;s phase,</span>
+<span class="sd">      with a swapped coherence&#39;s ratio conjugated. Its stratum sum factorizes</span>
+<span class="sd">      over locations; it is left out when ``v0`` is zero.</span>
+
+<span class="sd">    Both sums are polynomials in the per-location weights, evaluated with the</span>
+<span class="sd">    recursion of :func:`_tail_weights` so they stay accurate at weak noise.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">compiled</span><span class="p">,</span>
+        <span class="n">no_fault_weights</span><span class="p">,</span>
+        <span class="n">noiseless_value</span><span class="p">,</span>
+        <span class="n">fault_values</span><span class="p">,</span>
+        <span class="n">coherence_values</span><span class="p">,</span>
+        <span class="n">stratum_weight</span><span class="p">,</span>
+    <span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">noiseless_value</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">noiseless_value</span><span class="p">)</span>
+        <span class="n">fault_values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">fault_values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+        <span class="c1">#: ``f_e - v0`` for each fault.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">single_fault_shifts</span> <span class="o">=</span> <span class="n">fault_values</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">noiseless_value</span>
+        <span class="n">ratio_denominator</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">noiseless_value</span> <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">noiseless_value</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mf">1e-12</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">fault_ratio</span> <span class="o">=</span> <span class="n">fault_values</span> <span class="o">/</span> <span class="n">ratio_denominator</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">coherence_ratio</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">coherence_values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span> <span class="o">/</span> <span class="n">ratio_denominator</span>
+        <span class="p">)</span>
+        <span class="c1">#: Mean of each model over the samples&#39; distribution.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">expected_control_means</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+                <span class="p">[</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_additive_model_sum</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">no_fault_weights</span><span class="p">),</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_multiplicative_model_sum</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">no_fault_weights</span><span class="p">),</span>
+                <span class="p">]</span>
+            <span class="p">)</span>
+            <span class="o">/</span> <span class="n">stratum_weight</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_additive_model_sum</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">compiled</span><span class="p">,</span> <span class="n">no_fault_weights</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The additive model summed over the configurations of two or more</span>
+<span class="sd">        faults: ``v0`` times their weight, plus each fault&#39;s ``f_e - v0``</span>
+<span class="sd">        times the weight of the configurations it is in, those where at least</span>
+<span class="sd">        one other location faults.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">n_locations</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">no_fault_weights</span><span class="p">)</span>
+        <span class="n">fault_probabilities</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span>
+        <span class="n">fault_locations</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span>
+        <span class="n">fault_weight_per_location</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span>
+            <span class="n">fault_locations</span><span class="p">,</span> <span class="n">weights</span><span class="o">=</span><span class="n">fault_probabilities</span><span class="p">,</span> <span class="n">minlength</span><span class="o">=</span><span class="n">n_locations</span>
+        <span class="p">)</span>
+        <span class="c1"># For each location: the weight of the others, at least one faulting.</span>
+        <span class="n">other_locations_weight_difference</span> <span class="o">=</span> <span class="n">_leave_one_out_products</span><span class="p">(</span>
+            <span class="n">no_fault_weights</span> <span class="o">+</span> <span class="n">fault_weight_per_location</span>
+        <span class="p">)</span> <span class="o">-</span> <span class="n">_leave_one_out_products</span><span class="p">(</span><span class="n">no_fault_weights</span><span class="p">)</span>
+        <span class="n">total</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">noiseless_value</span>
+            <span class="o">*</span> <span class="n">_tail_weights</span><span class="p">(</span><span class="n">fault_weight_per_location</span><span class="p">,</span> <span class="n">no_fault_weights</span><span class="p">)[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+        <span class="p">)</span>
+        <span class="n">total</span> <span class="o">+=</span> <span class="nb">float</span><span class="p">(</span>
+            <span class="p">(</span><span class="n">fault_probabilities</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">single_fault_shifts</span><span class="p">)</span>
+            <span class="o">@</span> <span class="n">other_locations_weight_difference</span><span class="p">[</span><span class="n">fault_locations</span><span class="p">]</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">total</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_multiplicative_model_sum</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">compiled</span><span class="p">,</span> <span class="n">no_fault_weights</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The multiplicative model summed over the stratum: a product over the</span>
+<span class="sd">        acting locations, each weighing ``sum p_e f_e / v0`` over its faults</span>
+<span class="sd">        plus ``2 Re(chi r)`` over its coherences.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">n_locations</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">no_fault_weights</span><span class="p">)</span>
+        <span class="n">ratio_weight_per_location</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span>
+            <span class="n">compiled</span><span class="o">.</span><span class="n">fault_location</span><span class="p">,</span>
+            <span class="n">weights</span><span class="o">=</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fault_ratio</span><span class="p">,</span>
+            <span class="n">minlength</span><span class="o">=</span><span class="n">n_locations</span><span class="p">,</span>
+        <span class="p">)</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span>
+            <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_location</span><span class="p">,</span>
+            <span class="n">weights</span><span class="o">=</span><span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">coherence_weights</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">coherence_ratio</span><span class="p">),</span>
+            <span class="n">minlength</span><span class="o">=</span><span class="n">n_locations</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">noiseless_value</span>
+            <span class="o">*</span> <span class="n">_tail_weights</span><span class="p">(</span><span class="n">ratio_weight_per_location</span><span class="p">,</span> <span class="n">no_fault_weights</span><span class="p">)[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">controls</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">samples</span><span class="p">:</span> <span class="n">_Samples</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The two models&#39; values for each sample, shape ``(n_samples, 2)``.&quot;&quot;&quot;</span>
+        <span class="n">controls</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="o">.</span><span class="n">acting_events</span><span class="p">),</span> <span class="mi">2</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">sample_index</span><span class="p">,</span> <span class="p">(</span><span class="n">acting_events</span><span class="p">,</span> <span class="n">phase</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span>
+            <span class="nb">zip</span><span class="p">(</span><span class="n">samples</span><span class="o">.</span><span class="n">acting_events</span><span class="p">,</span> <span class="n">samples</span><span class="o">.</span><span class="n">phase</span><span class="p">)</span>
+        <span class="p">):</span>
+            <span class="n">ratio</span> <span class="o">=</span> <span class="mf">1.0</span> <span class="o">+</span> <span class="mi">0</span><span class="n">j</span>
+            <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">acting_events</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">is_fault</span><span class="p">:</span>
+                    <span class="n">ratio</span> <span class="o">*=</span> <span class="bp">self</span><span class="o">.</span><span class="n">fault_ratio</span><span class="p">[</span><span class="n">event</span><span class="o">.</span><span class="n">index</span><span class="p">]</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">coherence_ratio</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">coherence_ratio</span><span class="p">[</span><span class="n">event</span><span class="o">.</span><span class="n">index</span><span class="p">]</span>
+                    <span class="n">ratio</span> <span class="o">*=</span> <span class="p">(</span>
+                        <span class="n">np</span><span class="o">.</span><span class="n">conj</span><span class="p">(</span><span class="n">coherence_ratio</span><span class="p">)</span> <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">swapped</span> <span class="k">else</span> <span class="n">coherence_ratio</span>
+                    <span class="p">)</span>
+            <span class="n">controls</span><span class="p">[</span><span class="n">sample_index</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">phase</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">noiseless_value</span> <span class="o">*</span> <span class="n">ratio</span><span class="p">)</span>
+            <span class="k">if</span> <span class="nb">all</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">is_fault</span> <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">acting_events</span><span class="p">):</span>
+                <span class="n">fault_indices</span> <span class="o">=</span> <span class="p">[</span><span class="n">event</span><span class="o">.</span><span class="n">index</span> <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">acting_events</span><span class="p">]</span>
+                <span class="n">controls</span><span class="p">[</span><span class="n">sample_index</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">noiseless_value</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">single_fault_shifts</span><span class="p">[</span><span class="n">fault_indices</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+                <span class="p">)</span>
+        <span class="k">return</span> <span class="n">controls</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_control_variate_estimate</span><span class="p">(</span>
+    <span class="n">values</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">controls</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">expected_control_means</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Mean of ``values`` corrected by controls of known means,</span>
+<span class="sd">    ``mean(values - controls @ beta) + expected_control_means @ beta`` with</span>
+<span class="sd">    ``beta`` the least-squares fit, as ``(estimate, residual variance,</span>
+<span class="sd">    beta)``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">varying_controls</span> <span class="o">=</span> <span class="n">controls</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span>
+    <span class="n">control_coefficients</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">controls</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
+    <span class="k">if</span> <span class="n">varying_controls</span><span class="o">.</span><span class="n">any</span><span class="p">()</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">values</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">varying_controls</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">+</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="n">centered</span> <span class="o">=</span> <span class="n">controls</span><span class="p">[:,</span> <span class="n">varying_controls</span><span class="p">]</span> <span class="o">-</span> <span class="n">controls</span><span class="p">[:,</span> <span class="n">varying_controls</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span>
+            <span class="n">axis</span><span class="o">=</span><span class="mi">0</span>
+        <span class="p">)</span>
+        <span class="n">control_coefficients</span><span class="p">[</span><span class="n">varying_controls</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">lstsq</span><span class="p">(</span>
+            <span class="n">centered</span><span class="p">,</span> <span class="n">values</span> <span class="o">-</span> <span class="n">values</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span> <span class="n">rcond</span><span class="o">=</span><span class="kc">None</span>
+        <span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="n">residual</span> <span class="o">=</span> <span class="n">values</span> <span class="o">-</span> <span class="n">controls</span> <span class="o">@</span> <span class="n">control_coefficients</span>
+    <span class="n">degrees_of_freedom</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">values</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span> <span class="o">-</span> <span class="nb">int</span><span class="p">(</span><span class="n">varying_controls</span><span class="o">.</span><span class="n">sum</span><span class="p">()),</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">variance</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(((</span><span class="n">residual</span> <span class="o">-</span> <span class="n">residual</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span> <span class="o">**</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="n">degrees_of_freedom</span><span class="p">)</span>
+    <span class="n">estimate</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">residual</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span> <span class="o">+</span> <span class="n">expected_control_means</span> <span class="o">@</span> <span class="n">control_coefficients</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">estimate</span><span class="p">,</span> <span class="n">variance</span><span class="p">,</span> <span class="n">control_coefficients</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_leave_one_out_products</span><span class="p">(</span><span class="n">values</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
@@ -525,23 +900,32 @@
     <span class="k">return</span> <span class="n">prefix</span> <span class="o">*</span> <span class="n">suffix</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_tail_weights</span><span class="p">(</span><span class="n">mass</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">null</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_tail_weights</span><span class="p">(</span><span class="n">acting_weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">idle_weights</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">    ``tails[l, j]``: total weight of the configurations of locations</span>
-<span class="sd">    ``l, l+1, ...`` in which at least ``j`` of them do something, for</span>
-<span class="sd">    ``j = 0, 1, 2``, where a location weighs ``mass[l]`` when it does and</span>
-<span class="sd">    ``null[l]`` when it does not. A backward recursion with only positive</span>
-<span class="sd">    terms, so it stays accurate when the masses are tiny. For Pauli noise,</span>
-<span class="sd">    ``mass + null = 1`` and these are probabilities.</span>
+<span class="sd">    ``l, l+1, ...`` in which at least ``j`` of them act, for ``j = 0, 1, 2``,</span>
+<span class="sd">    where a location weighs ``acting_weights[l]`` when it acts and</span>
+<span class="sd">    ``idle_weights[l]`` when it does not. A backward recursion with only</span>
+<span class="sd">    positive terms, so it stays accurate when the weights are tiny. For Pauli</span>
+<span class="sd">    noise, ``acting_weights + idle_weights = 1`` and these are probabilities.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">tails</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">mass</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+    <span class="n">tails</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">acting_weights</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
     <span class="n">tails</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mf">1.0</span>
-    <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">mass</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">):</span>
-        <span class="n">m</span><span class="p">,</span> <span class="n">q</span> <span class="o">=</span> <span class="n">mass</span><span class="p">[</span><span class="n">l</span><span class="p">],</span> <span class="n">null</span><span class="p">[</span><span class="n">l</span><span class="p">]</span>
-        <span class="n">tails</span><span class="p">[</span><span class="n">l</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">m</span> <span class="o">+</span> <span class="n">q</span><span class="p">)</span> <span class="o">*</span> <span class="n">tails</span><span class="p">[</span><span class="n">l</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
-        <span class="n">tails</span><span class="p">[</span><span class="n">l</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">m</span> <span class="o">*</span> <span class="n">tails</span><span class="p">[</span><span class="n">l</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">q</span> <span class="o">*</span> <span class="n">tails</span><span class="p">[</span><span class="n">l</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
-        <span class="n">tails</span><span class="p">[</span><span class="n">l</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="n">m</span> <span class="o">*</span> <span class="n">tails</span><span class="p">[</span><span class="n">l</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">q</span> <span class="o">*</span> <span class="n">tails</span><span class="p">[</span><span class="n">l</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+    <span class="k">for</span> <span class="n">location</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">acting_weights</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">):</span>
+        <span class="n">acting</span><span class="p">,</span> <span class="n">idle</span> <span class="o">=</span> <span class="n">acting_weights</span><span class="p">[</span><span class="n">location</span><span class="p">],</span> <span class="n">idle_weights</span><span class="p">[</span><span class="n">location</span><span class="p">]</span>
+        <span class="n">rest</span> <span class="o">=</span> <span class="n">tails</span><span class="p">[</span><span class="n">location</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+        <span class="n">tails</span><span class="p">[</span><span class="n">location</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">acting</span> <span class="o">+</span> <span class="n">idle</span><span class="p">)</span> <span class="o">*</span> <span class="n">rest</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="n">tails</span><span class="p">[</span><span class="n">location</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">acting</span> <span class="o">*</span> <span class="n">rest</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">idle</span> <span class="o">*</span> <span class="n">rest</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+        <span class="n">tails</span><span class="p">[</span><span class="n">location</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="n">acting</span> <span class="o">*</span> <span class="n">rest</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">idle</span> <span class="o">*</span> <span class="n">rest</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span>
     <span class="k">return</span> <span class="n">tails</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_ActingEvent</span><span class="p">(</span><span class="n">NamedTuple</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A fault, or a coherence in one of its two orientations, that acted.&quot;&quot;&quot;</span>
+
+    <span class="n">is_fault</span><span class="p">:</span> <span class="nb">bool</span>
+    <span class="n">index</span><span class="p">:</span> <span class="nb">int</span>  <span class="c1"># of the fault or coherence in the compiled circuit</span>
+    <span class="n">swapped</span><span class="p">:</span> <span class="nb">bool</span>  <span class="c1"># a coherence acting as (B, A)</span>
 
 
 <span class="nd">@dataclass</span>
@@ -553,6 +937,8 @@
 <span class="sd">    the observable sign flips of their faults. A sample with a coherence</span>
 <span class="sd">    (``coherent``) has a complex ``phase`` and its Paulis in ``operators``:</span>
 <span class="sd">    ``(ket Paulis, bra Paulis)`` in circuit order, faults included.</span>
+<span class="sd">    ``acting_events`` lists, for every sample, the faults and coherences</span>
+<span class="sd">    that acted, in circuit order, as :class:`_ActingEvent`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">ket</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
@@ -561,6 +947,23 @@
     <span class="n">coherent</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
     <span class="n">phase</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
     <span class="n">operators</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span>
+    <span class="n">acting_events</span><span class="p">:</span> <span class="nb">list</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">extended</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="n">_Samples</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_Samples</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;These samples followed by ``other``&#39;s.&quot;&quot;&quot;</span>
+        <span class="n">offset</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">coherent</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">_Samples</span><span class="p">(</span>
+            <span class="n">ket</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">ket</span><span class="p">,</span> <span class="n">other</span><span class="o">.</span><span class="n">ket</span><span class="p">]),</span>
+            <span class="n">bra</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">bra</span><span class="p">,</span> <span class="n">other</span><span class="o">.</span><span class="n">bra</span><span class="p">]),</span>
+            <span class="n">observable</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">observable</span><span class="p">,</span> <span class="n">other</span><span class="o">.</span><span class="n">observable</span><span class="p">]),</span>
+            <span class="n">coherent</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">coherent</span><span class="p">,</span> <span class="n">other</span><span class="o">.</span><span class="n">coherent</span><span class="p">]),</span>
+            <span class="n">phase</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">phase</span><span class="p">,</span> <span class="n">other</span><span class="o">.</span><span class="n">phase</span><span class="p">]),</span>
+            <span class="n">operators</span><span class="o">=</span><span class="p">{</span>
+                <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">operators</span><span class="p">,</span>
+                <span class="o">**</span><span class="p">{</span><span class="n">s</span> <span class="o">+</span> <span class="n">offset</span><span class="p">:</span> <span class="n">ops</span> <span class="k">for</span> <span class="n">s</span><span class="p">,</span> <span class="n">ops</span> <span class="ow">in</span> <span class="n">other</span><span class="o">.</span><span class="n">operators</span><span class="o">.</span><span class="n">items</span><span class="p">()},</span>
+            <span class="p">},</span>
+            <span class="n">acting_events</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">acting_events</span> <span class="o">+</span> <span class="n">other</span><span class="o">.</span><span class="n">acting_events</span><span class="p">,</span>
+        <span class="p">)</span>
 
     <span class="nd">@classmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">empty</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">n_rotations</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">n_terms</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_Samples</span><span class="p">:</span>
@@ -606,16 +1009,17 @@
     <span class="n">samples</span><span class="o">.</span><span class="n">coherent</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_samples</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
     <span class="n">samples</span><span class="o">.</span><span class="n">phase</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="n">n_samples</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">complex</span><span class="p">)</span>
     <span class="n">counts</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_samples</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
-    <span class="n">log</span> <span class="o">=</span> <span class="p">[]</span>  <span class="c1"># per acting location: (samples, fault index or -1 - coherence, swapped)</span>
+    <span class="c1"># Per acting location: (samples, is_fault, fault or coherence index, swapped).</span>
+    <span class="n">log</span> <span class="o">=</span> <span class="p">[]</span>
 
-    <span class="k">for</span> <span class="n">l</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_locations</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">mass</span><span class="p">[</span><span class="n">l</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">location</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_locations</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">mass</span><span class="p">[</span><span class="n">location</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">continue</span>
         <span class="n">needed</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="mi">2</span> <span class="o">-</span> <span class="n">counts</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
-        <span class="n">reachable_after</span> <span class="o">=</span> <span class="n">tails</span><span class="p">[</span><span class="n">l</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">needed</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)]</span>
-        <span class="n">reachable_now</span> <span class="o">=</span> <span class="n">tails</span><span class="p">[</span><span class="n">l</span><span class="p">,</span> <span class="n">needed</span><span class="p">]</span>
+        <span class="n">reachable_after</span> <span class="o">=</span> <span class="n">tails</span><span class="p">[</span><span class="n">location</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">needed</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)]</span>
+        <span class="n">reachable_now</span> <span class="o">=</span> <span class="n">tails</span><span class="p">[</span><span class="n">location</span><span class="p">,</span> <span class="n">needed</span><span class="p">]</span>
         <span class="n">conditional</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span>
-            <span class="n">mass</span><span class="p">[</span><span class="n">l</span><span class="p">]</span> <span class="o">*</span> <span class="n">reachable_after</span><span class="p">,</span>
+            <span class="n">mass</span><span class="p">[</span><span class="n">location</span><span class="p">]</span> <span class="o">*</span> <span class="n">reachable_after</span><span class="p">,</span>
             <span class="n">reachable_now</span><span class="p">,</span>
             <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n_samples</span><span class="p">),</span>
             <span class="n">where</span><span class="o">=</span><span class="n">reachable_now</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">,</span>
@@ -624,8 +1028,10 @@
         <span class="k">if</span> <span class="n">hits</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">continue</span>
 
-        <span class="n">faults</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">fault_starts</span><span class="p">[</span><span class="n">l</span><span class="p">],</span> <span class="n">fault_starts</span><span class="p">[</span><span class="n">l</span> <span class="o">+</span> <span class="mi">1</span><span class="p">])</span>
-        <span class="n">coherences</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">coherence_starts</span><span class="p">[</span><span class="n">l</span><span class="p">],</span> <span class="n">coherence_starts</span><span class="p">[</span><span class="n">l</span> <span class="o">+</span> <span class="mi">1</span><span class="p">])</span>
+        <span class="n">faults</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">fault_starts</span><span class="p">[</span><span class="n">location</span><span class="p">],</span> <span class="n">fault_starts</span><span class="p">[</span><span class="n">location</span> <span class="o">+</span> <span class="mi">1</span><span class="p">])</span>
+        <span class="n">coherences</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span>
+            <span class="n">coherence_starts</span><span class="p">[</span><span class="n">location</span><span class="p">],</span> <span class="n">coherence_starts</span><span class="p">[</span><span class="n">location</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+        <span class="p">)</span>
         <span class="n">options</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span>
             <span class="p">[</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_probs</span><span class="p">[</span><span class="n">faults</span><span class="p">],</span> <span class="n">coherence_mass</span><span class="p">[</span><span class="n">coherences</span><span class="p">]]</span>
         <span class="p">)</span>
@@ -655,26 +1061,30 @@
         <span class="n">samples</span><span class="o">.</span><span class="n">phase</span><span class="p">[</span><span class="n">coherence_hits</span><span class="p">]</span> <span class="o">*=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">swap</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">],</span> <span class="n">phase</span><span class="o">.</span><span class="n">conj</span><span class="p">(),</span> <span class="n">phase</span><span class="p">)</span>
         <span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">[</span><span class="n">coherence_hits</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
 
-        <span class="n">index</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">hits</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
-        <span class="n">index</span><span class="p">[</span><span class="n">is_fault</span><span class="p">]</span> <span class="o">=</span> <span class="n">fault</span>
-        <span class="n">index</span><span class="p">[</span><span class="o">~</span><span class="n">is_fault</span><span class="p">]</span> <span class="o">=</span> <span class="o">-</span><span class="mi">1</span> <span class="o">-</span> <span class="n">coherence</span>
-        <span class="n">log</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">hits</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">swapped</span><span class="p">))</span>
+        <span class="n">acting_index</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">hits</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
+        <span class="n">acting_index</span><span class="p">[</span><span class="n">is_fault</span><span class="p">]</span> <span class="o">=</span> <span class="n">fault</span>
+        <span class="n">acting_index</span><span class="p">[</span><span class="o">~</span><span class="n">is_fault</span><span class="p">]</span> <span class="o">=</span> <span class="n">coherence</span>
+        <span class="n">log</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">hits</span><span class="p">,</span> <span class="n">is_fault</span><span class="p">,</span> <span class="n">acting_index</span><span class="p">,</span> <span class="n">swapped</span><span class="p">))</span>
         <span class="n">counts</span><span class="p">[</span><span class="n">hits</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
 
     <span class="n">coherent</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">samples</span><span class="o">.</span><span class="n">coherent</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
-    <span class="k">for</span> <span class="n">hits</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">swapped</span> <span class="ow">in</span> <span class="n">log</span><span class="p">:</span>
-        <span class="k">for</span> <span class="n">s</span><span class="p">,</span> <span class="n">i</span><span class="p">,</span> <span class="n">swap</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">hits</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span> <span class="n">index</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span> <span class="n">swapped</span><span class="o">.</span><span class="n">tolist</span><span class="p">()):</span>
-            <span class="k">if</span> <span class="n">s</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">coherent</span><span class="p">:</span>
+    <span class="n">samples</span><span class="o">.</span><span class="n">acting_events</span> <span class="o">=</span> <span class="p">[[]</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_samples</span><span class="p">)]</span>
+    <span class="k">for</span> <span class="n">hits</span><span class="p">,</span> <span class="n">is_fault</span><span class="p">,</span> <span class="n">acting_index</span><span class="p">,</span> <span class="n">swapped</span> <span class="ow">in</span> <span class="n">log</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">sample_index</span><span class="p">,</span> <span class="n">fault_acts</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">swap</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span>
+            <span class="n">hits</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span> <span class="n">is_fault</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span> <span class="n">acting_index</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span> <span class="n">swapped</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+        <span class="p">):</span>
+            <span class="n">samples</span><span class="o">.</span><span class="n">acting_events</span><span class="p">[</span><span class="n">sample_index</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="n">_ActingEvent</span><span class="p">(</span><span class="n">fault_acts</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">swap</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">fault_acts</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="k">if</span> <span class="n">sample_index</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">coherent</span><span class="p">:</span>
                 <span class="k">continue</span>
-            <span class="n">kets</span><span class="p">,</span> <span class="n">bras</span> <span class="o">=</span> <span class="n">samples</span><span class="o">.</span><span class="n">operators</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="p">([],</span> <span class="p">[]))</span>
-            <span class="k">if</span> <span class="n">i</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
-                <span class="n">kets</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_paulis</span><span class="p">[</span><span class="n">i</span><span class="p">])</span>
-                <span class="n">bras</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_paulis</span><span class="p">[</span><span class="n">i</span><span class="p">])</span>
+            <span class="n">kets</span><span class="p">,</span> <span class="n">bras</span> <span class="o">=</span> <span class="n">samples</span><span class="o">.</span><span class="n">operators</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">sample_index</span><span class="p">,</span> <span class="p">([],</span> <span class="p">[]))</span>
+            <span class="k">if</span> <span class="n">fault_acts</span><span class="p">:</span>
+                <span class="n">kets</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_paulis</span><span class="p">[</span><span class="n">index</span><span class="p">])</span>
+                <span class="n">bras</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">compiled</span><span class="o">.</span><span class="n">fault_paulis</span><span class="p">[</span><span class="n">index</span><span class="p">])</span>
             <span class="k">else</span><span class="p">:</span>
-                <span class="n">ket</span><span class="p">,</span> <span class="n">bra</span> <span class="o">=</span> <span class="p">(</span>
-                    <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_ket</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span> <span class="o">-</span> <span class="n">i</span><span class="p">],</span>
-                    <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_bra</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span> <span class="o">-</span> <span class="n">i</span><span class="p">],</span>
-                <span class="p">)</span>
+                <span class="n">ket</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_ket</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
+                <span class="n">bra</span> <span class="o">=</span> <span class="n">compiled</span><span class="o">.</span><span class="n">coherence_bra</span><span class="p">[</span><span class="n">index</span><span class="p">]</span>
                 <span class="n">kets</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">bra</span> <span class="k">if</span> <span class="n">swap</span> <span class="k">else</span> <span class="n">ket</span><span class="p">)</span>
                 <span class="n">bras</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ket</span> <span class="k">if</span> <span class="n">swap</span> <span class="k">else</span> <span class="n">bra</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">samples</span>

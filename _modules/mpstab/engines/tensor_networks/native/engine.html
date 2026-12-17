@@ -320,8 +320,11 @@
 <span class="sd">    shared algorithms of :class:`TensorNetworkEngine` run on, so it provides no</span>
 <span class="sd">    site view and overrides the state-side algorithms with its own. Operator</span>
 <span class="sd">    conjugation, and so the whole head/tail split of</span>
-<span class="sd">    :class:`~mpstab.evolutors.hqsmpo.HQSMPO`, and transition amplitudes need an</span>
-<span class="sd">    engine with a site view, such as :class:`~mpstab.engines.QuimbEngine`.</span>
+<span class="sd">    :class:`~mpstab.evolutors.hqsmpo.HQSMPO`, transition amplitudes and the</span>
+<span class="sd">    density matrices of :class:`~mpstab.models.noise.NoiseMPO` need an engine</span>
+<span class="sd">    with a site view, such as :class:`~mpstab.engines.QuimbEngine`; noisy</span>
+<span class="sd">    expectation values run here with</span>
+<span class="sd">    :class:`~mpstab.models.noise.MonteCarloNoiseSampling`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
 <div class="viewcode-block" id="NativeTensorNetworkEngine.build_circuit_mps">

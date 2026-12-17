@@ -415,6 +415,41 @@
 
 
 
+<span class="k">class</span><span class="w"> </span><span class="nc">CanonicalMPO</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    An operator as ``(left_bond, 4, right_bond)`` site arrays, the middle index</span>
+<span class="sd">    ``2 * out + in``, in mixed canonical form around ``center`` for the</span>
+<span class="sd">    Frobenius inner product ``Tr(A^dag B)``: the operator seen as an MPS whose</span>
+<span class="sd">    physical dimension is 4.</span>
+
+<span class="sd">    The noisy MPO passes keep their density matrices and observables in this</span>
+<span class="sd">    form: a map ``O -&gt; sum w L O R`` then touches only the sites its Pauli</span>
+<span class="sd">    strings act on, and the truncation after it is optimal, as for a state.</span>
+<span class="sd">    The shared kernels replace site arrays rather than write into them, so</span>
+<span class="sd">    :meth:`copy` shares the arrays and only copies the list.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;sites&quot;</span><span class="p">,</span> <span class="s2">&quot;center&quot;</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sites</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">center</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        Args:</span>
+<span class="sd">            sites: site arrays ``(left_bond, 4, right_bond)``; the list is</span>
+<span class="sd">                copied, the arrays are not.</span>
+<span class="sd">            center: orthogonality center the arrays are canonical around.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">sites</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sites</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">center</span> <span class="o">=</span> <span class="n">center</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">copy</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">CanonicalMPO</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;An independent copy sharing the (never written into) arrays.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="n">CanonicalMPO</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">sites</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">center</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">max_bond</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The largest bond dimension (the right bond of every site but the last).&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="nb">max</span><span class="p">((</span><span class="n">site</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="k">for</span> <span class="n">site</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">sites</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]),</span> <span class="n">default</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">pauli_mpo_sites</span><span class="p">(</span><span class="n">pauli</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Build the bond-1 MPO site arrays of a Pauli string, on numpy.</span>
 

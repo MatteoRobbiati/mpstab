@@ -21,7 +21,46 @@ rule by rule as in qibo, then call :meth:`~mpstab.HSMPO.noisy_expectation`:
 :meth:`~mpstab.models.noise.NoiseModel.apply` returns the same noisy circuit as a
 qibo density-matrix circuit, for exact reference values on small systems.
 
-A Pauli fault pulled into the Clifford frame leaves the tableau unchanged: it
+Two methods compute the noisy value, each with its own options:
+
+- :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every gate and
+  every noise channel exactly to matrix product operators. It is
+  deterministic; its only error is their truncation to ``max_bond_dimension``,
+  which ``return_error=True`` estimates.
+- :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over
+  realizations of the noise, each a noiseless circuit computed exactly, with
+  no shots. Its error, which ``return_error=True`` also returns, is mostly
+  statistical.
+
+``NoiseMPO(split=...)`` sets where the two halves of its computation meet.
+The noisy density matrix is carried forward from the initial state through
+the first ``split`` of the rotation chain, the observable backward through
+the rest, and the value is the trace of their product. Every split gives the
+same value up to truncation; they differ in the bond dimension they need:
+
+- ``split=0``, the default, carries the observable alone, in the Heisenberg
+  picture. Its MPO starts as a few Pauli strings and grows only inside the
+  observable's light cone, so local observables and shallow cones keep it
+  small, and the noise damps it further. It never has to hold the state,
+  which makes it the safe choice.
+- ``split=0.5`` halves the depth each MPO crosses. On deep circuits the
+  observable's MPO grows with the depth it crosses, and two half-depth MPOs
+  can need a smaller bond than one full-depth MPO. The price is the density
+  matrix: for a nearly pure state it needs about the square of the state's
+  bond dimension. So this loses when the state becomes entangled early and
+  the noise is weak, as on narrow, deep circuits with Clifford two-qubit
+  couplings.
+- ``split=1`` carries the density matrix alone, in the Schrödinger picture.
+
+To choose on a given circuit, run both at the same ``max_bond_dimension`` and
+keep the one with the smaller ``truncation_error``, as in the example below.
+
+:meth:`~mpstab.HSMPO.noisy_gradient` gives, from the same matrix product
+operators, the derivative with respect to every gate angle and every noise
+parameter, and the change when each error is removed.
+
+For the Monte Carlo method, a Pauli fault pulled into the Clifford frame leaves
+the tableau unchanged: it
 only negates the angle of every later dressed rotation it anticommutes with,
 and the sign of the dressed observable if it anticommutes with that too. A noisy
 expectation value is then an average of noiseless HSMPO expectation values over
@@ -50,7 +89,9 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
         HSMPO,
         CoherentError,
         DepolarizingError,
+        MonteCarloNoiseSampling,
         NoiseModel,
+        NoiseMPO,
         PauliError,
         ReadoutError,
         StatePreparationError,
@@ -76,9 +117,37 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
     noise.add(StatePreparationError(0.005))                  # |0> prepared as |1>
     noise.add(ReadoutError(0.01, 0.03))                      # 1 -> 0 likelier
 
-    result = surrogate.noisy_expectation("ZIIZ", noise, n_samples=500, seed=0)
-    print(f"noiseless {surrogate.expectation('ZIIZ'):+.4f}")
-    print(f"noisy     {result.mean:+.4f} +- {result.stderr:.4f}")
+    # Deterministic, with NoiseMPO by default:
+    value, error = surrogate.noisy_expectation(
+        observable="ZIIZ", noise=noise, return_error=True
+    )
+    print(f"noiseless {surrogate.expectation(observable='ZIIZ'):+.4f}")
+    print(f"noisy     {value:+.4f} +- {error:.1e}")
+
+    # Where the backward observable meets the forward density matrix:
+    # the same value, keep the split with the smaller truncation error.
+    for split in (0.0, 0.5):
+        value, error = surrogate.noisy_expectation(
+            observable="ZIIZ",
+            noise=noise,
+            method=NoiseMPO(split=split),
+            return_error=True,
+        )
+        print(f"split {split}: {value:+.4f} +- {error:.1e}")
+
+    # The same value as an average over realizations of the noise:
+    value, error = surrogate.noisy_expectation(
+        observable="ZIIZ",
+        noise=noise,
+        method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
+        return_error=True,
+    )
+    print(f"sampled   {value:+.4f} +- {error:.1e}")
+
+    # Derivatives, and the change when each error is removed:
+    gradient = surrogate.noisy_gradient(observable="ZIIZ", noise=noise)
+    print(gradient.gate_derivatives, gradient.event_derivatives)
+    print(gradient.removal_changes)
 
     # Noise-strength sweeps, e.g. for zero-noise extrapolation:
     stronger = noise.scaled(2.0)
@@ -88,14 +157,20 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
       AmplitudeDampingError, ThermalRelaxationError, StatePreparationError,
       ReadoutError
 
+.. autoclass:: mpstab.models.noise.NoiseMPO
+
+.. autoclass:: mpstab.models.noise.MonteCarloNoiseSampling
+
 .. autoclass:: mpstab.models.noise.NoisyExpectation
+
+.. autoclass:: mpstab.models.noise.NoiseGradient
 
 Low-level interface
 -------------------
 
 :meth:`~mpstab.HSMPO.noisy_expectation` resolves the model into noise events
 placed by gate index, compiles them into the Clifford frame and runs the
-fault-pattern estimator. The three steps are available on their own.
+chosen method. The steps are available on their own.
 
 .. automodule:: mpstab.models.noise.events
    :members:
@@ -104,8 +179,11 @@ fault-pattern estimator. The three steps are available on their own.
 .. automodule:: mpstab.models.noise.compile
    :members:
 
+.. automodule:: mpstab.models.noise.noise_mpo
+   :members: noise_mpo_expectation, noise_gradient
+
 .. automodule:: mpstab.models.noise.mc_noise_estimator
-   :members: noisy_expectation
+   :members: monte_carlo_expectation
 
 The :doc:`../tutorials/noise` tutorial compares these values against an exact
 density-matrix simulation.

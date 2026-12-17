@@ -614,9 +614,11 @@
 </li>
         <li><a href="api/error_mitigation.html#mpstab.models.error_mitigation.folding.fold_circuit">fold_circuit() (in module mpstab.models.error_mitigation.folding)</a>
 </li>
+        <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_fidelity">fold_fidelity() (in module mpstab.qpu.measurement.pauli_expansion)</a>
+</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
-        <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_fidelity">fold_fidelity() (in module mpstab.qpu.measurement.pauli_expansion)</a>
+        <li><a href="api/noise.html#mpstab.models.noise.compile.CompiledNoise.fold_observable_faults">fold_observable_faults() (mpstab.models.noise.compile.CompiledNoise method)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.fold_pool_through_residual">fold_pool_through_residual() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
@@ -888,6 +890,8 @@
 </li>
           <li><a href="api/noise.html#module-mpstab.models.noise.model">mpstab.models.noise.model</a>
 </li>
+          <li><a href="api/noise.html#module-mpstab.models.noise.noise_mpo">mpstab.models.noise.noise_mpo</a>
+</li>
           <li><a href="api/models.html#module-mpstab.models.utils">mpstab.models.utils</a>
 </li>
           <li><a href="api/pauli.html#module-mpstab.pauli">mpstab.pauli</a>
@@ -931,6 +935,10 @@
           <li><a href="api/qpu.html#module-mpstab.qpu.synthesis.utils">mpstab.qpu.synthesis.utils</a>
 </li>
         </ul></li>
+        <li><a href="api/noise.html#mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation">monte_carlo_expectation() (in module mpstab.models.noise.mc_noise_estimator)</a>
+</li>
+        <li><a href="api/noise.html#mpstab.models.noise.MonteCarloNoiseSampling">MonteCarloNoiseSampling (class in mpstab.models.noise)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.mpo_to_pauli_mps">mpo_to_pauli_mps() (in module mpstab.qpu.measurement.pauli_expansion)</a>
 </li>
         <li>
@@ -1094,6 +1102,13 @@
 
         <ul>
           <li><a href="api/noise.html#module-mpstab.models.noise.model">module</a>
+</li>
+        </ul></li>
+        <li>
+    mpstab.models.noise.noise_mpo
+
+        <ul>
+          <li><a href="api/noise.html#module-mpstab.models.noise.noise_mpo">module</a>
 </li>
         </ul></li>
         <li>
@@ -1301,8 +1316,6 @@
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.native.engine.NativeTensorNetworkEngine">NativeTensorNetworkEngine (class in mpstab.engines.tensor_networks.native.engine)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/models.html#mpstab.models.ansatze.FloquetAnsatz.nlayers">nlayers (mpstab.models.ansatze.FloquetAnsatz attribute)</a>
 
         <ul>
@@ -1313,18 +1326,26 @@
           <li><a href="api/models.html#mpstab.models.ansatze.HardwareEfficientBrickwork.nlayers">(mpstab.models.ansatze.HardwareEfficientBrickwork attribute)</a>
 </li>
         </ul></li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/noise.html#mpstab.models.noise.events.PauliChannel.no_fault_probability">no_fault_probability (mpstab.models.noise.events.PauliChannel property)</a>
+</li>
+        <li><a href="api/noise.html#mpstab.models.noise.noise_mpo.noise_gradient">noise_gradient() (in module mpstab.models.noise.noise_mpo)</a>
+</li>
+        <li><a href="api/noise.html#mpstab.models.noise.noise_mpo.noise_mpo_expectation">noise_mpo_expectation() (in module mpstab.models.noise.noise_mpo)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.events.NoiseEvent">NoiseEvent (class in mpstab.models.noise.events)</a>
 </li>
+        <li><a href="api/noise.html#mpstab.models.noise.NoiseGradient">NoiseGradient (class in mpstab.models.noise)</a>
+</li>
         <li><a href="api/noise.html#mpstab.models.noise.model.NoiseModel">NoiseModel (class in mpstab.models.noise.model)</a>
 </li>
-        <li><a href="api/noise.html#mpstab.models.noise.mc_noise_estimator.noisy_expectation">noisy_expectation() (in module mpstab.models.noise.mc_noise_estimator)</a>
-
-        <ul>
-          <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.noisy_expectation">(mpstab.evolutors.hsmpo.HSMPO method)</a>
+        <li><a href="api/noise.html#mpstab.models.noise.NoiseMPO">NoiseMPO (class in mpstab.models.noise)</a>
 </li>
-        </ul></li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.noisy_expectation">noisy_expectation() (mpstab.evolutors.hsmpo.HSMPO method)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.noisy_gradient">noisy_gradient() (mpstab.evolutors.hsmpo.HSMPO method)</a>
+</li>
         <li><a href="api/error_mitigation.html#mpstab.models.error_mitigation.data_driven_methods.regression.noisy_value">noisy_value() (in module mpstab.models.error_mitigation.data_driven_methods.regression)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.NoisyExpectation">NoisyExpectation (class in mpstab.models.noise)</a>
