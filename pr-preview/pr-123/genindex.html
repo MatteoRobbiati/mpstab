@@ -213,6 +213,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="methods/theory_background.html">Theoretical Background, a snapshot</a></li>
 <li class="toctree-l1"><a class="reference internal" href="methods/fidelity_and_approximation.html">Fidelity and Approximation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="methods/exact_light_cone_contraction.html">Exact Light-Cone Contraction</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="methods/hqsmpo/index.html">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="methods/hqsmpo/clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l2"><a class="reference internal" href="methods/hqsmpo/rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
@@ -374,8 +375,6 @@
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.shadows.BASIS_PROBABILITIES">BASIS_PROBABILITIES (in module mpstab.qpu.measurement.shadows)</a>
 </li>
-        <li><a href="api/qpu.html#mpstab.qpu.synthesis.best.BestSynthesis">BestSynthesis (class in mpstab.qpu.synthesis.best)</a>
-</li>
         <li><a href="api/models.html#mpstab.models.ansatze.RampedKickedIsing.bond_density">bond_density (mpstab.models.ansatze.RampedKickedIsing attribute)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.bond_dimension">bond_dimension() (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine method)</a>
@@ -424,6 +423,8 @@
 </li>
         <li><a href="api/error_mitigation.html#mpstab.models.error_mitigation.data_driven_methods.cdr.cdr">cdr() (in module mpstab.models.error_mitigation.data_driven_methods.cdr)</a>
 </li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.certified">certified (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
+</li>
         <li><a href="api/noise.html#mpstab.models.noise.events.KrausChannel.chi">chi (mpstab.models.noise.events.KrausChannel property)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ResynthesizedHead.circuit">circuit (mpstab.evolutors.hqsmpo.ResynthesizedHead attribute)</a>
@@ -448,7 +449,11 @@
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.classical_fidelity">classical_fidelity (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
 </li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.classical_frame">classical_frame (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
+</li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.classical_log2_bond">classical_log2_bond (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.classical_method">classical_method (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.classical_seconds">classical_seconds (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
 </li>
@@ -468,11 +473,9 @@
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.CLIFFORD_TOLERANCE">CLIFFORD_TOLERANCE (in module mpstab.qpu.synthesis.utils)</a>
 </li>
-        <li><a href="api/qpu.html#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis">CnotLadderSynthesis (class in mpstab.qpu.synthesis.cnot_ladder)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
-        <li><a href="api/qpu.html#mpstab.qpu.synthesis.paulis.CODE">CODE (in module mpstab.qpu.synthesis.paulis)</a>
+        <li><a href="api/qpu.html#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis">CnotLadderSynthesis (class in mpstab.qpu.synthesis.cnot_ladder)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.QFTPhaseKernel.coeffs">coeffs (mpstab.models.ansatze.QFTPhaseKernel attribute)</a>
 </li>
@@ -496,7 +499,11 @@
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.extraction.connectivity_distances">connectivity_distances() (in module mpstab.qpu.synthesis.extraction)</a>
 </li>
+        <li><a href="api/qpu.html#mpstab.qpu.synthesis.extraction.connectivity_edges">connectivity_edges() (in module mpstab.qpu.synthesis.extraction)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.blocks.consolidate_blocks">consolidate_blocks() (in module mpstab.qpu.synthesis.blocks)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.contraction.contract">contract() (in module mpstab.evolutors.contraction)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.paulis.controlled_pauli_gates">controlled_pauli_gates() (in module mpstab.qpu.synthesis.paulis)</a>
 </li>
@@ -630,6 +637,10 @@
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.model.NoiseModel.events">events() (mpstab.models.noise.model.NoiseModel method)</a>
 </li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.contraction.EXACT_CONTRACTION_FLOP_BUDGET">EXACT_CONTRACTION_FLOP_BUDGET (in module mpstab.evolutors.contraction)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.contraction.EXACT_CONTRACTION_MEMORY_BUDGET_BYTES">EXACT_CONTRACTION_MEMORY_BUDGET_BYTES (in module mpstab.evolutors.contraction)</a>
+</li>
         <li><a href="api/qibo_tools.html#mpstab.qibo_tools.provided_backends.mpstab_backend.MPStabBackend.exp_value_observable_symbolic">exp_value_observable_symbolic() (mpstab.qibo_tools.provided_backends.mpstab_backend.MPStabBackend method)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.expectation">expectation() (mpstab.evolutors.hsmpo.HSMPO method)</a>
@@ -637,6 +648,8 @@
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.expectation_at_cut">expectation_at_cut() (mpstab.evolutors.hqsmpo.HQSMPO method)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.expectation_from_partition">expectation_from_partition() (mpstab.evolutors.hsmpo.HSMPO method)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.EXPECTATION_METHODS">EXPECTATION_METHODS (in module mpstab.evolutors.hsmpo)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.ExpectationResult">ExpectationResult (class in mpstab.evolutors.hqsmpo)</a>
 
@@ -750,6 +763,8 @@
 </li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/qpu.html#mpstab.qpu.synthesis.hybrid.OriginalSynthesis.head">head() (mpstab.qpu.synthesis.hybrid.OriginalSynthesis method)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.head_cost">head_cost() (in module mpstab.qpu.synthesis.utils)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.head_log2_bound">head_log2_bound (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
@@ -836,6 +851,8 @@
           <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.light_cone">(mpstab.evolutors.hqsmpo.HQSMPO attribute)</a>
 </li>
         </ul></li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.contraction.light_cone_network">light_cone_network() (in module mpstab.evolutors.contraction)</a>
+</li>
         <li><a href="api/engines.html#mpstab.engines.Linalg">Linalg (class in mpstab.engines)</a>
 </li>
     </ul></td>
@@ -942,6 +959,8 @@
 </li>
           <li><a href="api/engines.html#module-mpstab.engines.tensor_networks.quimb">mpstab.engines.tensor_networks.quimb</a>
 </li>
+          <li><a href="api/evolutors.html#module-mpstab.evolutors.contraction">mpstab.evolutors.contraction</a>
+</li>
           <li><a href="api/evolutors.html#module-mpstab.evolutors.gradient">mpstab.evolutors.gradient</a>
 </li>
           <li><a href="api/evolutors.html#module-mpstab.evolutors.hqsmpo">mpstab.evolutors.hqsmpo</a>
@@ -1012,8 +1031,6 @@
 </li>
           <li><a href="api/qpu.html#module-mpstab.qpu.synthesis.abstract">mpstab.qpu.synthesis.abstract</a>
 </li>
-          <li><a href="api/qpu.html#module-mpstab.qpu.synthesis.best">mpstab.qpu.synthesis.best</a>
-</li>
           <li><a href="api/qpu.html#module-mpstab.qpu.synthesis.blocks">mpstab.qpu.synthesis.blocks</a>
 </li>
           <li><a href="api/qpu.html#module-mpstab.qpu.synthesis.cnot_ladder">mpstab.qpu.synthesis.cnot_ladder</a>
@@ -1074,6 +1091,13 @@
         </ul></li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li>
+    mpstab.evolutors.contraction
+
+        <ul>
+          <li><a href="api/evolutors.html#module-mpstab.evolutors.contraction">module</a>
+</li>
+        </ul></li>
         <li>
     mpstab.evolutors.gradient
 
@@ -1320,13 +1344,6 @@
 </li>
         </ul></li>
         <li>
-    mpstab.qpu.synthesis.best
-
-        <ul>
-          <li><a href="api/qpu.html#module-mpstab.qpu.synthesis.best">module</a>
-</li>
-        </ul></li>
-        <li>
     mpstab.qpu.synthesis.blocks
 
         <ul>
@@ -1447,11 +1464,11 @@
 </li>
           <li><a href="api/qpu.html#mpstab.qpu.synthesis.abstract.HeadSynthesis.name">(mpstab.qpu.synthesis.abstract.HeadSynthesis attribute)</a>
 </li>
-          <li><a href="api/qpu.html#mpstab.qpu.synthesis.best.BestSynthesis.name">(mpstab.qpu.synthesis.best.BestSynthesis attribute)</a>
-</li>
           <li><a href="api/qpu.html#mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis.name">(mpstab.qpu.synthesis.cnot_ladder.CnotLadderSynthesis attribute)</a>
 </li>
           <li><a href="api/qpu.html#mpstab.qpu.synthesis.extraction.ExtractionSynthesis.name">(mpstab.qpu.synthesis.extraction.ExtractionSynthesis attribute)</a>
+</li>
+          <li><a href="api/qpu.html#mpstab.qpu.synthesis.hybrid.OriginalSynthesis.name">(mpstab.qpu.synthesis.hybrid.OriginalSynthesis attribute)</a>
 </li>
           <li><a href="api/qpu.html#mpstab.qpu.synthesis.rustiq.RustiqSynthesis.name">(mpstab.qpu.synthesis.rustiq.RustiqSynthesis attribute)</a>
 </li>
@@ -1576,6 +1593,8 @@
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.original_two_qubit_gates_total">original_two_qubit_gates_total (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
 </li>
+        <li><a href="api/qpu.html#mpstab.qpu.synthesis.hybrid.OriginalSynthesis">OriginalSynthesis (class in mpstab.qpu.synthesis.hybrid)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.shadows.outcome_index">outcome_index() (in module mpstab.qpu.measurement.shadows)</a>
 </li>
     </ul></td>
@@ -1640,10 +1659,10 @@
           <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_string_of">(mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         </ul></li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/pauli.html#mpstab.hamiltonians.pauli_string_to_hamiltonian">pauli_string_to_hamiltonian() (in module mpstab.hamiltonians)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.quimb.QuimbEngine.pauli_sum_mpo">pauli_sum_mpo() (mpstab.engines.tensor_networks.quimb.QuimbEngine method)</a>
 </li>
         <li><a href="api/pauli.html#mpstab.hamiltonians.pauli_terms">pauli_terms() (in module mpstab.hamiltonians)</a>
@@ -1672,6 +1691,8 @@
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.plan">plan() (mpstab.evolutors.hqsmpo.HQSMPO method)</a>
 </li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.contraction.plan_contraction">plan_contraction() (in module mpstab.evolutors.contraction)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.execution.qasm.plan_to_qasm">plan_to_qasm() (in module mpstab.qpu.execution.qasm)</a>
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.pauli_expansion.pool_pauli_terms">pool_pauli_terms() (in module mpstab.qpu.measurement.pauli_expansion)</a>
@@ -1681,6 +1702,8 @@
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.search.prefix_stabilizers">prefix_stabilizers() (in module mpstab.qpu.synthesis.search)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine.process_start_method">process_start_method (mpstab.engines.tensor_networks.cutensornet.CuTensorNetEngine attribute)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.contraction.product_state_vectors">product_state_vectors() (in module mpstab.evolutors.contraction)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.profitable_cuts">profitable_cuts (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
 </li>
@@ -1838,10 +1861,10 @@
         </ul></li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.stab_engine">stab_engine (mpstab.evolutors.hsmpo.HSMPO attribute)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/models.html#mpstab.models.metrics.stabilizer_renyi_entropy_mps">stabilizer_renyi_entropy_mps() (in module mpstab.models.metrics)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.stabilizers.StabilizerGroup">StabilizerGroup (class in mpstab.qpu.synthesis.stabilizers)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.StarKickedIsing">StarKickedIsing (class in mpstab.models.ansatze)</a>
@@ -1876,6 +1899,10 @@
 </li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.utils.SymbolicAngle">SymbolicAngle (class in mpstab.qpu.synthesis.utils)</a>
 </li>
+        <li><a href="api/pauli.html#mpstab.pauli.SYMPLECTIC_CODES">SYMPLECTIC_CODES (in module mpstab.pauli)</a>
+</li>
+        <li><a href="api/pauli.html#mpstab.pauli.SYMPLECTIC_LABELS">SYMPLECTIC_LABELS (in module mpstab.pauli)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.synthesis.abstract.HeadSynthesis.synthesize">synthesize() (mpstab.qpu.synthesis.abstract.HeadSynthesis method)</a>
 
         <ul>
@@ -1890,6 +1917,8 @@
   <h2>T</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.tail_bias_budget">tail_bias_budget (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
+</li>
         <li><a href="api/qpu.html#mpstab.qpu.measurement.shadows.TAIL_HANDLINGS">TAIL_HANDLINGS (in module mpstab.qpu.measurement.shadows)</a>
 </li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.tail_log2_bound">tail_log2_bound (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
@@ -1901,6 +1930,12 @@
         <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.TailTruncation">TailTruncation (class in mpstab.evolutors.hqsmpo)</a>
 </li>
         <li><a href="api/models.html#mpstab.models.ansatze.FloquetAnsatz.target_qubit">target_qubit (mpstab.models.ansatze.FloquetAnsatz attribute)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.telescopic">telescopic (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.CutRecipe.telescopic_local">telescopic_local (mpstab.evolutors.hqsmpo.CutRecipe attribute)</a>
+</li>
+        <li><a href="api/evolutors.html#mpstab.evolutors.hqsmpo.HQSMPO.telescopic_scan">telescopic_scan() (mpstab.evolutors.hqsmpo.HQSMPO method)</a>
 </li>
         <li><a href="api/noise.html#mpstab.models.noise.model.ThermalRelaxationError">ThermalRelaxationError (class in mpstab.models.noise.model)</a>
 </li>
@@ -1920,10 +1955,10 @@
           <li><a href="api/models.html#mpstab.models.ansatze.ParametricKickedIsing.theta_j">(mpstab.models.ansatze.ParametricKickedIsing property)</a>
 </li>
         </ul></li>
-        <li><a href="api/models.html#mpstab.models.ansatze.KickedIsing.theta_z">theta_z (mpstab.models.ansatze.KickedIsing attribute)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api/models.html#mpstab.models.ansatze.KickedIsing.theta_z">theta_z (mpstab.models.ansatze.KickedIsing attribute)</a>
+</li>
         <li><a href="api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.tn_engine">tn_engine (mpstab.evolutors.hsmpo.HSMPO attribute)</a>
 </li>
         <li><a href="api/engines.html#mpstab.engines.Linalg.to_numpy">to_numpy() (mpstab.engines.Linalg method)</a>

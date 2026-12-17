@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../../genindex.html"><link rel="search" title="Search" href="../../search.html"><link rel="next" title="Head Synthesis by Clifford Extraction" href="clifford_extraction_synthesis.html"><link rel="prev" title="Fidelity and Approximation" href="../fidelity_and_approximation.html">
+<link rel="index" title="Index" href="../../genindex.html"><link rel="search" title="Search" href="../../search.html"><link rel="next" title="Head Synthesis by Clifford Extraction" href="clifford_extraction_synthesis.html"><link rel="prev" title="Exact Light-Cone Contraction" href="../exact_light_cone_contraction.html">
         <link rel="prefetch" href="../../_static/logo/mpstab_logo_light.svg" as="image">
         <link rel="prefetch" href="../../_static/logo/mpstab_logo_dark.svg" as="image">
 
@@ -215,6 +215,7 @@
 <ul class="current">
 <li class="toctree-l1"><a class="reference internal" href="../theory_background.html">Theoretical Background, a snapshot</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../fidelity_and_approximation.html">Fidelity and Approximation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../exact_light_cone_contraction.html">Exact Light-Cone Contraction</a></li>
 <li class="toctree-l1 current has-children current-page"><a class="current reference internal" href="#">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l2"><a class="reference internal" href="rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
@@ -366,14 +367,12 @@ Pauli strings, which a device cannot run as such. A synthesiser
 Clifford <em>residual</em> at the end, which is never run: like <span class="math">\(C\)</span>, it is
 folded into the observable by the tableau. The head runs on
 <span class="math">\(|0\dots0\rangle\)</span> and only the state it prepares matters, which the
-synthesisers use. Five are available:</p>
+synthesisers use. Four are available:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;extraction&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">ExtractionSynthesis</span></code>,
 the default): Clifford extraction aware of the input state,
 dependency-free and aware of the device connectivity; see
 <a class="reference internal" href="clifford_extraction_synthesis.html"><span class="doc">Head Synthesis by Clifford Extraction</span></a>;</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">&quot;best&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">BestSynthesis</span></code>): runs
-extraction with more restarts and rustiq, keeps the shortest head;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;search&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">SearchSynthesis</span></code>): spends a
 time budget (seconds to minutes) on a beam search and on resynthesising
 suffixes of the best head, then shortens its two-qubit blocks;</p></li>
@@ -381,11 +380,21 @@ suffixes of the best head, then shortens its two-qubit blocks;</p></li>
 rustiq’s Pauli-network synthesis, an optional dependency; see
 <a class="reference internal" href="rustiq_resynthesis.html"><span class="doc">Hardware Resynthesis with rustiq</span></a>;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">&quot;cnot_ladder&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">CnotLadderSynthesis</span></code>):
-the textbook decomposition, with no residual.</p></li>
+the textbook decomposition, with no residual;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;original&quot;</span></code> (<code class="xref py py-class docutils literal notranslate"><span class="pre">OriginalSynthesis</span></code>): no
+synthesis, the original circuit up to the cut, its Clifford gates with no
+magic gate after them moved into the residual (<code class="docutils literal notranslate"><span class="pre">absorb=False</span></code> keeps
+them). Useful for a circuit native to the device, whose structure the
+compiler handles better than a resynthesis of the dressed strings.</p></li>
 </ul>
+<p><code class="docutils literal notranslate"><span class="pre">head_synthesis</span></code> also takes a list of them, of which the cheapest head is
+kept (fewest two-qubit gates, then the lowest two-qubit depth), e.g.
+<code class="docutils literal notranslate"><span class="pre">[&quot;extraction&quot;,</span> <span class="pre">&quot;rustiq&quot;]</span></code>, at the cost of running each.</p>
 <p>With <code class="docutils literal notranslate"><span class="pre">original_prefix=True</span></code> (the default) the heads that run a prefix of
 the original circuit and synthesise the rest compete too, so the head is
-never longer than the original circuit up to the cut.</p>
+never longer than the original circuit up to the cut. <code class="docutils literal notranslate"><span class="pre">&quot;original&quot;</span></code>
+instead runs the original circuit whatever the other heads cost, and with
+<code class="docutils literal notranslate"><span class="pre">original_prefix=False</span></code> the chosen synthesis runs alone.</p>
 <p>A head depends on the angles only through which of their combinations are
 multiples of <span class="math">\(\pi/2\)</span>: it is synthesised once per structure and
 evaluated at the current angles, so new parameters cost no new synthesis.</p>
@@ -626,14 +635,14 @@ takes a single Pauli string: for a Hamiltonian, run it on each term.</p>
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
-          <a class="prev-page" href="../fidelity_and_approximation.html">
+          <a class="prev-page" href="../exact_light_cone_contraction.html">
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
               <div class="page-info">
                 <div class="context">
                   <span>Previous</span>
                 </div>
                 
-                <div class="title">Fidelity and Approximation</div>
+                <div class="title">Exact Light-Cone Contraction</div>
                 
               </div>
             </a>

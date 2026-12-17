@@ -214,6 +214,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../methods/theory_background.html">Theoretical Background, a snapshot</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../methods/fidelity_and_approximation.html">Fidelity and Approximation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../methods/exact_light_cone_contraction.html">Exact Light-Cone Contraction</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../../../methods/hqsmpo/index.html">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../../methods/hqsmpo/clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../methods/hqsmpo/rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
@@ -309,6 +310,7 @@
     <span class="n">StimEngine</span><span class="p">,</span>
     <span class="n">TensorNetworkEngine</span><span class="p">,</span>
 <span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors</span><span class="w"> </span><span class="kn">import</span> <span class="n">contraction</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.gradient</span><span class="w"> </span><span class="kn">import</span> <span class="n">analytic_gradient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.evolutors.optimization</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">DMRG_CUTOFF</span><span class="p">,</span>
@@ -316,7 +318,7 @@
     <span class="n">DMRG_TOLERANCE</span><span class="p">,</span>
     <span class="n">minimize_expectation_dmrg</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">gate_angle</span><span class="p">,</span> <span class="n">gate_generator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">IGNORED_GATES</span><span class="p">,</span> <span class="n">gate_angle</span><span class="p">,</span> <span class="n">gate_generator</span><span class="p">,</span> <span class="n">gate_matrix</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">Ansatz</span><span class="p">,</span> <span class="n">CircuitAnsatz</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.compile</span><span class="w"> </span><span class="kn">import</span> <span class="n">compile_noise</span>
@@ -364,6 +366,13 @@
 <span class="sd">            are exact. A trial that stays exact is the result itself. The</span>
 <span class="sd">            choice is in :attr:`last_frame`; the other methods use the full</span>
 <span class="sd">            frame.</span>
+
+<span class="sd">    :meth:`expectation` evaluates the tensor-network part in one of two ways:</span>
+<span class="sd">    by evolving the MPS through the dressed rotations, truncated to</span>
+<span class="sd">    ``max_bond_dimension``, or by contracting the observable&#39;s light cone</span>
+<span class="sd">    exactly as one tensor network with cotengra</span>
+<span class="sd">    (:mod:`~mpstab.evolutors.contraction`). Its ``method`` argument chooses,</span>
+<span class="sd">    and :attr:`last_method` records the choice.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">ansatz</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Ansatz</span><span class="p">,</span> <span class="n">Circuit</span><span class="p">]</span>
@@ -394,6 +403,7 @@
             <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">=</span> <span class="s2">&quot;local&quot;</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_frame</span> <span class="o">==</span> <span class="s2">&quot;local&quot;</span> <span class="k">else</span> <span class="s2">&quot;full&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">last_frame</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">last_method</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_state</span><span class="o">.</span><span class="n">queue</span><span class="p">:</span>
             <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -549,12 +559,23 @@
                 <span class="n">frames</span><span class="p">[</span><span class="s2">&quot;local&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_local</span>
         <span class="k">return</span> <span class="n">frames</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_light_cone_expectation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">frames</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">light_cone</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_light_cone_expectation</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">frames</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">light_cone</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;auto&quot;</span>
+    <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        ``(expval, mps, frame)`` of ``observable``, evolving only the dressed</span>
-<span class="sd">        rotations in its light cone, in the best of ``frames`` (:meth:`_frames`).</span>
+<span class="sd">        ``(expval, mps, frame)`` of ``observable`` in the best of ``frames``</span>
+<span class="sd">        (:meth:`_frames`), by the ``method`` :meth:`expectation` describes. The</span>
+<span class="sd">        method used is stored in :attr:`last_method` and the frame in</span>
+<span class="sd">        :attr:`last_frame`.</span>
 
-<span class="sd">        With two frames, a frame whose bond dimension</span>
+<span class="sd">        The exact contraction (:meth:`_exact_contraction`) works term by term,</span>
+<span class="sd">        each on its own light cone, and returns ``mps = None``. ``&quot;auto&quot;``</span>
+<span class="sd">        tries it only when no frame&#39;s MPS provably stays within</span>
+<span class="sd">        ``max_bond_dimension``.</span>
+
+<span class="sd">        The MPS evolution keeps only the dressed rotations in the light cone of</span>
+<span class="sd">        all the terms together (unless ``light_cone`` is ``False``). With two</span>
+<span class="sd">        frames, a frame whose bond dimension</span>
 <span class="sd">        :meth:`~mpstab.engines.TensorNetworkEngine.bond_bound` keeps</span>
 <span class="sd">        within ``max_bond_dimension`` is exact, so it wins with no trial: the</span>
 <span class="sd">        one with the lower bound if both are. Otherwise both are evolved at the</span>
@@ -564,8 +585,9 @@
 <span class="sd">        or the trial cap is ``max_bond_dimension`` itself, its MPS is the</span>
 <span class="sd">        result.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">_check_method</span><span class="p">(</span><span class="n">method</span><span class="p">)</span>
         <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-        <span class="n">prepared</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="n">chains</span><span class="p">,</span> <span class="n">prepared</span> <span class="o">=</span> <span class="p">{},</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">frame</span><span class="p">,</span> <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">,</span> <span class="n">dressed</span><span class="p">)</span> <span class="ow">in</span> <span class="n">frames</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
             <span class="n">backpropagated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span>
                 <span class="n">terms</span><span class="p">,</span> <span class="n">clifford_circuit</span>
@@ -575,6 +597,7 @@
                 <span class="k">if</span> <span class="n">dressed</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
                 <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dress</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">)</span>
             <span class="p">)</span>
+            <span class="n">chains</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">backpropagated</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">light_cone</span><span class="p">:</span>
                 <span class="n">kept</span> <span class="o">=</span> <span class="n">pauli_light_cone</span><span class="p">(</span>
                     <span class="p">[</span><span class="n">generator</span> <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">],</span>
@@ -584,14 +607,29 @@
                 <span class="n">rotations</span> <span class="o">=</span> <span class="p">[</span><span class="n">rotations</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">]</span>
             <span class="n">prepared</span><span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">backpropagated</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">prepared</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">exact_frames</span><span class="p">,</span> <span class="n">bounds</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">prepared</span><span class="p">),</span> <span class="p">{}</span>
-        <span class="k">else</span><span class="p">:</span>
+        <span class="n">cap</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+        <span class="n">bounds</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">prepared</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">or</span> <span class="p">(</span><span class="n">method</span> <span class="o">==</span> <span class="s2">&quot;auto&quot;</span> <span class="ow">and</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">cap</span><span class="p">)):</span>
             <span class="n">bounds</span> <span class="o">=</span> <span class="p">{</span>
                 <span class="n">frame</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">bond_bound</span><span class="p">(</span><span class="n">rotations</span><span class="p">)</span>
                 <span class="k">for</span> <span class="n">frame</span><span class="p">,</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span> <span class="ow">in</span> <span class="n">prepared</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
             <span class="p">}</span>
-            <span class="n">cap</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_bond_dimension</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+        <span class="n">mps_is_exact</span> <span class="o">=</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">cap</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">any</span><span class="p">(</span>
+            <span class="mi">2</span> <span class="o">**</span> <span class="n">bound</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">cap</span> <span class="k">for</span> <span class="n">bound</span> <span class="ow">in</span> <span class="n">bounds</span><span class="o">.</span><span class="n">values</span><span class="p">()</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">&quot;exact_contraction&quot;</span> <span class="ow">or</span> <span class="p">(</span><span class="n">method</span> <span class="o">==</span> <span class="s2">&quot;auto&quot;</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">mps_is_exact</span><span class="p">):</span>
+            <span class="n">flop_budget</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">contraction</span><span class="o">.</span><span class="n">EXACT_CONTRACTION_FLOP_BUDGET</span> <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">&quot;auto&quot;</span> <span class="k">else</span> <span class="kc">None</span>
+            <span class="p">)</span>
+            <span class="n">contracted</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_exact_contraction</span><span class="p">(</span><span class="n">constant</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">chains</span><span class="p">,</span> <span class="n">flop_budget</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">contracted</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">expval</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="n">contracted</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">last_frame</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">last_method</span> <span class="o">=</span> <span class="n">frame</span><span class="p">,</span> <span class="s2">&quot;exact_contraction&quot;</span>
+                <span class="k">return</span> <span class="n">expval</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="n">frame</span>
+
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">prepared</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">exact_frames</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">prepared</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
             <span class="n">exact_frames</span> <span class="o">=</span> <span class="p">[</span><span class="n">f</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">prepared</span> <span class="k">if</span> <span class="mi">2</span> <span class="o">**</span> <span class="n">bounds</span><span class="p">[</span><span class="n">f</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">cap</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">exact_frames</span><span class="p">:</span>
             <span class="n">frame</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span>
@@ -619,9 +657,79 @@
                 <span class="n">mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_mps</span><span class="p">()</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_apply_rotations</span><span class="p">(</span><span class="n">mps</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span>
 
-        <span class="bp">self</span><span class="o">.</span><span class="n">last_frame</span> <span class="o">=</span> <span class="n">frame</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">last_frame</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">last_method</span> <span class="o">=</span> <span class="n">frame</span><span class="p">,</span> <span class="s2">&quot;mps_evolution&quot;</span>
         <span class="n">expval</span> <span class="o">=</span> <span class="n">constant</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_evaluate_terms</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">,</span> <span class="n">mps</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">expval</span><span class="p">,</span> <span class="n">mps</span><span class="p">,</span> <span class="n">frame</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_exact_contraction</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">chains</span><span class="p">,</span> <span class="n">flop_budget</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        ``(expval, frame)`` of ``constant + sum_P c_P &lt;P&gt;`` by exact</span>
+<span class="sd">        contraction (:mod:`~mpstab.evolutors.contraction`), or ``None`` if</span>
+<span class="sd">        every frame costs more than ``flop_budget``.</span>
+
+<span class="sd">        Each term is contracted on its own light cone, narrower than the union</span>
+<span class="sd">        an MPS has to evolve. The terms are planned from the widest light cone</span>
+<span class="sd">        down, so an observable over the budget is usually rejected at its first</span>
+<span class="sd">        term. With two frames, both are planned and the one whose contractions</span>
+<span class="sd">        cost the fewest flops in total is contracted.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            constant: the observable&#39;s identity coefficient.</span>
+<span class="sd">            terms: ``{pauli: coefficient}`` of its other terms.</span>
+<span class="sd">            chains: ``{frame: (backpropagated terms, dressed rotations)}``,</span>
+<span class="sd">                the rotations not restricted to any light cone yet.</span>
+<span class="sd">            flop_budget: the most flops all the terms&#39; contractions may cost</span>
+<span class="sd">                together, or ``None`` for no limit. With a limit, the search</span>
+<span class="sd">                for each order is cut short at the time the rest of the budget</span>
+<span class="sd">                would take to contract</span>
+<span class="sd">                (:func:`~mpstab.evolutors.contraction.plan_contraction`).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">vectors</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_initial_vectors</span><span class="p">()</span>
+        <span class="n">best</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">for</span> <span class="n">frame</span><span class="p">,</span> <span class="p">(</span><span class="n">backpropagated</span><span class="p">,</span> <span class="n">rotations</span><span class="p">)</span> <span class="ow">in</span> <span class="n">chains</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">generators</span> <span class="o">=</span> <span class="p">[</span><span class="n">generator</span> <span class="k">for</span> <span class="n">generator</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">rotations</span><span class="p">]</span>
+            <span class="n">cones</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="p">(</span>
+                    <span class="n">coefficient</span> <span class="o">*</span> <span class="n">sign</span><span class="p">,</span>
+                    <span class="n">pauli</span><span class="p">,</span>
+                    <span class="n">pauli_light_cone</span><span class="p">(</span><span class="n">generators</span><span class="p">,</span> <span class="p">[</span><span class="n">pauli</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">),</span>
+                <span class="p">)</span>
+                <span class="k">for</span> <span class="n">coefficient</span><span class="p">,</span> <span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">sign</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">terms</span><span class="o">.</span><span class="n">values</span><span class="p">(),</span> <span class="n">backpropagated</span><span class="p">)</span>
+            <span class="p">]</span>
+            <span class="n">cones</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">cone</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">cone</span><span class="p">[</span><span class="mi">2</span><span class="p">]),</span> <span class="n">reverse</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">plans</span><span class="p">,</span> <span class="n">flops</span> <span class="o">=</span> <span class="p">[],</span> <span class="mf">0.0</span>
+            <span class="k">for</span> <span class="n">weight</span><span class="p">,</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">kept</span> <span class="ow">in</span> <span class="n">cones</span><span class="p">:</span>
+                <span class="n">network</span> <span class="o">=</span> <span class="n">contraction</span><span class="o">.</span><span class="n">light_cone_network</span><span class="p">(</span>
+                    <span class="p">[</span><span class="n">rotations</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">kept</span><span class="p">],</span> <span class="n">pauli</span><span class="p">,</span> <span class="n">vectors</span>
+                <span class="p">)</span>
+                <span class="n">remaining</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">flop_budget</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">flop_budget</span> <span class="o">-</span> <span class="n">flops</span>
+                <span class="n">tree</span> <span class="o">=</span> <span class="n">contraction</span><span class="o">.</span><span class="n">plan_contraction</span><span class="p">(</span><span class="n">network</span><span class="p">,</span> <span class="n">remaining</span><span class="p">)</span>
+                <span class="n">flops</span> <span class="o">+=</span> <span class="n">tree</span><span class="o">.</span><span class="n">total_flops</span><span class="p">()</span>
+                <span class="n">plans</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">weight</span><span class="p">,</span> <span class="n">network</span><span class="p">,</span> <span class="n">tree</span><span class="p">))</span>
+                <span class="k">if</span> <span class="n">flop_budget</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">flops</span> <span class="o">&gt;</span> <span class="n">flop_budget</span><span class="p">:</span>
+                    <span class="k">break</span>
+            <span class="k">else</span><span class="p">:</span>  <span class="c1"># every term planned within the budget</span>
+                <span class="k">if</span> <span class="n">best</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">flops</span> <span class="o">&lt;</span> <span class="n">best</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
+                    <span class="n">best</span> <span class="o">=</span> <span class="p">(</span><span class="n">flops</span><span class="p">,</span> <span class="n">frame</span><span class="p">,</span> <span class="n">plans</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">best</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">_</span><span class="p">,</span> <span class="n">frame</span><span class="p">,</span> <span class="n">plans</span> <span class="o">=</span> <span class="n">best</span>
+        <span class="n">expval</span> <span class="o">=</span> <span class="n">constant</span> <span class="o">+</span> <span class="nb">sum</span><span class="p">(</span>
+            <span class="n">weight</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">real</span><span class="p">(</span><span class="n">contraction</span><span class="o">.</span><span class="n">contract</span><span class="p">(</span><span class="n">network</span><span class="p">,</span> <span class="n">tree</span><span class="p">))</span>
+            <span class="k">for</span> <span class="n">weight</span><span class="p">,</span> <span class="n">network</span><span class="p">,</span> <span class="n">tree</span> <span class="ow">in</span> <span class="n">plans</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">expval</span><span class="p">,</span> <span class="n">frame</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_initial_vectors</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The one-qubit vectors of the product state ``initial_state`` prepares.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="n">contraction</span><span class="o">.</span><span class="n">product_state_vectors</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">,</span>
+            <span class="p">[</span>
+                <span class="p">(</span><span class="n">gate</span><span class="o">.</span><span class="n">qubits</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">gate_matrix</span><span class="p">(</span><span class="n">gate</span><span class="p">))</span>
+                <span class="k">for</span> <span class="n">gate</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">initial_state</span><span class="o">.</span><span class="n">queue</span>
+                <span class="k">if</span> <span class="n">gate</span><span class="o">.</span><span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">IGNORED_GATES</span>
+            <span class="p">],</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_race</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rotations</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">bond</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
@@ -715,32 +823,81 @@
         <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
         <span class="n">return_fidelity</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;auto&quot;</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Expectation value of ``observable`` on the simulator&#39;s state: the full</span>
 <span class="sd">        circuit, with no magic-gate replacement, or the state</span>
 <span class="sd">        :meth:`minimize_expectation` left once it has run.</span>
 
+<span class="sd">        The Clifford gates are always absorbed by the stabilizers engine; the</span>
+<span class="sd">        dressed rotations of the magic gates that remain are handled by one of</span>
+<span class="sd">        two methods, which ``method`` picks:</span>
+
+<span class="sd">        - ``&quot;mps_evolution&quot;``: apply the rotations in the observable&#39;s light</span>
+<span class="sd">          cone to an MPS, truncating it to ``max_bond_dimension``. Fast at any</span>
+<span class="sd">          depth, but exact only while the bond dimension stays within the cap;</span>
+<span class="sd">          ``return_fidelity`` tells how much the truncation lost.</span>
+<span class="sd">        - ``&quot;exact_contraction&quot;``: write each term&#39;s light cone as one tensor</span>
+<span class="sd">          network, with one hyperedge per dressed rotation and no MPS, and</span>
+<span class="sd">          contract it exactly with cotengra</span>
+<span class="sd">          (:mod:`~mpstab.evolutors.contraction`). There is no truncation: the</span>
+<span class="sd">          cost grows with the cross-section of the light cone instead of a</span>
+<span class="sd">          bond dimension, so it suits local observables at moderate depth on</span>
+<span class="sd">          any qubit geometry, and becomes unaffordable once the cone is both</span>
+<span class="sd">          wide and deep. The network is sliced to fit</span>
+<span class="sd">          :data:`~mpstab.evolutors.contraction.EXACT_CONTRACTION_MEMORY_BUDGET_BYTES`,</span>
+<span class="sd">          and the contraction runs however long it takes.</span>
+<span class="sd">        - ``&quot;auto&quot;`` (default): ``&quot;mps_evolution&quot;`` whenever the MPS provably</span>
+<span class="sd">          stays within ``max_bond_dimension``, always the case without a cap,</span>
+<span class="sd">          since it is then exact and cheap. Otherwise ``&quot;exact_contraction&quot;``</span>
+<span class="sd">          if all the terms together cost at most</span>
+<span class="sd">          :data:`~mpstab.evolutors.contraction.EXACT_CONTRACTION_FLOP_BUDGET`</span>
+<span class="sd">          floating-point operations, else the truncated ``&quot;mps_evolution&quot;``.</span>
+
+<span class="sd">        The method used is stored in :attr:`last_method`, and the Clifford</span>
+<span class="sd">        frame in :attr:`last_frame`.</span>
+
 <span class="sd">        Args:</span>
 <span class="sd">            observable: a Pauli string or any other format</span>
 <span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
-<span class="sd">            return_fidelity: also return the MPS&#39;s squared norm, which truncation</span>
-<span class="sd">                pushes below 1.</span>
-<span class="sd">            light_cone: on the circuit&#39;s state, evolve a fresh MPS through only</span>
-<span class="sd">                the dressed rotations that can affect the observable</span>
-<span class="sd">                (:func:`~mpstab.pauli.pauli_light_cone`), in the Clifford frame</span>
-<span class="sd">                ``clifford_frame`` picks. This is exact, and with a bond cap</span>
-<span class="sd">                also spares the other rotations&#39; truncation error. Without it,</span>
-<span class="sd">                or once :meth:`minimize_expectation` has replaced the state,</span>
-<span class="sd">                the cached MPS is measured.</span>
+<span class="sd">            return_fidelity: also return the MPS&#39;s squared norm, which</span>
+<span class="sd">                truncation pushes below 1; ``1.0`` after an exact contraction.</span>
+<span class="sd">            light_cone: for ``&quot;mps_evolution&quot;`` on the circuit&#39;s state, evolve a</span>
+<span class="sd">                fresh MPS through only the dressed rotations that can affect</span>
+<span class="sd">                the observable (:func:`~mpstab.pauli.pauli_light_cone`), in the</span>
+<span class="sd">                Clifford frame ``clifford_frame`` picks. This is exact, and with</span>
+<span class="sd">                a bond cap also spares the other rotations&#39; truncation error.</span>
+<span class="sd">                Without it, or once :meth:`minimize_expectation` has replaced</span>
+<span class="sd">                the state, the cached MPS is measured, and ``&quot;auto&quot;`` means</span>
+<span class="sd">                ``&quot;mps_evolution&quot;``. ``&quot;exact_contraction&quot;`` always keeps the</span>
+<span class="sd">                light cone of each term, which is exact.</span>
+<span class="sd">            method: ``&quot;mps_evolution&quot;``, ``&quot;exact_contraction&quot;`` or ``&quot;auto&quot;``,</span>
+<span class="sd">                as described above.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: on an unknown ``method``; or for</span>
+<span class="sd">                ``method=&quot;exact_contraction&quot;`` together with</span>
+<span class="sd">                ``light_cone=False`` or after :meth:`minimize_expectation`,</span>
+<span class="sd">                which both ask for the cached MPS.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">_check_method</span><span class="p">(</span><span class="n">method</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">light_cone</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;_state_replaced&quot;</span><span class="p">):</span>
             <span class="n">expval</span><span class="p">,</span> <span class="n">mps</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_light_cone_expectation</span><span class="p">(</span>
-                <span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_frames</span><span class="p">()</span>
+                <span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_frames</span><span class="p">(),</span> <span class="n">method</span><span class="o">=</span><span class="n">method</span>
             <span class="p">)</span>
             <span class="k">if</span> <span class="n">return_fidelity</span><span class="p">:</span>
-                <span class="k">return</span> <span class="n">expval</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">mps</span><span class="p">)</span>
+                <span class="n">fidelity</span> <span class="o">=</span> <span class="mf">1.0</span> <span class="k">if</span> <span class="n">mps</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">mps</span><span class="p">)</span>
+                <span class="k">return</span> <span class="n">expval</span><span class="p">,</span> <span class="n">fidelity</span>
             <span class="k">return</span> <span class="n">expval</span>
+        <span class="k">if</span> <span class="n">method</span> <span class="o">==</span> <span class="s2">&quot;exact_contraction&quot;</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">&quot;method=&#39;exact_contraction&#39; contracts the circuit&#39;s light cone, &quot;</span>
+                <span class="s2">&quot;but light_cone=False or a state replaced by &quot;</span>
+                <span class="s2">&quot;minimize_expectation asks for the cached MPS: use &quot;</span>
+                <span class="s2">&quot;method=&#39;mps_evolution&#39; or &#39;auto&#39;.&quot;</span>
+            <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">last_method</span> <span class="o">=</span> <span class="s2">&quot;mps_evolution&quot;</span>
         <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
         <span class="n">backpropagated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span>
             <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span>
@@ -903,6 +1060,7 @@
         <span class="n">replacement_method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;closest&quot;</span><span class="p">,</span>
         <span class="n">return_partitions</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;auto&quot;</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Expectation value on a lower-magic circuit sampled from the ansatz.</span>
@@ -919,18 +1077,22 @@
 <span class="sd">                observable (:func:`~mpstab.pauli.pauli_light_cone`). This is exact,</span>
 <span class="sd">                and with a bond-dimension cap it also spares those rotations&#39;</span>
 <span class="sd">                truncation error.</span>
+<span class="sd">            method: ``&quot;mps_evolution&quot;``, ``&quot;exact_contraction&quot;`` or ``&quot;auto&quot;``,</span>
+<span class="sd">                as in :meth:`expectation`; the method used is stored in</span>
+<span class="sd">                :attr:`last_method`.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            ``(expval, partitions)``, with ``partitions`` ``None`` unless</span>
 <span class="sd">            ``return_partitions``. The magic gates and Clifford part in it are</span>
-<span class="sd">            in the Clifford frame used, named under ``&quot;frame&quot;``.</span>
+<span class="sd">            in the Clifford frame used, named under ``&quot;frame&quot;``; its ``&quot;mps&quot;``</span>
+<span class="sd">            is ``None`` after an exact contraction.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">),</span> <span class="n">full_circuit</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split</span><span class="p">(</span>
             <span class="n">replacement_probability</span><span class="p">,</span> <span class="n">replacement_method</span>
         <span class="p">)</span>
         <span class="n">frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_frames</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">)</span>
         <span class="n">expval</span><span class="p">,</span> <span class="n">mps</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_light_cone_expectation</span><span class="p">(</span>
-            <span class="n">observable</span><span class="p">,</span> <span class="n">frames</span><span class="p">,</span> <span class="n">light_cone</span>
+            <span class="n">observable</span><span class="p">,</span> <span class="n">frames</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">,</span> <span class="n">method</span>
         <span class="p">)</span>
 
         <span class="n">partitions</span> <span class="o">=</span> <span class="p">(</span>
@@ -1112,6 +1274,9 @@
 
 
 
+<span class="c1">#: The values the ``method`` of :meth:`HSMPO.expectation` accepts.</span>
+<span class="n">EXPECTATION_METHODS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;mps_evolution&quot;</span><span class="p">,</span> <span class="s2">&quot;exact_contraction&quot;</span><span class="p">,</span> <span class="s2">&quot;auto&quot;</span><span class="p">)</span>
+
 <span class="c1">#: Bond-dimension cap of the trial runs ``clifford_frame=&quot;auto&quot;`` compares.</span>
 <span class="n">_FRAME_TRIAL_BOND</span> <span class="o">=</span> <span class="mi">16</span>
 
@@ -1124,6 +1289,14 @@
 <span class="c1">#: Rounds a race of trial runs takes, each advancing every frame by this</span>
 <span class="c1">#: fraction of its rotations.</span>
 <span class="n">_RACE_STEPS</span> <span class="o">=</span> <span class="mi">64</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_check_method</span><span class="p">(</span><span class="n">method</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Raise ``ValueError`` unless ``method`` is one of :data:`EXPECTATION_METHODS`.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">method</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">EXPECTATION_METHODS</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Unknown method </span><span class="si">{</span><span class="n">method</span><span class="si">!r}</span><span class="s2">, expected one of </span><span class="si">{</span><span class="n">EXPECTATION_METHODS</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_localize_cliffords</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">):</span>

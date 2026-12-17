@@ -215,6 +215,7 @@
 <ul class="current">
 <li class="toctree-l1"><a class="reference internal" href="../theory_background.html">Theoretical Background, a snapshot</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../fidelity_and_approximation.html">Fidelity and Approximation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../exact_light_cone_contraction.html">Exact Light-Cone Contraction</a></li>
 <li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" checked="" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul class="current">
 <li class="toctree-l2 current current-page"><a class="current reference internal" href="#">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l2"><a class="reference internal" href="rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
@@ -454,7 +455,7 @@ spent once per circuit, not once per set of parameters.</p>
 
 <span class="n">hs</span> <span class="o">=</span> <span class="n">HQSMPO</span><span class="p">(</span>
     <span class="n">ansatz</span><span class="o">=</span><span class="n">ParametricKickedIsing</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">6</span><span class="p">,</span> <span class="n">n_steps</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">delta_h</span><span class="o">=</span><span class="mf">0.2</span><span class="p">),</span>
-    <span class="c1"># connectivity: None (all-to-all) | &quot;line&quot; | [(q0, q1), ...]</span>
+    <span class="c1"># connectivity: None (all-to-all) | &quot;line&quot; | a graph | [(q0, q1), ...]</span>
     <span class="n">head_synthesis</span><span class="o">=</span><span class="n">ExtractionSynthesis</span><span class="p">(</span><span class="n">connectivity</span><span class="o">=</span><span class="s2">&quot;line&quot;</span><span class="p">),</span>
 <span class="p">)</span>
 <span class="n">cut_index</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">hs</span><span class="o">.</span><span class="n">magic_gates</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span>
@@ -466,6 +467,22 @@ spent once per circuit, not once per set of parameters.</p>
 <span class="n">result</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">expectation_at_cut</span><span class="p">(</span><span class="s2">&quot;ZZIIII&quot;</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="n">PauliSampling</span><span class="p">(),</span> <span class="n">n_shots</span><span class="o">=</span><span class="mi">20000</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 <span class="n">exact</span> <span class="o">=</span> <span class="n">hs</span><span class="o">.</span><span class="n">expectation_at_cut</span><span class="p">(</span><span class="s2">&quot;ZZIIII&quot;</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">&quot;simulation&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">value</span>
 <span class="k">assert</span> <span class="nb">abs</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">value</span> <span class="o">-</span> <span class="n">exact</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">5</span> <span class="o">*</span> <span class="n">result</span><span class="o">.</span><span class="n">total_error</span> <span class="o">+</span> <span class="mf">1e-6</span>
+</pre></div>
+</div>
+<p>Any device topology can be given, as a graph whose nodes are the qubit indices
+of the circuit: a <code class="docutils literal notranslate"><span class="pre">networkx.Graph</span></code>, a <code class="docutils literal notranslate"><span class="pre">rustworkx.PyGraph</span></code>, an adjacency
+mapping or a list of edges. The device may have more qubits than the circuit,
+which then sits on the nodes <code class="docutils literal notranslate"><span class="pre">0</span> <span class="pre">..</span> <span class="pre">nqubits</span> <span class="pre">-</span> <span class="pre">1</span></code>. Every form is reduced to one
+canonical tuple of edges, so equal topologies share the resynthesis cache.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">networkx</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">nx</span>
+
+<span class="c1"># a 2 x 3 grid, its nodes relabelled 0 .. 5</span>
+<span class="n">grid</span> <span class="o">=</span> <span class="n">nx</span><span class="o">.</span><span class="n">convert_node_labels_to_integers</span><span class="p">(</span><span class="n">nx</span><span class="o">.</span><span class="n">grid_2d_graph</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+<span class="n">ExtractionSynthesis</span><span class="p">(</span><span class="n">connectivity</span><span class="o">=</span><span class="n">grid</span><span class="p">)</span>
+
+<span class="c1"># a tree, as edges or as an adjacency mapping</span>
+<span class="n">ExtractionSynthesis</span><span class="p">(</span><span class="n">connectivity</span><span class="o">=</span><span class="p">[(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">)])</span>
+<span class="n">ExtractionSynthesis</span><span class="p">(</span><span class="n">connectivity</span><span class="o">=</span><span class="p">{</span><span class="mi">0</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="mi">1</span><span class="p">:</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="mi">2</span><span class="p">:</span> <span class="p">[</span><span class="mi">3</span><span class="p">]})</span>
 </pre></div>
 </div>
 </section>

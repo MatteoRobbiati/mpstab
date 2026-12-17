@@ -214,6 +214,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../../../methods/theory_background.html">Theoretical Background, a snapshot</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../../../methods/fidelity_and_approximation.html">Fidelity and Approximation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../../methods/exact_light_cone_contraction.html">Exact Light-Cone Contraction</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../../../../methods/hqsmpo/index.html">Hybrid quantum-classical execution: HQSMPO</a><input aria-label="Toggle navigation of Hybrid quantum-classical execution: HQSMPO" class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><span class="icon"><svg><use href="#svg-arrow-right"></use></svg></span></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../../../methods/hqsmpo/clifford_extraction_synthesis.html">Head Synthesis by Clifford Extraction</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../methods/hqsmpo/rustiq_resynthesis.html">Hardware Resynthesis with rustiq</a></li>
@@ -305,10 +306,17 @@
 <span class="sd">prefix than by synthesising the whole head; shallow ones by a short prefix or</span>
 <span class="sd">none. :func:`original_then_extraction` tries several prefixes and keeps the</span>
 <span class="sd">shortest head.</span>
+
+<span class="sd">:class:`OriginalSynthesis` (``&quot;original&quot;``) runs the original circuit up to the</span>
+<span class="sd">cut as the head, without competing with any synthesis.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClassVar</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.abstract</span><span class="w"> </span><span class="kn">import</span> <span class="n">HeadSynthesis</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.optimize</span><span class="w"> </span><span class="kn">import</span> <span class="n">optimize_head</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.search</span><span class="w"> </span><span class="kn">import</span> <span class="n">resynthesize_suffix</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.qpu.synthesis.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">CLIFFORD_INVERSE</span><span class="p">,</span> <span class="n">head_cost</span><span class="p">,</span> <span class="n">qibo_gate_to_gates</span>
@@ -387,6 +395,63 @@
         <span class="p">(</span><span class="n">CLIFFORD_INVERSE</span><span class="p">[</span><span class="n">name</span><span class="p">],</span> <span class="n">qubits</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">qubits</span> <span class="ow">in</span> <span class="nb">reversed</span><span class="p">(</span><span class="n">clifford_gates</span><span class="p">)</span>
     <span class="p">]</span>
     <span class="k">return</span> <span class="n">head</span><span class="p">,</span> <span class="n">residual</span><span class="p">,</span> <span class="n">starts</span></div>
+
+
+
+<div class="viewcode-block" id="OriginalSynthesis">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.hybrid.OriginalSynthesis">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OriginalSynthesis</span><span class="p">(</span><span class="n">HeadSynthesis</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The original circuit up to the cut as the head, not resynthesised: the</span>
+<span class="sd">    device runs the circuit&#39;s own gates, the magic gates outside the light cone</span>
+<span class="sd">    dropped, and the residual undoes their Clifford gates.</span>
+
+<span class="sd">    It is chosen as is, not compared with any synthesis, e.g. for a circuit</span>
+<span class="sd">    native to the device, whose structure the compiler handles better than a</span>
+<span class="sd">    resynthesis of the dressed strings. It needs the circuit, not only its</span>
+<span class="sd">    dressed rotations, so it is built by</span>
+<span class="sd">    :meth:`~mpstab.evolutors.hqsmpo.HQSMPO.resynthesize_head` and has no</span>
+<span class="sd">    :meth:`synthesize`. In a list of syntheses it competes with the others like</span>
+<span class="sd">    any of them.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        absorb: clean the head up with</span>
+<span class="sd">            :func:`~mpstab.qpu.synthesis.optimize.optimize_head`: the Clifford</span>
+<span class="sd">            gates with no magic gate in their future move into the residual,</span>
+<span class="sd">            equal gates that meet cancel and one-qubit Clifford gates are</span>
+<span class="sd">            rewritten. ``False`` runs the gates exactly as in the circuit.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">absorb</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+
+    <span class="n">name</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;original&quot;</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_synthesize</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">paulis</span><span class="p">,</span> <span class="n">angles</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+            <span class="s2">&quot;The original head needs the circuit, not only its dressed rotations: &quot;</span>
+            <span class="s2">&quot;build it with HQSMPO(..., head_synthesis=&#39;original&#39;).&quot;</span>
+        <span class="p">)</span>
+
+<div class="viewcode-block" id="OriginalSynthesis.head">
+<a class="viewcode-back" href="../../../../api/qpu.html#mpstab.qpu.synthesis.hybrid.OriginalSynthesis.head">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">head</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">circuit</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">keep</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        ``(head, residual)`` of the circuit cut after its ``cut_index``-th magic</span>
+<span class="sd">        gate, see :func:`original_head`.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            circuit: the partitioned circuit, from :func:`circuit_gates`.</span>
+<span class="sd">            cut_index: magic gates in the head.</span>
+<span class="sd">            keep: indices of the magic gates to keep (``None``: all).</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">cut_index</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="n">head</span><span class="p">,</span> <span class="n">residual</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">original_head</span><span class="p">(</span><span class="n">circuit</span><span class="p">,</span> <span class="n">cut_index</span><span class="p">,</span> <span class="n">keep</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">absorb</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">optimize_head</span><span class="p">(</span><span class="n">head</span><span class="p">,</span> <span class="n">residual</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">head</span><span class="p">,</span> <span class="n">residual</span></div>
+</div>
 
 
 
