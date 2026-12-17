@@ -27,16 +27,37 @@ of a step adds the strings whose fold lost weight there. The exact value minus
 
 an identity when the other side is exact (all ``t_s`` vanish, or all ``h_s``),
 and otherwise correct to first order: the residual is of the order of a head
-jump times the tail error, or a tail jump times the head error. Three uses:
+jump times the tail error, or a tail jump times the head error. Uses:
 
-- ``conservative_errors``: ``sum |h_s| + sum |t_s|``, the error estimate of the
-  classical split at each cut, and its smallest value, the best classical cut;
+- ``conservative_errors``: ``sum |h_s| + sum |t_s|``, the first-order error
+  estimate of the classical split at each cut;
+- ``robust_errors``: the same plus ``crossing_errors`` (below), the estimate
+  the recipe trusts, and its smallest value, the best classical cut;
 - ``tail_bias``: ``sum_{s >= m} |t_s|``, the bias of a truncated tail when the
-  head runs on a device (exact head), for a hybrid that cuts before ``k*``;
+  head runs on a device (exact head), for a hybrid that cuts before ``k*``,
+  exact when the capped head is; ``robust_tail_bias`` adds what the jumps can
+  miss where the capped head lost weight (for analysis: the recipe prices and
+  admits the cuts before ``k*`` with ``tail_bias``);
 - ``first_exact_cut``: the first cut whose tail never truncated, ``k*``.
 
-It is an estimate, not a certificate: the second-order residual can exceed it,
-typically by a factor up to a few when head and tail both truncate hard.
+It is an estimate, not a certificate. Each jump is measured against the other
+side at its own position: a head jump ``h_s`` against ``O_s``, while the split
+at ``m > s`` needs ``O_m`` folded back to ``s`` exactly. Where the tail lost
+weight between ``s`` and ``m``, ``O_s`` is another operator, and ``h_s`` can
+miss the head error by far more than "a second-order term" suggests: on a
+tail that kept half its weight, by an order of magnitude. The same holds for
+a tail jump ``t_s`` measured against a head that truncated between ``m`` and
+``s``. ``crossing_errors`` bounds this, heuristically, from the weights only:
+
+    sum_{s <= m} 2 sqrt(dw_head(s)) sum_j |c_j| sqrt(1 - F_j(s) / F_j(m))
+  + sum_{s >= m} sum_j |c_j| 2 sqrt(dw_j(s)) sqrt(1 - F_head(s) / F_head(m)),
+
+with ``dw`` the weight a truncating step lost and ``F`` the weight kept (the
+head's squared norm, string ``j``'s fold fidelity). It vanishes where the
+truncations of the two sides do not interleave, which is where the
+first-order estimate holds. ``robust_errors`` adds it to the conservative
+estimate: looser, typically by an order of magnitude, but covering the cuts
+where head and tail truncations interleave.
 Jumps are computed only at steps that lose weight, so an untruncated chain
 costs two sweeps and ``M + 1`` contractions. The ``pre`` objects are never
 built: both jumps need only ``<psi| R^dag O R |psi>`` with ``psi`` and ``O`` the
@@ -54,6 +75,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING, Callable
 
 import numpy as np
@@ -74,9 +96,11 @@ __all__ = ["TelescopicScan", "telescopic_scan", "FRAMES"]
 #: The Clifford frames a scan can run in, as for ``HSMPO(clifford_frame=...)``.
 FRAMES = ("full", "local")
 
-#: Weight one step may lose and still count as untruncated: rounding drift of
-#: an exact step is ~1e-14, a bond cap that bites loses more.
-_STEP_ROUNDOFF = 1e-12
+#: Weight one step may lose and still count as untruncated. The rounding drift
+#: of an exact step is ~1e-15; a step that loses more is a truncation, and its
+#: jump is computed: the value moves by up to ~sqrt(lost weight), so a step
+#: losing 1e-12 can move it by 1e-6, too much to call the split exact.
+_STEP_ROUNDOFF = 1e-14
 
 
 def _pauli_products(operator_sites, generator: str, array_module):
@@ -184,6 +208,9 @@ class TelescopicScan:
         head_truncated: whether step ``m`` of the head lost weight.
         tail_truncated: whether folding rotation ``m`` lost weight.
         head_fidelity: squared norm of ``phi_m``, the weight the head kept.
+        tail_fidelity: ``(J, M + 1)``, the fold fidelity of string ``j``'s
+            tail at each position, the weight it kept.
+        term_weights: ``|c_j|``, the weight of each string in the observable.
         seconds: wall-clock time of the scan.
         frame: the Clifford frame of the chain, ``"full"`` or ``"local"``.
             Cuts and light-cone indices count that frame's rotations: only
@@ -199,6 +226,8 @@ class TelescopicScan:
     head_truncated: np.ndarray
     tail_truncated: np.ndarray
     head_fidelity: np.ndarray
+    tail_fidelity: np.ndarray
+    term_weights: np.ndarray
     seconds: float
     frame: str = "full"
 
@@ -239,6 +268,73 @@ class TelescopicScan:
         """``sum |h_s| + sum |t_s|``: the error estimate of each split."""
         return self.head_errors + self.tail_bias
 
+    @cached_property
+    def crossing_errors(self) -> np.ndarray:
+        """
+        The error the first-order estimate can miss at each split, where head
+        and tail truncations interleave; 0 where they do not. A heuristic
+        bound from the weights: see the module docstring.
+        """
+        size = len(self.values)
+        head_loss = np.zeros(size)
+        head_loss[1:] = np.where(
+            self.head_truncated[1:], self.head_fidelity[:-1] - self.head_fidelity[1:], 0
+        )
+        head_loss = np.sqrt(np.maximum(head_loss, 0))
+        tails = np.asarray(self.tail_fidelity, dtype=float)
+        # Folding rotation s takes string j's tail from position s + 1 to s.
+        tail_loss = np.sqrt(np.maximum(tails[:, 1:] - tails[:, :-1], 0))
+        tail_loss[:, ~self.tail_truncated[:-1]] = 0.0
+        weights = np.asarray(self.term_weights, dtype=float)[:, None]
+        heads = np.maximum(self.head_fidelity, 1e-300)
+        crossing = np.zeros(size)
+        for m in range(size):
+            if m > 0:
+                kept = np.clip(
+                    tails[:, 1 : m + 1] / np.maximum(tails[:, m : m + 1], 1e-300), 0, 1
+                )
+                crossing[m] += 2 * np.sum(
+                    head_loss[1 : m + 1] * np.sum(weights * np.sqrt(1 - kept), axis=0)
+                )
+            if m < size - 1:
+                kept = np.clip(heads[m:-1] / heads[m], 0, 1)
+                crossing[m] += 2 * np.sum(
+                    weights * tail_loss[:, m:] * np.sqrt(1 - kept)
+                )
+        return crossing
+
+    @property
+    def robust_errors(self) -> np.ndarray:
+        """``conservative_errors + crossing_errors``: the estimate that also
+        covers the cuts where head and tail truncations interleave."""
+        return self.conservative_errors + self.crossing_errors
+
+    @cached_property
+    def robust_tail_bias(self) -> np.ndarray:
+        """
+        The bias of the truncated tail of each position when the head runs on
+        a device, exactly: :attr:`tail_bias` plus what its jumps can miss.
+
+        Each tail jump ``t_s`` is measured against the capped head ``phi_s``,
+        while a device prepares the exact head; where ``phi_s`` lost weight,
+        the jump can miss by far more than itself (it can vanish while the
+        exact head sees the lost component). Heuristically, from the weights:
+
+            sum_{s >= m} sum_j |c_j| 2 sqrt(dw_j(s)) sqrt(1 - F_head(s)),
+
+        with ``dw_j(s)`` the weight string ``j``'s fold lost at step ``s`` and
+        ``F_head(s)`` the weight ``phi_s`` kept. It vanishes where the head is
+        exact, and then :attr:`tail_bias` is exact.
+        """
+        tails = np.asarray(self.tail_fidelity, dtype=float)
+        tail_loss = np.sqrt(np.maximum(tails[:, 1:] - tails[:, :-1], 0))
+        tail_loss[:, ~self.tail_truncated[:-1]] = 0.0
+        weights = np.asarray(self.term_weights, dtype=float)[:, None]
+        head_loss = np.sqrt(np.clip(1 - self.head_fidelity[:-1], 0, 1))
+        missed = np.zeros(len(self.values))
+        missed[:-1] = 2 * np.sum(weights * tail_loss, axis=0) * head_loss
+        return self.tail_bias + np.cumsum(missed[::-1])[::-1]
+
     @property
     def head_truncated_upto(self) -> np.ndarray:
         """Whether the head of position ``m`` lost weight at some step ``<= m``."""
@@ -256,8 +352,8 @@ class TelescopicScan:
 
     @property
     def best_position(self) -> int:
-        """The position of the smallest conservative error (the first, on ties)."""
-        return int(np.argmin(self.conservative_errors))
+        """The position of the smallest robust error (the first, on ties)."""
+        return int(np.argmin(self.robust_errors))
 
     @property
     def best_cut(self) -> int:
@@ -266,8 +362,8 @@ class TelescopicScan:
 
     @property
     def best_error(self) -> float:
-        """Its conservative error estimate."""
-        return float(self.conservative_errors[self.best_position])
+        """Its robust error estimate."""
+        return float(self.robust_errors[self.best_position])
 
     @property
     def best_value(self) -> float:
@@ -438,6 +534,8 @@ def telescopic_scan(
         fold_fidelity(engine.operator_site_arrays(operator), model.nqubits)
         for operator in operators
     ]
+    tail_fidelity = np.ones((len(operators), size + 1))
+    tail_fidelity[:, size] = weights
     bias = 0.0
     if on_tail is not None:
         on_tail(size, operators[0], bias)
@@ -466,6 +564,7 @@ def telescopic_scan(
             bias += abs(tail_jumps[position])
         head_jump(position, folded)
         operators, weights = folded, new_weights
+        tail_fidelity[:, position] = weights
         if on_tail is not None:
             on_tail(position, operators[0], bias)
 
@@ -479,6 +578,8 @@ def telescopic_scan(
         head_truncated=head_truncated,
         tail_truncated=tail_truncated,
         head_fidelity=head_fidelity,
+        tail_fidelity=tail_fidelity / tail_fidelity[:, size : size + 1],
+        term_weights=np.abs(np.asarray(factors, dtype=float)),
         seconds=time.perf_counter() - start_time,
         frame=frame,
     )

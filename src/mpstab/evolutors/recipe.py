@@ -28,13 +28,13 @@ It runs these steps, all classical:
    ``chi_max`` (:func:`~mpstab.evolutors.telescopic.telescopic_scan`): the head
    evolved forward and the tail folded backward, the classical split at every
    cut, and the jump of the value at every truncation. The absolute sum of the
-   jumps estimates the error of each split. A split that truncates nothing is
-   exact: the verdict is classical and ``certified``. Otherwise a split whose
-   estimate is within ``classical_safety * epsilon`` (``classical_safety_both
-   * epsilon`` where head and tail both truncate, since there the estimate can
-   miss by a factor of a few) gives a classical verdict that is an estimate,
-   not a certificate (``certified=False``). The
-   tail jumps alone estimate the bias of a truncated tail with an exact head:
+   jumps, plus a crossing term where head and tail truncations interleave
+   (``robust_errors``), estimates the error of each split. A split that
+   truncates nothing is exact: the verdict is classical and ``certified``.
+   Otherwise the best classical cut, the smallest ``robust_errors``, gives a
+   classical verdict if its estimate is within ``classical_safety * epsilon``:
+   an estimate, not a certificate (``certified=False``). The tail jumps alone
+   estimate the bias of a truncated tail with an exact head (``tail_bias``):
    the device cuts are those whose bias is within ``tail_bias * epsilon``
    (``tail_bias=0``: the cuts ``k >= k*`` with an exact tail), and the sweep
    records the single-shot variance of each.
@@ -337,7 +337,9 @@ class CutRecipe:
                 f"Telescopic classical check: best split at k = {scan.best_cut}, "
                 f"<O> = {scan.best_value:.6g}, estimated error {scan.best_error:.3g} "
                 f"(head {scan.head_errors[scan.best_position]:.3g}, tail "
-                f"{scan.tail_bias[scan.best_position]:.3g}), {scan.seconds:.3g} s."
+                f"{scan.tail_bias[scan.best_position]:.3g}, crossing "
+                f"{scan.crossing_errors[scan.best_position]:.3g}), "
+                f"{scan.seconds:.3g} s."
             )
         elif self.classical_method == "forward":
             lines.append(
@@ -498,7 +500,6 @@ def run_recipe(
     classical_safety: float = 0.5,
     classical_min_fidelity: float = 0.99,
     tail_bias: float = 0.0,
-    classical_safety_both: float = 0.25,
     checkpoint: int | None = None,
     clifford_frame: str = "auto",
     exact_contraction: bool = True,
@@ -532,11 +533,6 @@ def run_recipe(
         )
     if max_shots is not None and max_shots <= 0:
         raise ValueError(f"Needs max_shots > 0 or None, got {max_shots!r}.")
-    if not 0 < classical_safety_both <= classical_safety:
-        raise ValueError(
-            "Needs 0 < classical_safety_both <= classical_safety, got "
-            f"{classical_safety_both!r}."
-        )
     if not 0 <= tail_bias < 1:
         raise ValueError(f"Needs 0 <= tail_bias < 1, got {tail_bias!r}.")
     if clifford_frame not in _CLIFFORD_FRAMES:
@@ -689,17 +685,12 @@ def run_recipe(
             classical_method="telescopic",
             classical_frame=reported.frame,
         )
-        # Per-cut threshold: classical_safety * epsilon, tightened to
-        # classical_safety_both * epsilon where head and tail both truncate,
-        # since there the first-order estimate can miss by a factor of a few.
-        # An exact split (nothing truncated) is preferred, the full frame
-        # first, then the smallest estimate among the cuts within their
-        # threshold, in either frame.
+        # One reference, robust_errors, for the best classical cut and for its
+        # threshold classical_safety * epsilon. An exact split (nothing
+        # truncated, estimate 0) is preferred, the full frame first, then the
+        # best classical cut of either frame, if within the threshold.
         splits = [
-            (candidate,)
-            + _classical_split(
-                candidate, epsilon, classical_safety, classical_safety_both
-            )
+            (candidate,) + _classical_split(candidate, epsilon, classical_safety)
             for candidate in scans
         ]
         chosen = next((split for split in splits if split[2]), None)
@@ -708,11 +699,11 @@ def run_recipe(
             if accepted_splits:
                 chosen = min(
                     accepted_splits,
-                    key=lambda split: split[0].conservative_errors[split[1]],
+                    key=lambda split: split[0].robust_errors[split[1]],
                 )
         if chosen is not None:
-            chosen_scan, best, certified, accepted, both = chosen
-            errors = chosen_scan.conservative_errors
+            chosen_scan, best, certified, accepted = chosen
+            errors = chosen_scan.robust_errors
             cut = chosen_scan.cut(best)
             where = (
                 ""
@@ -732,13 +723,14 @@ def run_recipe(
                     f"{chosen_scan.values[best]:.6g} exactly on a laptop."
                 )
             else:
-                factor = classical_safety_both if both[best] else classical_safety
                 reason = (
                     f"The classical split at k = {cut}{where} gives <O> = "
                     f"{chosen_scan.values[best]:.6g}, with a telescopic error "
                     f"estimate of {errors[best]:.3g} (head "
                     f"{chosen_scan.head_errors[best]:.3g}, tail "
-                    f"{chosen_scan.tail_bias[best]:.3g}) <= {factor:g} * epsilon: "
+                    f"{chosen_scan.tail_bias[best]:.3g}, crossing "
+                    f"{chosen_scan.crossing_errors[best]:.3g}) <= "
+                    f"{classical_safety:g} * epsilon: "
                     "no device is needed (an estimate, not a certificate)."
                 )
             supported = chosen_scan.exact_positions if certified else accepted
@@ -1049,24 +1041,23 @@ def _has_local_frame(model) -> bool:
     return len(local_magic_gates) != len(model.magic_gates)
 
 
-def _classical_split(scan, epsilon, safety, safety_both):
+def _classical_split(scan, epsilon, safety):
     """
-    The best classical split of a telescopic ``scan``: ``(position, certified,
-    accepted, both)``, ``position`` ``None`` if no cut is within its
-    threshold, ``classical_safety * epsilon`` or ``classical_safety_both *
-    epsilon`` where head and tail both truncate. A split that truncates nothing
-    comes first.
+    The classical split of a telescopic ``scan``: ``(position, certified,
+    accepted)``. A split that truncates nothing comes first (its estimate is
+    0); otherwise the best classical cut, ``scan.best_position``, the smallest
+    ``robust_errors``, if within ``safety * epsilon``; ``position`` is ``None``
+    if it is not. ``accepted`` marks every cut within the threshold.
     """
-    errors = scan.conservative_errors
-    both = scan.head_truncated_upto & scan.tail_truncated_from
-    accepted = errors <= np.where(both, safety_both, safety) * epsilon
+    errors = scan.robust_errors
+    accepted = errors <= safety * epsilon
     exact = scan.exact_positions
     if exact.any():
-        return int(np.flatnonzero(exact)[0]), True, accepted, both
-    if accepted.any():
-        candidates = np.flatnonzero(accepted)
-        return int(candidates[np.argmin(errors[candidates])]), False, accepted, both
-    return None, False, accepted, both
+        return int(np.flatnonzero(exact)[0]), True, accepted
+    best = scan.best_position
+    if accepted[best]:
+        return best, False, accepted
+    return None, False, accepted
 
 
 def _head_fidelity(model, rotations, light_cone, cut, max_bond_dimension) -> float:

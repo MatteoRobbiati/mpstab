@@ -251,7 +251,6 @@ class HQSMPO(HSMPO):
         classical_min_fidelity: float = 0.99,
         tail_bias: float = 0.0,
         checkpoint: Union[int, None] = None,
-        classical_safety_both: float = 0.25,
         clifford_frame: str = "auto",
         exact_contraction: bool = True,
     ) -> CutRecipe:
@@ -320,10 +319,6 @@ class HQSMPO(HSMPO):
                 ``chi_max`` and ``chi_max // 2`` and the exact split at
                 ``k*``; ``"bounds"`` relies on the bounds and the backward
                 fold alone.
-            classical_safety_both: the telescopic threshold at the cuts where
-                head and tail both truncate, ``classical_safety_both *
-                epsilon``: there the first-order estimate can miss the error by
-                a factor of a few, so it is held to a tighter bound.
             classical_safety: the check is classical when its error estimate
                 (telescopic: of the best classical cut; forward:
                 ``|<O>_chi - <O>_{chi/2}|``) is at most
@@ -395,7 +390,6 @@ class HQSMPO(HSMPO):
             classical_min_fidelity=classical_min_fidelity,
             tail_bias=tail_bias,
             checkpoint=checkpoint,
-            classical_safety_both=classical_safety_both,
             clifford_frame=clifford_frame,
             exact_contraction=exact_contraction,
         )

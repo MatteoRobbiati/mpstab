@@ -8,7 +8,11 @@ from mpstab.evolutors import contraction
 from mpstab.evolutors.hqsmpo import HQSMPO
 from mpstab.evolutors.telescopic import rotated_expectation, telescopic_scan
 from mpstab.hamiltonians import pauli_terms
-from mpstab.models.ansatze import HardwareEfficientBrickwork, RampedKickedIsing
+from mpstab.models.ansatze import (
+    HardwareEfficientBrickwork,
+    RampedKickedIsing,
+    TrotterIsing,
+)
 from mpstab.pauli import pauli_matrix
 
 
@@ -224,19 +228,27 @@ def test_recipe_tail_bias_needs_telescopic():
         model.recipe(observable, tail_bias=1.0)
 
 
-def test_recipe_tightens_the_threshold_where_both_sides_truncate():
-    # The best split truncates head and tail, with an estimate of 1.6e-3: within
-    # 0.5 * epsilon but not within 0.25 * epsilon; every split that truncates
-    # one side only is above 0.5 * epsilon.
+def test_recipe_verdict_and_summary_give_the_same_best_classical_cut():
+    # One reference, robust_errors: the cut of the classical verdict is the
+    # scan's best classical cut, with the same estimate, whichever threshold
+    # applies; below it there is no classical verdict at all.
     circuit, observable = _twelve_qubits(0.15)
     model = _model(circuit, 4)
-    options = dict(epsilon=3.5e-3, max_shots=None, n_cuts=2, clifford_frame="full")
-    assert model.recipe(observable, **options).verdict != "classical"
-    loose = model.recipe(observable, classical_safety_both=0.5, **options)
-    assert loose.verdict == "classical"
-    assert loose.certified is False
-    assert "estimate, not a certificate" in loose.reason
-    assert "(estimated)" in loose.summary()
+    scan = model.telescopic_scan(observable)
+    assert not scan.exact_positions.any()
+    options = dict(max_shots=None, n_cuts=2, clifford_frame="full")
+    epsilon = 2.5 * scan.best_error
+    result = model.recipe(observable, epsilon=epsilon, **options)
+    assert result.verdict == "classical" and result.certified is False
+    assert result.cut == scan.best_cut
+    assert result.classical_error == pytest.approx(scan.best_error)
+    assert result.classical_expectation == pytest.approx(scan.best_value)
+    assert f"k = {scan.best_cut}" in result.summary()
+    assert "estimate, not a certificate" in result.reason
+    assert "(estimated)" in result.summary()
+    strict = model.recipe(observable, epsilon=1.5 * scan.best_error, **options)
+    assert strict.verdict != "classical"
+    assert strict.classical_error == pytest.approx(scan.best_error)
 
 
 def test_recipe_certifies_a_split_that_truncates_nothing():
@@ -259,8 +271,6 @@ def test_recipe_device_verdicts_say_whether_the_tail_is_exact():
     result = model.recipe(observable, epsilon=0.03, max_shots=None)
     assert result.verdict in ("frame", "hybrid")
     assert result.certified is True
-    with pytest.raises(ValueError, match="classical_safety_both"):
-        model.recipe(observable, classical_safety_both=0.6)
 
 
 def test_multi_term_scan_with_an_exact_head_is_exact_with_its_jumps():
@@ -312,6 +322,7 @@ def test_one_weighted_string_scales_the_scan():
         assert np.allclose(getattr(scaled, name), -2.5 * getattr(plain, name))
     for name in ("head_truncated", "tail_truncated", "head_fidelity"):
         assert np.array_equal(getattr(scaled, name), getattr(plain, name))
+    assert np.allclose(scaled.crossing_errors, 2.5 * plain.crossing_errors)
 
 
 def test_multi_term_checkpoint_gives_the_same_scan():
@@ -372,14 +383,15 @@ def test_scan_rejects_an_unknown_frame():
 
 
 def test_recipe_takes_the_better_frame():
-    # At chi = 4 the full frame's best split estimates 1.1e-2, the local
-    # frame's 1.7e-3: only the local one is within the threshold.
+    # At chi = 4 the full frame's best classical cut has a robust estimate of
+    # 2.4e-2, the local frame's 1.3e-2 (true error 2.4e-3): at epsilon =
+    # 3.5e-2 only the local one is within 0.5 * epsilon.
     circuit, observable = _twelve_qubits(0.3)
     model = _model(circuit, 4)
-    full = model.recipe(observable, epsilon=1e-2, clifford_frame="full")
+    full = model.recipe(observable, epsilon=3.5e-2, clifford_frame="full")
     assert full.verdict != "classical"
     assert full.telescopic_local is None
-    auto = model.recipe(observable, epsilon=1e-2)
+    auto = model.recipe(observable, epsilon=3.5e-2)
     assert auto.verdict == "classical" and auto.certified is False
     assert auto.classical_method == "telescopic"
     assert auto.classical_frame == "local"
@@ -389,3 +401,156 @@ def test_recipe_takes_the_better_frame():
     assert "local frame" in auto.summary()
     with pytest.raises(ValueError, match="clifford_frame"):
         model.recipe(observable, clifford_frame="local")
+
+
+def _interleaved(nqubits, layers=6):
+    """Head and tail truncations interleave: a head step at s loses weight
+    measured against a tail that truncates again between s and the best cut,
+    and the first-order estimate misses by ~20x."""
+    rng = np.random.default_rng(0)
+    circuit = Circuit(nqubits)
+    for qubit in range(nqubits):
+        circuit.add(gates.H(qubit))
+    for layer in range(layers):
+        for qubit in range(nqubits):
+            circuit.add(gates.RZ(qubit, np.pi / 4 * rng.choice([-1, 1])))
+        for qubit in range(layer % 2, nqubits - 1, 2):
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+    for _ in range(2):
+        for qubit in range(nqubits - 1):
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+            circuit.add(gates.RZ(qubit + 1, 0.3))
+            circuit.add(gates.CNOT(qubit, qubit + 1))
+        for qubit in range(nqubits):
+            circuit.add(gates.RX(qubit, 0.27))
+    return circuit, "ZZ" + "I" * (nqubits - 2)
+
+
+def test_steps_below_the_old_roundoff_count_as_truncations():
+    # Steps losing 1e-13..1e-12 of weight move the value by ~1e-9: counted as
+    # exact before, the best split claimed an error of 0.
+    circuit = TrotterIsing(nqubits=10, n_steps=6).circuit
+    observable = "IIIIXZIIII"
+    scan = _model(circuit, 4).telescopic_scan(observable)
+    errors = np.abs(_exact(circuit, observable) - scan.values)
+    assert errors[scan.best_position] > 1e-9
+    assert scan.best_error >= errors[scan.best_position]
+    assert np.all(errors <= scan.conservative_errors + 1e-12)
+
+
+def test_crossing_vanishes_without_truncation():
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=6, nlayers=2).circuit
+    scan = _model(circuit, 64).telescopic_scan("IIIZII")
+    assert np.all(scan.crossing_errors == 0)
+    assert np.array_equal(scan.robust_errors, scan.conservative_errors)
+    assert np.allclose(scan.tail_fidelity, 1)
+
+
+def test_crossing_covers_interleaved_truncations():
+    circuit, observable = _interleaved(10)
+    scan = _model(circuit, 2).telescopic_scan(observable)
+    errors = np.abs(_exact(circuit, observable) - scan.values)
+    best = int(np.argmin(scan.conservative_errors))
+    # The first-order estimate of its best split misses by more than 10x...
+    assert errors[best] > 10 * scan.conservative_errors[best]
+    # ...and the crossing term covers it, at every cut.
+    assert scan.crossing_errors[best] > 0
+    assert np.all(errors <= scan.robust_errors + 1e-12)
+
+
+def test_multi_term_crossing_covers_every_cut():
+    circuit, _ = _twelve_qubits(0.3)
+    observable = _hamiltonian(12)
+    scan = _model(circuit, 2).telescopic_scan(observable)
+    assert scan.tail_fidelity.shape == (3, len(scan.values))
+    errors = np.abs(_exact_observable(circuit, observable, 12) - scan.values)
+    assert np.all(errors <= scan.robust_errors + 1e-12)
+
+
+def _exact_head_tail_bias(model, observable, max_bond_dimension):
+    """The scan, and at every position the true bias of its truncated tail
+    with the exact head a device would prepare: ``|<O> - <psi_m| O_m |psi_m>|``,
+    from the statevector of the light-cone rotations."""
+    nqubits = model.nqubits
+    tails = {}
+
+    def keep(position, operator, bias):
+        sites = model.tn_engine.operator_site_arrays(operator)
+        tails[position] = [np.array(site) for site in sites]
+
+    scan = telescopic_scan(model, observable, max_bond_dimension, on_tail=keep)
+    frame_pauli, sign = model.stab_engine.backpropagate(
+        observable=observable, clifford_circuit=model.clifford_circuit
+    )
+    rotations = model._dressed_rotations()
+    state = np.zeros(2**nqubits, dtype=complex)
+    state[0] = 1.0
+    heads = [state]
+    for index in scan.light_cone:
+        generator, angle = rotations[index]
+        state = np.cos(angle / 2) * state - 1j * np.sin(angle / 2) * (
+            pauli_matrix(generator) @ state
+        )
+        heads.append(state)
+    exact = sign * np.real(np.vdot(state, pauli_matrix(frame_pauli) @ state))
+
+    def tail_on(sites, psi):
+        # sites are (left, right, out, in); contract them into psi site by site.
+        tensor = psi.reshape(1, 1, 2, 2 ** (nqubits - 1))
+        for index, site in enumerate(sites):
+            tensor = np.einsum("bLiR,bsoi->sLoR", tensor, site)
+            bond, done, out, rest = tensor.shape
+            if index < nqubits - 1:
+                tensor = tensor.reshape(bond, done * out, 2, rest // 2)
+        return tensor.reshape(-1)
+
+    true = np.array(
+        [
+            abs(exact - sign * np.real(np.vdot(psi, tail_on(tails[m], psi))))
+            for m, psi in enumerate(heads)
+        ]
+    )
+    return scan, true
+
+
+def test_robust_tail_bias_is_the_tail_bias_with_an_exact_head():
+    np.random.seed(0)
+    circuit = HardwareEfficientBrickwork(nqubits=8, nlayers=3).circuit
+    model = _model(circuit, 2)
+    scan, true = _exact_head_tail_bias(model, "IIIZIIII", 2)
+    assert scan.tail_truncated.any()
+    assert np.all(scan.robust_tail_bias >= scan.tail_bias)
+    assert np.all(true <= scan.robust_tail_bias + 1e-12)
+
+
+def test_robust_tail_bias_covers_a_truncated_head():
+    # Before k*, the tail jumps are measured against a head that lost weight:
+    # the first-order tail bias misses the exact head's bias by orders of
+    # magnitude, the robust one covers it.
+    circuit, _ = _interleaved(10, layers=4)
+    observable = "IIIIIZIIII"
+    scan, true = _exact_head_tail_bias(_model(circuit, 2), observable, 2)
+    before = np.arange(len(true)) < scan.first_exact_position
+    assert np.any(true[before] > 10 * scan.tail_bias[before] + 1e-3)
+    assert np.all(true <= scan.robust_tail_bias + 1e-12)
+    # From k* on the tail is exact, and so is its bias.
+    assert np.all(scan.robust_tail_bias[~before] == 0)
+
+
+def test_recipe_rejects_a_split_whose_crossing_is_too_large():
+    # Interleaved truncations: the split with the smallest first-order
+    # estimate is far within epsilon by that estimate, and off by more than
+    # epsilon. The crossing term keeps the recipe from returning it.
+    circuit, observable = _interleaved(10)
+    model = _model(circuit, 2)
+    scan = model.telescopic_scan(observable)
+    exact = _exact(circuit, observable)
+    first_order = int(np.argmin(scan.conservative_errors))
+    epsilon = 5e-3
+    assert scan.conservative_errors[first_order] < 0.25 * epsilon
+    assert abs(exact - scan.values[first_order]) > epsilon
+    assert scan.robust_errors[first_order] > epsilon
+    result = model.recipe(observable, epsilon=epsilon, max_shots=None)
+    if result.verdict == "classical":
+        assert abs(exact - result.classical_expectation) <= epsilon
