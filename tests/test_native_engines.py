@@ -12,7 +12,7 @@ from qibo import Circuit, gates
 from qibo.quantum_info import meyer_wallach_entanglement
 from utils import (
     expectation_with_qibo,
-    monte_carlo_noisy_expectation,
+    monte_carlo_expectation_from_noise_model,
     small_entangled_circuit,
 )
 
@@ -62,10 +62,10 @@ def test_noisy_expectation_matches_quimb():
     ansatz = KickedIsing(nqubits=5)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
-    quimb = monte_carlo_noisy_expectation(
+    quimb = monte_carlo_expectation_from_noise_model(
         HSMPO(ansatz), observable, noise, n_samples=200, seed=9
     )
-    native = monte_carlo_noisy_expectation(
+    native = monte_carlo_expectation_from_noise_model(
         HSMPO(ansatz, tn_engine=NativeTensorNetworkEngine()),
         observable,
         noise,
@@ -100,10 +100,10 @@ def test_noise_with_native_stabilizers_matches_stim():
     ansatz = KickedIsing(nqubits=5)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
-    stim = monte_carlo_noisy_expectation(
+    stim = monte_carlo_expectation_from_noise_model(
         HSMPO(ansatz), observable, noise, n_samples=200, seed=9
     )
-    native = monte_carlo_noisy_expectation(
+    native = monte_carlo_expectation_from_noise_model(
         HSMPO(ansatz, stab_engine=NativeStabilizersEngine()),
         observable,
         noise,

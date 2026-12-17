@@ -14,7 +14,7 @@ import pathlib
 import numpy as np
 import pytest
 from qibo import gates
-from utils import monte_carlo_noisy_expectation, small_entangled_circuit
+from utils import monte_carlo_expectation_from_noise_model, small_entangled_circuit
 
 import mpstab
 from mpstab import HSMPO
@@ -172,10 +172,10 @@ def test_noisy_expectation(opaque_engine):
     reference, opaque = _pair(KickedIsing(nqubits=5), opaque_engine)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
-    expected = monte_carlo_noisy_expectation(
+    expected = monte_carlo_expectation_from_noise_model(
         reference, observable, noise, n_samples=100, seed=1
     )
-    result = monte_carlo_noisy_expectation(
+    result = monte_carlo_expectation_from_noise_model(
         opaque, observable, noise, n_samples=100, seed=1
     )
     assert result.mean == pytest.approx(expected.mean)

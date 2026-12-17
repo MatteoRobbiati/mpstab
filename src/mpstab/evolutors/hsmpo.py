@@ -27,7 +27,7 @@ from mpstab.models.ansatze import Ansatz, CircuitAnsatz
 from mpstab.models.noise.compile import compile_noise
 from mpstab.models.noise.mc_noise_estimator import (
     MonteCarloNoiseSampling,
-    noisy_expectation,
+    monte_carlo_expectation,
 )
 from mpstab.models.noise.noise_mpo import (
     NoiseMPO,
@@ -573,7 +573,7 @@ class HSMPO:
             ``return_error``. The full report of each method, with the
             statistical and truncation errors apart, comes from
             :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and
-            :func:`~mpstab.models.noise.mc_noise_estimator.noisy_expectation`.
+            :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.
 
         Example::
 
@@ -608,7 +608,7 @@ class HSMPO:
         if isinstance(method, NoiseMPO):
             result = noise_mpo_expectation(compiled, terms, split=method.split)
         elif isinstance(method, MonteCarloNoiseSampling):
-            result = noisy_expectation(
+            result = monte_carlo_expectation(
                 compiled,
                 terms,
                 n_samples=method.n_samples,

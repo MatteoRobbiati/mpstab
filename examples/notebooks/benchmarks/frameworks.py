@@ -44,7 +44,7 @@ from mpstab.gates import gate_angle, gate_generator
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
 from mpstab.models.noise.compile import compile_noise
 from mpstab.models.noise.events import CoherentRotation, PauliChannel
-from mpstab.models.noise.mc_noise_estimator import noisy_expectation
+from mpstab.models.noise.mc_noise_estimator import monte_carlo_expectation
 
 sys.path.append(str(Path(__file__).resolve().parents[2]))  # examples/
 from plotting import COLORS  # noqa: E402
@@ -182,7 +182,7 @@ def run_mpstab_noisy(
     hsmpo = HSMPO.rotations_only(circuit)
     hsmpo.max_bond_dimension = max_bond
     hsmpo.progress = False
-    result = noisy_expectation(
+    result = monte_carlo_expectation(
         compile_noise(hsmpo, events),
         observable,
         n_samples=n_samples,

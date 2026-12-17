@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 from qibo import Circuit, gates
-from utils import monte_carlo_noisy_expectation
+from utils import monte_carlo_expectation_from_noise_model
 
 from mpstab import HSMPO
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
@@ -53,7 +53,7 @@ def test_clifford_circuits_are_exact():
     observable = {"XXYX": 0.6, "ZIZI": -0.3}
     exact = _exact(noise, circuit, observable)
     hsmpo = HSMPO(circuit)
-    result = monte_carlo_noisy_expectation(
+    result = monte_carlo_expectation_from_noise_model(
         hsmpo, observable, noise, n_samples=500, seed=0
     )
     assert result.stratum_weights[2] == 0.0 and result.n_samples == 0
@@ -70,7 +70,7 @@ def test_control_variates_are_unbiased_and_reduce_variance(seed):
         .add(PauliError({"ZZ": 0.01}), gates.CZ)
     )
     exact = _exact(noise, ansatz.circuit, OBSERVABLE)
-    result = monte_carlo_noisy_expectation(
+    result = monte_carlo_expectation_from_noise_model(
         HSMPO(ansatz), OBSERVABLE, noise, n_samples=400, seed=seed
     )
     # The sampled stratum matters, even after folding the observable-only faults.
@@ -99,10 +99,10 @@ def test_parallel_evaluation_matches_serial():
     ansatz = _kicked_ising()
     noise = NoiseModel().add(AmplitudeDampingError(0.02)).add(DepolarizingError(0.01))
     hsmpo = HSMPO(ansatz)
-    serial = monte_carlo_noisy_expectation(
+    serial = monte_carlo_expectation_from_noise_model(
         hsmpo, OBSERVABLE, noise, n_samples=200, seed=2
     )
-    parallel = monte_carlo_noisy_expectation(
+    parallel = monte_carlo_expectation_from_noise_model(
         hsmpo, OBSERVABLE, noise, n_samples=200, seed=2, n_workers=2
     )
     assert parallel.mean == pytest.approx(serial.mean, abs=1e-13)

@@ -18,7 +18,7 @@ import pickle
 import numpy as np
 import pytest
 from qibo import Circuit, gates
-from utils import monte_carlo_noisy_expectation, small_entangled_circuit
+from utils import monte_carlo_expectation_from_noise_model, small_entangled_circuit
 
 from mpstab import HQSMPO, HSMPO
 from mpstab.engines import CuTensorNetEngine, QuimbEngine, SiteMPO, SiteMPS
@@ -357,11 +357,11 @@ def test_noisy_expectation_on_spawned_workers():
         ansatz, functools.partial(CuTensorNetEngine, cuquantum=_NUMPY_CUQUANTUM)
     )
     noise = NoiseModel().add(DepolarizingError(0.05))
-    expected = monte_carlo_noisy_expectation(
+    expected = monte_carlo_expectation_from_noise_model(
         reference, "ZZZZ", noise, n_samples=20, seed=2
     )
     assert expected.n_patterns > 1  # so there is work to split across workers
-    result = monte_carlo_noisy_expectation(
+    result = monte_carlo_expectation_from_noise_model(
         model, "ZZZZ", noise, n_samples=20, seed=2, n_workers=2
     )
     assert result.mean == pytest.approx(expected.mean, abs=1e-10)

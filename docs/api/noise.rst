@@ -183,7 +183,7 @@ chosen method. The steps are available on their own.
    :members: noise_mpo_expectation, noise_gradient
 
 .. automodule:: mpstab.models.noise.mc_noise_estimator
-   :members: noisy_expectation
+   :members: monte_carlo_expectation
 
 The :doc:`../tutorials/noise` tutorial compares these values against an exact
 density-matrix simulation.

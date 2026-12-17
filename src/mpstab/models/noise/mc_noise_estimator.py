@@ -91,7 +91,8 @@ class MonteCarloNoiseSampling:
 @dataclass
 class NoisyExpectation:
     """
-    Result of :meth:`~mpstab.HSMPO.noisy_expectation`.
+    Full result of :func:`monte_carlo_expectation` and of
+    :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation`.
 
     Attributes:
         mean: the noisy expectation value.
@@ -151,7 +152,7 @@ class NoisyExpectation:
         return float(np.hypot(self.stderr, self.truncation_error))
 
 
-def noisy_expectation(
+def monte_carlo_expectation(
     compiled: CompiledNoise,
     observable: Observable,
     n_samples: int = 1000,
@@ -211,7 +212,7 @@ def noisy_expectation(
         from qibo import Circuit, gates
         from mpstab import HSMPO
         from mpstab.models.noise.compile import compile_noise
-        from mpstab.models.noise.mc_noise_estimator import noisy_expectation
+        from mpstab.models.noise.mc_noise_estimator import monte_carlo_expectation
         from mpstab.models.noise.events import PauliChannel
 
         circuit = Circuit(2)
@@ -222,7 +223,7 @@ def noisy_expectation(
             for g in range(2)
         ]
         compiled = compile_noise(HSMPO(circuit), events)
-        result = noisy_expectation(
+        result = monte_carlo_expectation(
             compiled=compiled,
             observable="ZZ",
             n_samples=200,  # realizations with two or more faults
