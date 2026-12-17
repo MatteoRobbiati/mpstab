@@ -459,7 +459,7 @@ def telescopic_scan(
         )
     generators = [generator for generator, _ in rotations]
     cones = [
-        set(int(k) for k in pauli_light_cone(generators, [pauli], model.nqubits))
+        {int(k) for k in pauli_light_cone(generators, [pauli], model.nqubits)}
         for pauli in frame_paulis
     ]
     light_cone = tuple(sorted(set().union(*cones)))
