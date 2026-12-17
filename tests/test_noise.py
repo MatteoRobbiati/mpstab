@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import stim
 from qibo import Circuit, gates
+from scipy import sparse
 from utils import monte_carlo_expectation_from_noise_model
 
 import mpstab.models.noise
@@ -31,7 +32,7 @@ from mpstab.models.noise import (
     StatePreparationError,
     ThermalRelaxationError,
 )
-from mpstab.models.noise.compile import CompiledNoise, compile_noise
+from mpstab.models.noise.compile import CompiledNoise, _PauliSet, compile_noise
 from mpstab.models.noise.events import (
     CoherentRotation,
     KrausChannel,
@@ -46,7 +47,7 @@ from mpstab.models.noise.mc_noise_estimator import (
 )
 from mpstab.models.noise.model import _depth, _moments, _qibo_gate
 from mpstab.models.noise.noise_mpo import noise_gradient, noise_mpo_expectation
-from mpstab.pauli import anticommutation, pauli_light_cone, pauli_matrix
+from mpstab.pauli import _symplectic, anticommutation, pauli_light_cone, pauli_matrix
 
 OBSERVABLE = {"ZZIII": 0.7, "IXIXI": -0.4, "IIYZI": 0.3}
 
@@ -742,6 +743,36 @@ def test_bulk_value_does_not_depend_on_the_chain_length():
         for gradient in (short_gradient, long_gradient)
     )
     assert np.allclose(long_derivatives, short_derivatives, atol=1e-10)
+
+
+@pytest.mark.parametrize("nqubits", [8, 100])
+def test_pauli_set_anticommutation(nqubits):
+    # The cone search keeps a set of Pauli strings and asks which new strings
+    # anticommute with any of them. From 64 qubits on, _symplectic gives
+    # sparse matrices, which the set must take like dense ones.
+    def strings(*placed):
+        labels = []
+        for letters, first in placed:
+            label = ["I"] * nqubits
+            label[first : first + len(letters)] = letters
+            labels.append("".join(label))
+        return _symplectic(labels, nqubits)
+
+    probes = strings(("Z", 3), ("X", 3), ("ZZ", 3), ("X", 6))
+    assert sparse.issparse(probes[0]) == (nqubits >= 64)
+    pauli_set = _PauliSet(nqubits)
+    assert pauli_set.anticommutes(*probes).tolist() == [False] * 4
+    # The identity is dropped, so the set stays empty.
+    pauli_set.add(*_symplectic(["I" * nqubits], nqubits))
+    assert pauli_set.size == 0
+    pauli_set.add(*strings(("X", 3)))
+    assert pauli_set.anticommutes(*probes).tolist() == [True, False, True, False]
+    # Enough strings to grow the storage past its first 16 rows.
+    pauli_set.add(*strings(*[("Y", 7)] * 20))
+    assert pauli_set.size == 21
+    assert pauli_set.anticommutes(*probes).tolist() == [True, False, True, False]
+    no_strings = (np.zeros((0, nqubits)), np.zeros((0, nqubits)))
+    assert pauli_set.anticommutes(*no_strings).shape == (0,)
 
 
 def test_random_two_qubit_kraus_matches_density_matrix():
