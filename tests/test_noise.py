@@ -41,7 +41,7 @@ from mpstab.models.noise.events import (
 from mpstab.models.noise.mc_noise_estimator import (
     PILOT_SAMPLES,
     _ControlVariates,
-    _strata,
+    _stratum_weights,
     monte_carlo_expectation,
 )
 from mpstab.models.noise.model import _depth, _moments, _qibo_gate
@@ -1070,7 +1070,9 @@ def test_folding_after_the_last_rotation_is_exact():
     assert result.n_samples == 0
     exact = _events_exact(circuit, events, OBSERVABLE)
     assert result.mean == pytest.approx(exact, abs=1e-10)
-    assert _strata(compiled)[-1][2] > 0  # there was something to sample
+    assert (
+        _stratum_weights(compiled).stratum_weights[2] > 0
+    )  # there was something to sample
 
 
 @pytest.mark.parametrize("ordering", ["fault_first", "damping_first"])
@@ -1205,7 +1207,7 @@ def test_control_variate_sums_match_enumeration():
             r = fault_values[i] / v0 if i >= 0 else coherence_values[-1 - i] / v0
             ratio *= np.conj(r) if swapped else r
         expected[1] += weight * v0 * ratio
-    np.testing.assert_allclose(models.expected, expected.real, atol=1e-14)
+    np.testing.assert_allclose(models.expected_control_means, expected.real, atol=1e-14)
     assert np.abs(expected.imag).max() < 1e-14
 
 

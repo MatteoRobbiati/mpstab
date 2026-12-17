@@ -38,7 +38,7 @@ import numpy as np
 
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.noise.compile import CompiledNoise
-from mpstab.models.noise.mc_noise_estimator import NoisyExpectation, _strata
+from mpstab.models.noise.mc_noise_estimator import NoisyExpectation, _stratum_weights
 
 
 @dataclass(frozen=True)
@@ -151,7 +151,7 @@ def noise_mpo_expectation(
         stderr=0.0,
         n_patterns=0,
         fidelities=np.zeros(0),
-        stratum_weights=_strata(mpo_passes.compiled)[-1],
+        stratum_weights=_stratum_weights(mpo_passes.compiled).stratum_weights,
         n_samples=0,
         operator_bond=mpo_passes.largest_bond_dimension,
         operator_fidelity=operator_fidelity,
