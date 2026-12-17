@@ -317,7 +317,7 @@
     <span class="n">minimize_expectation_dmrg</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.gates</span><span class="w"> </span><span class="kn">import</span> <span class="n">gate_angle</span><span class="p">,</span> <span class="n">gate_generator</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">pauli_terms</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.hamiltonians</span><span class="w"> </span><span class="kn">import</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">Observables</span><span class="p">,</span> <span class="n">observable_list</span><span class="p">,</span> <span class="n">pauli_terms</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.ansatze</span><span class="w"> </span><span class="kn">import</span> <span class="n">Ansatz</span><span class="p">,</span> <span class="n">CircuitAnsatz</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.compile</span><span class="w"> </span><span class="kn">import</span> <span class="n">compile_noise</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.mc_noise_estimator</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -720,7 +720,7 @@
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.expectation">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">expectation</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
+        <span class="n">observable</span><span class="p">:</span> <span class="n">Observables</span><span class="p">,</span>
         <span class="n">return_fidelity</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="p">):</span>
@@ -730,8 +730,17 @@
 <span class="sd">        :meth:`minimize_expectation` left once it has run.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            observable: a Pauli string or any other format</span>
-<span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
+<span class="sd">            observable: what to measure, in one of three forms</span>
+<span class="sd">                (:mod:`mpstab.hamiltonians`):</span>
+
+<span class="sd">                - a Pauli string, such as ``&quot;ZZII&quot;``, for ``&lt;ZZII&gt;``;</span>
+<span class="sd">                - a ``{pauli_string: coefficient}`` dict or a qibo</span>
+<span class="sd">                  ``SymbolicHamiltonian``, for the weighted sum of its terms:</span>
+<span class="sd">                  ``{&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}`` gives</span>
+<span class="sd">                  ``0.5 &lt;ZZII&gt; - &lt;IXXI&gt;``;</span>
+<span class="sd">                - a list of observables, each in one of the two forms above,</span>
+<span class="sd">                  such as ``[&quot;ZZII&quot;, &quot;IXXI&quot;, {&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}]``,</span>
+<span class="sd">                  for one value per entry.</span>
 <span class="sd">            return_fidelity: also return the MPS&#39;s squared norm, which truncation</span>
 <span class="sd">                pushes below 1.</span>
 <span class="sd">            light_cone: on the circuit&#39;s state, evolve a fresh MPS through only</span>
@@ -741,32 +750,71 @@
 <span class="sd">                also spares the other rotations&#39; truncation error. Without it,</span>
 <span class="sd">                or once :meth:`minimize_expectation` has replaced the state,</span>
 <span class="sd">                the cached MPS is measured.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The expectation value, or ``(value, fidelity)`` with</span>
+<span class="sd">            ``return_fidelity``. For a list, an array with one value per</span>
+<span class="sd">            entry, in order, or ``(values, fidelities)``, two such arrays.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: for an empty list, or a list with an entry that is</span>
+<span class="sd">                not one observable.</span>
+
+<span class="sd">        Example::</span>
+
+<span class="sd">            from mpstab import HSMPO</span>
+<span class="sd">            from mpstab.models.ansatze import KickedIsing</span>
+
+<span class="sd">            hsmpo = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))</span>
+
+<span class="sd">            # A Pauli string: one value.</span>
+<span class="sd">            value = hsmpo.expectation(observable=&quot;ZZII&quot;)</span>
+
+<span class="sd">            # A dict: one value, 0.5 &lt;ZZII&gt; - &lt;IXXI&gt;.</span>
+<span class="sd">            value = hsmpo.expectation(observable={&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0})</span>
+
+<span class="sd">            # A list: one value per entry, in order.</span>
+<span class="sd">            values = hsmpo.expectation(</span>
+<span class="sd">                observable=[&quot;ZZII&quot;, &quot;IXXI&quot;, {&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}]</span>
+<span class="sd">            )</span>
+<span class="sd">            print(values)  # [&lt;ZZII&gt;, &lt;IXXI&gt;, 0.5 &lt;ZZII&gt; - &lt;IXXI&gt;]</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">observables</span><span class="p">,</span> <span class="n">several</span> <span class="o">=</span> <span class="n">observable_list</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
+        <span class="n">results</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_one_expectation</span><span class="p">(</span><span class="n">one_observable</span><span class="p">,</span> <span class="n">return_fidelity</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">one_observable</span> <span class="ow">in</span> <span class="n">observables</span>
+        <span class="p">]</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">_one_or_array</span><span class="p">([</span><span class="n">value</span> <span class="k">for</span> <span class="n">value</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">results</span><span class="p">],</span> <span class="n">several</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">return_fidelity</span><span class="p">:</span>
+            <span class="n">fidelities</span> <span class="o">=</span> <span class="p">[</span><span class="n">fidelity</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">fidelity</span> <span class="ow">in</span> <span class="n">results</span><span class="p">]</span>
+            <span class="k">return</span> <span class="n">values</span><span class="p">,</span> <span class="n">_one_or_array</span><span class="p">(</span><span class="n">fidelities</span><span class="p">,</span> <span class="n">several</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">values</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_one_expectation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">observable</span><span class="p">,</span> <span class="n">return_fidelity</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span> <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        :meth:`expectation` of one observable, as ``(value, fidelity)``, with</span>
+<span class="sd">        the fidelity ``None`` unless ``return_fidelity``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="n">light_cone</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;_state_replaced&quot;</span><span class="p">):</span>
-            <span class="n">expval</span><span class="p">,</span> <span class="n">mps</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_light_cone_expectation</span><span class="p">(</span>
+            <span class="n">value</span><span class="p">,</span> <span class="n">mps</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_light_cone_expectation</span><span class="p">(</span>
                 <span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_frames</span><span class="p">()</span>
             <span class="p">)</span>
-            <span class="k">if</span> <span class="n">return_fidelity</span><span class="p">:</span>
-                <span class="k">return</span> <span class="n">expval</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">mps</span><span class="p">)</span>
-            <span class="k">return</span> <span class="n">expval</span>
-        <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-        <span class="n">backpropagated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span>
-            <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span>
-        <span class="p">)</span>
-        <span class="n">expval</span> <span class="o">=</span> <span class="n">constant</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_evaluate_terms</span><span class="p">(</span>
-            <span class="n">terms</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">original_circuit_mps</span>
-        <span class="p">)</span>
-
-        <span class="k">if</span> <span class="n">return_fidelity</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">expval</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">original_circuit_mps</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">expval</span></div>
-
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+            <span class="n">backpropagated</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stab_engine</span><span class="o">.</span><span class="n">backpropagate_many</span><span class="p">(</span>
+                <span class="n">terms</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">clifford_circuit</span>
+            <span class="p">)</span>
+            <span class="n">mps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">original_circuit_mps</span>
+            <span class="n">value</span> <span class="o">=</span> <span class="n">constant</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_evaluate_terms</span><span class="p">(</span><span class="n">terms</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">,</span> <span class="n">mps</span><span class="p">)</span>
+        <span class="n">fidelity</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">tn_engine</span><span class="o">.</span><span class="n">squared_norm</span><span class="p">(</span><span class="n">mps</span><span class="p">)</span> <span class="k">if</span> <span class="n">return_fidelity</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="n">value</span><span class="p">,</span> <span class="n">fidelity</span>
 
 <div class="viewcode-block" id="HSMPO.gradient">
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.gradient">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">gradient</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
+        <span class="n">observable</span><span class="p">:</span> <span class="n">Observables</span><span class="p">,</span>
         <span class="n">parameters</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">light_cone</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
         <span class="n">method</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;adjoint&quot;</span><span class="p">,</span>
@@ -784,8 +832,12 @@
 <span class="sd">        reports the rotations applied and the truncation fidelities.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            observable: a Pauli string or any other format</span>
-<span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
+<span class="sd">            observable: what to differentiate, in one of three forms</span>
+<span class="sd">                (:mod:`mpstab.hamiltonians`): a Pauli string such as</span>
+<span class="sd">                ``&quot;ZZII&quot;``; a ``{pauli_string: coefficient}`` dict or a qibo</span>
+<span class="sd">                ``SymbolicHamiltonian``, for its weighted sum; or a list of</span>
+<span class="sd">                them, such as ``[&quot;ZZII&quot;, {&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}]``, for one</span>
+<span class="sd">                gradient per entry.</span>
 <span class="sd">            parameters: indices into :meth:`get_parameters` to differentiate,</span>
 <span class="sd">                all of them by default.</span>
 <span class="sd">            light_cone: drop the rotations that cannot affect the observable</span>
@@ -812,60 +864,68 @@
 
 <span class="sd">        Returns:</span>
 <span class="sd">            One derivative per requested parameter, or ``(value, gradient)``</span>
-<span class="sd">            with ``return_value``.</span>
+<span class="sd">            with ``return_value``. For a list, an array of shape</span>
+<span class="sd">            ``(number of observables, number of parameters)``, one row per</span>
+<span class="sd">            entry, and the values as an array.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: if a requested parameter&#39;s gate sits at a Clifford</span>
 <span class="sd">                angle, so that it was absorbed into the tableau and has no</span>
-<span class="sd">                rotation to differentiate.</span>
+<span class="sd">                rotation to differentiate; for an empty list, or a list with</span>
+<span class="sd">                an entry that is not one observable.</span>
+
+<span class="sd">        Example::</span>
+
+<span class="sd">            from mpstab import HSMPO</span>
+<span class="sd">            from mpstab.models.ansatze import HardwareEfficient</span>
+
+<span class="sd">            hsmpo = HSMPO(HardwareEfficient(nqubits=4, nlayers=2))</span>
+
+<span class="sd">            # A Pauli string: one derivative per parameter.</span>
+<span class="sd">            gradient = hsmpo.gradient(observable=&quot;ZZII&quot;)</span>
+
+<span class="sd">            # A dict: the gradient of 0.5 &lt;ZZII&gt; - &lt;IXXI&gt;.</span>
+<span class="sd">            gradient = hsmpo.gradient(observable={&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0})</span>
+
+<span class="sd">            # A list: one row per entry.</span>
+<span class="sd">            values, gradients = hsmpo.gradient(</span>
+<span class="sd">                observable=[&quot;ZZII&quot;, {&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}], return_value=True</span>
+<span class="sd">            )</span>
+<span class="sd">            print(values.shape, gradients.shape)  # (2,) (2, hsmpo.nparams)</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="n">analytic_gradient</span><span class="p">(</span>
-            <span class="bp">self</span><span class="p">,</span>
-            <span class="n">observable</span><span class="p">,</span>
-            <span class="n">parameters</span><span class="p">,</span>
-            <span class="n">light_cone</span><span class="p">,</span>
-            <span class="n">method</span><span class="p">,</span>
-            <span class="n">costate_bond</span><span class="p">,</span>
-            <span class="n">groups</span><span class="p">,</span>
-            <span class="n">n_workers</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="n">observables</span><span class="p">,</span> <span class="n">several</span> <span class="o">=</span> <span class="n">observable_list</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
+        <span class="n">results</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">analytic_gradient</span><span class="p">(</span>
+                <span class="bp">self</span><span class="p">,</span>
+                <span class="n">one_observable</span><span class="p">,</span>
+                <span class="n">parameters</span><span class="p">,</span>
+                <span class="n">light_cone</span><span class="p">,</span>
+                <span class="n">method</span><span class="p">,</span>
+                <span class="n">costate_bond</span><span class="p">,</span>
+                <span class="n">groups</span><span class="p">,</span>
+                <span class="n">n_workers</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="k">for</span> <span class="n">one_observable</span> <span class="ow">in</span> <span class="n">observables</span>
+        <span class="p">]</span>
+        <span class="n">gradients</span> <span class="o">=</span> <span class="n">_one_or_array</span><span class="p">([</span><span class="n">result</span><span class="o">.</span><span class="n">values</span> <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">],</span> <span class="n">several</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">return_value</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">value</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">values</span>
-        <span class="k">return</span> <span class="n">result</span><span class="o">.</span><span class="n">values</span></div>
+            <span class="n">values</span> <span class="o">=</span> <span class="n">_one_or_array</span><span class="p">([</span><span class="n">result</span><span class="o">.</span><span class="n">value</span> <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">],</span> <span class="n">several</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">values</span><span class="p">,</span> <span class="n">gradients</span>
+        <span class="k">return</span> <span class="n">gradients</span></div>
 
 
 <div class="viewcode-block" id="HSMPO.noisy_expectation">
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.noisy_expectation">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">noisy_expectation</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">noise</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">observable</span><span class="p">:</span> <span class="n">Observables</span><span class="p">,</span>
+        <span class="n">noise</span><span class="p">,</span>
         <span class="n">method</span><span class="p">:</span> <span class="n">NoiseMPO</span> <span class="o">|</span> <span class="n">MonteCarloNoiseSampling</span> <span class="o">=</span> <span class="n">NoiseMPO</span><span class="p">(),</span>
         <span class="n">return_error</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-        <span class="n">observables</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Expectation value of ``observable`` on the circuit with ``noise``, the</span>
 <span class="sd">        noisy counterpart of :meth:`expectation`.</span>
-
-<span class="sd">        Give either ``observable``, for one value, or ``observables``, for one</span>
-<span class="sd">        value per Pauli string:</span>
-
-<span class="sd">        - ``observable=&quot;ZZII&quot;``: the value ``&lt;ZZII&gt;``.</span>
-<span class="sd">        - ``observable={&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}``: the value of the single</span>
-<span class="sd">          observable ``0.5 ZZII - IXXI``. A list of Pauli strings or a qibo</span>
-<span class="sd">          ``SymbolicHamiltonian`` is one observable too, the sum of its</span>
-<span class="sd">          terms.</span>
-<span class="sd">        - ``observables=[&quot;ZZII&quot;, &quot;IXXI&quot;]``: an array of two values,</span>
-<span class="sd">          ``&lt;ZZII&gt;`` and ``&lt;IXXI&gt;``, in this order. With</span>
-<span class="sd">          :class:`~mpstab.models.noise.NoiseMPO` the Pauli strings share the</span>
-<span class="sd">          compilation of the noise and, for ``split &gt; 0``, the density matrix</span>
-<span class="sd">          (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):</span>
-<span class="sd">          for many Pauli strings of one circuit, ``split=1``, one density</span>
-<span class="sd">          matrix for all of them, is the cheap choice, if its</span>
-<span class="sd">          ``truncation_error`` is small enough.</span>
-<span class="sd">          :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes them</span>
-<span class="sd">          one by one.</span>
 
 <span class="sd">        Two methods, each with its own options:</span>
 
@@ -891,8 +951,26 @@
 <span class="sd">        terms.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            observable: one observable, in any format</span>
-<span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
+<span class="sd">            observable: what to measure, in one of three forms</span>
+<span class="sd">                (:mod:`mpstab.hamiltonians`):</span>
+
+<span class="sd">                - a Pauli string, such as ``&quot;ZZII&quot;``, for ``&lt;ZZII&gt;``;</span>
+<span class="sd">                - a ``{pauli_string: coefficient}`` dict or a qibo</span>
+<span class="sd">                  ``SymbolicHamiltonian``, for the weighted sum of its terms:</span>
+<span class="sd">                  ``{&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}`` gives</span>
+<span class="sd">                  ``0.5 &lt;ZZII&gt; - &lt;IXXI&gt;``;</span>
+<span class="sd">                - a list of observables, each in one of the two forms above,</span>
+<span class="sd">                  such as ``[&quot;ZZII&quot;, &quot;IXXI&quot;, {&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}]``,</span>
+<span class="sd">                  for one value per entry. With</span>
+<span class="sd">                  :class:`~mpstab.models.noise.NoiseMPO` they share the</span>
+<span class="sd">                  compilation of the noise and, for ``split &gt; 0``, the density</span>
+<span class="sd">                  matrix</span>
+<span class="sd">                  (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):</span>
+<span class="sd">                  for many observables of one circuit, ``split=1``, one</span>
+<span class="sd">                  density matrix for all of them, is the cheap choice, if its</span>
+<span class="sd">                  ``truncation_error`` is small enough.</span>
+<span class="sd">                  :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes</span>
+<span class="sd">                  them one by one.</span>
 <span class="sd">            noise: a :class:`~mpstab.models.noise.NoiseModel`.</span>
 <span class="sd">            method: :class:`~mpstab.models.noise.NoiseMPO` or</span>
 <span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, with</span>
@@ -901,22 +979,19 @@
 <span class="sd">                truncation error of the MPOs and, with</span>
 <span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, the</span>
 <span class="sd">                statistical standard error, in quadrature.</span>
-<span class="sd">            observables: instead of ``observable``, a list of Pauli strings,</span>
-<span class="sd">                such as ``[&quot;ZIII&quot;, &quot;ZZII&quot;, &quot;IXXI&quot;]``.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            The noisy expectation value, or ``(value, error)`` with</span>
-<span class="sd">            ``return_error``. With ``observables``, a NumPy array with one</span>
-<span class="sd">            value per Pauli string, in order, or ``(values, errors)``, two</span>
-<span class="sd">            such arrays. The full report of each method, with the</span>
-<span class="sd">            statistical and truncation errors apart, comes from</span>
+<span class="sd">            ``return_error``. For a list, an array with one value per entry,</span>
+<span class="sd">            in order, or ``(values, errors)``, two such arrays. The full</span>
+<span class="sd">            report of each method, with the statistical and truncation errors</span>
+<span class="sd">            apart, comes from</span>
 <span class="sd">            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations` and</span>
 <span class="sd">            :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            ValueError: unless exactly one of ``observable`` and</span>
-<span class="sd">                ``observables`` is given, if ``noise`` is missing, or if</span>
-<span class="sd">                ``observables`` is not a non-empty list of Pauli strings.</span>
+<span class="sd">            ValueError: for an empty list, or a list with an entry that is</span>
+<span class="sd">                not one observable.</span>
 <span class="sd">            TypeError: if ``method`` is neither</span>
 <span class="sd">                :class:`~mpstab.models.noise.NoiseMPO` nor</span>
 <span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`.</span>
@@ -936,16 +1011,11 @@
 <span class="sd">            hsmpo = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))</span>
 <span class="sd">            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)</span>
 
-<span class="sd">            # One Pauli string: one value.</span>
+<span class="sd">            # A Pauli string: one value.</span>
 <span class="sd">            value = hsmpo.noisy_expectation(observable=&quot;ZIIZ&quot;, noise=noise_model)</span>
 
-<span class="sd">            # One observable, a sum of Pauli strings: still one value,</span>
-<span class="sd">            # 0.5 &lt;ZIIZ&gt; - &lt;IXXI&gt;.</span>
-<span class="sd">            value = hsmpo.noisy_expectation(</span>
-<span class="sd">                observable={&quot;ZIIZ&quot;: 0.5, &quot;IXXI&quot;: -1.0}, noise=noise_model</span>
-<span class="sd">            )</span>
-
-<span class="sd">            # The same value by Monte Carlo sampling, with its error.</span>
+<span class="sd">            # A dict: one value, 0.5 &lt;ZIIZ&gt; - &lt;IXXI&gt;, here by Monte Carlo</span>
+<span class="sd">            # sampling, with its error.</span>
 <span class="sd">            value, error = hsmpo.noisy_expectation(</span>
 <span class="sd">                observable={&quot;ZIIZ&quot;: 0.5, &quot;IXXI&quot;: -1.0},</span>
 <span class="sd">                noise=noise_model,</span>
@@ -953,25 +1023,29 @@
 <span class="sd">                return_error=True,</span>
 <span class="sd">            )</span>
 
-<span class="sd">            # Many Pauli strings: one value per string, in order, here from</span>
-<span class="sd">            # one density matrix for all of them.</span>
+<span class="sd">            # A list: one value and one error per entry, here from one</span>
+<span class="sd">            # density matrix for all of them.</span>
 <span class="sd">            values, errors = hsmpo.noisy_expectation(</span>
-<span class="sd">                observables=[&quot;ZIII&quot;, &quot;ZZII&quot;, &quot;IXXI&quot;],</span>
+<span class="sd">                observable=[&quot;ZIII&quot;, &quot;ZZII&quot;, {&quot;ZIIZ&quot;: 0.5, &quot;IXXI&quot;: -1.0}],</span>
 <span class="sd">                noise=noise_model,</span>
 <span class="sd">                method=NoiseMPO(split=1.0),</span>
 <span class="sd">                return_error=True,</span>
 <span class="sd">            )</span>
-<span class="sd">            print(values)  # [&lt;ZIII&gt;, &lt;ZZII&gt;, &lt;IXXI&gt;]</span>
+<span class="sd">            print(values)  # [&lt;ZIII&gt;, &lt;ZZII&gt;, 0.5 &lt;ZIIZ&gt; - &lt;IXXI&gt;]</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">&quot;noisy_expectation places the noise on the circuit&#39;s gates, so it &quot;</span>
                 <span class="s2">&quot;needs clifford_frame=&#39;full&#39;.&quot;</span>
             <span class="p">)</span>
-        <span class="n">observable_list</span> <span class="o">=</span> <span class="n">_one_or_many_observables</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">noise</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="p">(</span><span class="n">NoiseMPO</span><span class="p">,</span> <span class="n">MonteCarloNoiseSampling</span><span class="p">)):</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;method=</span><span class="si">{</span><span class="n">method</span><span class="si">!r}</span><span class="s2">: use NoiseMPO(...) or MonteCarloNoiseSampling(...).&quot;</span>
+            <span class="p">)</span>
+        <span class="n">observables</span><span class="p">,</span> <span class="n">several</span> <span class="o">=</span> <span class="n">observable_list</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
         <span class="n">readout_observables</span> <span class="o">=</span> <span class="p">[</span>
             <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">one_observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">one_observable</span> <span class="ow">in</span> <span class="n">observable_list</span>
+            <span class="k">for</span> <span class="n">one_observable</span> <span class="ow">in</span> <span class="n">observables</span>
         <span class="p">]</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="n">compile_noise</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">noise</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">))</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">NoiseMPO</span><span class="p">):</span>
@@ -981,7 +1055,7 @@
                 <span class="n">split</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">split</span><span class="p">,</span>
                 <span class="n">error_estimate</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">error_estimate</span><span class="p">,</span>
             <span class="p">)</span>
-        <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">MonteCarloNoiseSampling</span><span class="p">):</span>
+        <span class="k">else</span><span class="p">:</span>
             <span class="n">results</span> <span class="o">=</span> <span class="p">[</span>
                 <span class="n">monte_carlo_expectation</span><span class="p">(</span>
                     <span class="n">compiled</span><span class="p">,</span>
@@ -993,21 +1067,14 @@
                 <span class="p">)</span>
                 <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">terms</span> <span class="ow">in</span> <span class="n">readout_observables</span>
             <span class="p">]</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;method=</span><span class="si">{</span><span class="n">method</span><span class="si">!r}</span><span class="s2">: use NoiseMPO(...) or MonteCarloNoiseSampling(...).&quot;</span>
-            <span class="p">)</span>
-        <span class="n">values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
-            <span class="p">[</span>
-                <span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span>
-                <span class="k">for</span> <span class="n">result</span><span class="p">,</span> <span class="p">(</span><span class="n">constant</span><span class="p">,</span> <span class="n">_</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="n">readout_observables</span><span class="p">)</span>
-            <span class="p">]</span>
-        <span class="p">)</span>
-        <span class="n">errors</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">result</span><span class="o">.</span><span class="n">total_error</span> <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">])</span>
-        <span class="k">if</span> <span class="n">observables</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">values</span><span class="p">,</span> <span class="n">errors</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">values</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span> <span class="nb">float</span><span class="p">(</span><span class="n">errors</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span>
+            <span class="k">for</span> <span class="n">result</span><span class="p">,</span> <span class="p">(</span><span class="n">constant</span><span class="p">,</span> <span class="n">_</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">results</span><span class="p">,</span> <span class="n">readout_observables</span><span class="p">)</span>
+        <span class="p">]</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">_one_or_array</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">several</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">return_error</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">values</span><span class="p">,</span> <span class="n">errors</span>
+            <span class="n">errors</span> <span class="o">=</span> <span class="p">[</span><span class="n">result</span><span class="o">.</span><span class="n">total_error</span> <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">]</span>
+            <span class="k">return</span> <span class="n">values</span><span class="p">,</span> <span class="n">_one_or_array</span><span class="p">(</span><span class="n">errors</span><span class="p">,</span> <span class="n">several</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">values</span></div>
 
 
@@ -1015,11 +1082,10 @@
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.noisy_gradient">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">noisy_gradient</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-        <span class="n">noise</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">observable</span><span class="p">:</span> <span class="n">Observables</span><span class="p">,</span>
+        <span class="n">noise</span><span class="p">,</span>
         <span class="n">return_term_values</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">return_value</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-        <span class="n">observables</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Gradient of :meth:`noisy_expectation` with respect to every gate angle</span>
@@ -1031,44 +1097,40 @@
 <span class="sd">        the observable, both as MPOs capped at :attr:`max_bond_dimension`</span>
 <span class="sd">        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`).</span>
 
-<span class="sd">        Give either ``observable``, for one gradient, or ``observables``, for</span>
-<span class="sd">        one gradient per Pauli string:</span>
-
-<span class="sd">        - ``observable=&quot;ZZII&quot;``: the gradient of ``&lt;ZZII&gt;``.</span>
-<span class="sd">        - ``observable={&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}``: the gradient of the</span>
-<span class="sd">          single observable ``0.5 ZZII - IXXI``. A list of Pauli strings or a</span>
-<span class="sd">          qibo ``SymbolicHamiltonian`` is one observable too, the sum of its</span>
-<span class="sd">          terms.</span>
-<span class="sd">        - ``observables=[&quot;ZZII&quot;, &quot;IXXI&quot;]``: a list of two gradients, of</span>
-<span class="sd">          ``&lt;ZZII&gt;`` and of ``&lt;IXXI&gt;``, in this order. The Pauli strings share</span>
-<span class="sd">          the forward pass and each has its own backward pass, which is</span>
-<span class="sd">          cheaper than one call per string.</span>
-
 <span class="sd">        Args:</span>
-<span class="sd">            observable: one observable, in any format</span>
-<span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
+<span class="sd">            observable: what to differentiate, in one of three forms</span>
+<span class="sd">                (:mod:`mpstab.hamiltonians`):</span>
+
+<span class="sd">                - a Pauli string, such as ``&quot;ZZII&quot;``, for the gradient of</span>
+<span class="sd">                  ``&lt;ZZII&gt;``;</span>
+<span class="sd">                - a ``{pauli_string: coefficient}`` dict or a qibo</span>
+<span class="sd">                  ``SymbolicHamiltonian``, for the gradient of the weighted sum</span>
+<span class="sd">                  of its terms;</span>
+<span class="sd">                - a list of observables, each in one of the two forms above,</span>
+<span class="sd">                  such as ``[&quot;ZZII&quot;, {&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}]``, for one</span>
+<span class="sd">                  gradient per entry. They share the forward pass and each has</span>
+<span class="sd">                  its own backward pass, which is cheaper than one call per</span>
+<span class="sd">                  observable.</span>
 <span class="sd">            noise: a :class:`~mpstab.models.noise.NoiseModel`.</span>
 <span class="sd">            return_term_values: also give the noisy value of each Pauli term</span>
 <span class="sd">                of the observable, readout errors included</span>
 <span class="sd">                (:attr:`~mpstab.models.noise.noise_mpo.NoiseGradient.term_values`).</span>
 <span class="sd">            return_value: also return the noisy expectation value, which the</span>
 <span class="sd">                two passes compute anyway.</span>
-<span class="sd">            observables: instead of ``observable``, a list of Pauli strings,</span>
-<span class="sd">                such as ``[&quot;ZIII&quot;, &quot;ZZII&quot;, &quot;XXII&quot;]``.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            A :class:`~mpstab.models.noise.noise_mpo.NoiseGradient`, or</span>
-<span class="sd">            ``(value, gradient)`` with ``return_value``. With</span>
-<span class="sd">            ``observables``, a list with one of them per Pauli string, in</span>
-<span class="sd">            order. The ``gate_derivatives`` of a gradient are keyed by the</span>
-<span class="sd">            index of the gate in ``ansatz.circuit.queue``, its</span>
-<span class="sd">            ``event_derivatives`` and ``removal_changes`` by the index of the</span>
-<span class="sd">            event in ``noise.events(ansatz.circuit)``.</span>
+<span class="sd">            ``(value, gradient)`` with ``return_value``. For a list, a list</span>
+<span class="sd">            with one gradient per entry, in order, or</span>
+<span class="sd">            ``(values, gradients)``, with the values as an array. The</span>
+<span class="sd">            ``gate_derivatives`` of a gradient are keyed by the index of the</span>
+<span class="sd">            gate in ``ansatz.circuit.queue``, its ``event_derivatives`` and</span>
+<span class="sd">            ``removal_changes`` by the index of the event in</span>
+<span class="sd">            ``noise.events(ansatz.circuit)``.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            ValueError: unless exactly one of ``observable`` and</span>
-<span class="sd">                ``observables`` is given, if ``noise`` is missing, or if</span>
-<span class="sd">                ``observables`` is not a non-empty list of Pauli strings.</span>
+<span class="sd">            ValueError: for an empty list, or a list with an entry that is</span>
+<span class="sd">                not one observable.</span>
 
 <span class="sd">        Example::</span>
 
@@ -1080,7 +1142,7 @@
 <span class="sd">            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)</span>
 <span class="sd">            hsmpo = HSMPO(ansatz)</span>
 
-<span class="sd">            # One Pauli string: one gradient.</span>
+<span class="sd">            # A Pauli string: one gradient.</span>
 <span class="sd">            value, gradient = hsmpo.noisy_gradient(</span>
 <span class="sd">                observable=&quot;ZIIZ&quot;, noise=noise_model, return_value=True</span>
 <span class="sd">            )</span>
@@ -1090,16 +1152,15 @@
 <span class="sd">            worst = max(changes, key=lambda event: abs(changes[event]))</span>
 <span class="sd">            print(value, events[worst], changes[worst])</span>
 
-<span class="sd">            # One observable, a sum of Pauli strings: still one gradient,</span>
-<span class="sd">            # of 0.5 &lt;ZIIZ&gt; - &lt;IXXI&gt;.</span>
+<span class="sd">            # A dict: one gradient, of 0.5 &lt;ZIIZ&gt; - &lt;IXXI&gt;.</span>
 <span class="sd">            gradient = hsmpo.noisy_gradient(</span>
 <span class="sd">                observable={&quot;ZIIZ&quot;: 0.5, &quot;IXXI&quot;: -1.0}, noise=noise_model</span>
 <span class="sd">            )</span>
-<span class="sd">            print(gradient.mean)</span>
 
-<span class="sd">            # Many Pauli strings: one gradient per string, in order.</span>
+<span class="sd">            # A list: one gradient per entry, in order.</span>
 <span class="sd">            gradients = hsmpo.noisy_gradient(</span>
-<span class="sd">                observables=[&quot;ZIII&quot;, &quot;ZZII&quot;, &quot;XXII&quot;], noise=noise_model</span>
+<span class="sd">                observable=[&quot;ZIII&quot;, &quot;ZZII&quot;, {&quot;ZIIZ&quot;: 0.5, &quot;IXXI&quot;: -1.0}],</span>
+<span class="sd">                noise=noise_model,</span>
 <span class="sd">            )</span>
 <span class="sd">            print([gradient.mean for gradient in gradients])</span>
 <span class="sd">        &quot;&quot;&quot;</span>
@@ -1108,20 +1169,20 @@
                 <span class="s2">&quot;noisy_gradient places the noise on the circuit&#39;s gates, so it &quot;</span>
                 <span class="s2">&quot;needs clifford_frame=&#39;full&#39;.&quot;</span>
             <span class="p">)</span>
-        <span class="n">observable_list</span> <span class="o">=</span> <span class="n">_one_or_many_observables</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">noise</span><span class="p">)</span>
+        <span class="n">observables</span><span class="p">,</span> <span class="n">several</span> <span class="o">=</span> <span class="n">observable_list</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
         <span class="n">readout_observables</span> <span class="o">=</span> <span class="p">[</span>
             <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">one_observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">one_observable</span> <span class="ow">in</span> <span class="n">observable_list</span>
+            <span class="k">for</span> <span class="n">one_observable</span> <span class="ow">in</span> <span class="n">observables</span>
         <span class="p">]</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="n">compile_noise</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">noise</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">))</span>
-        <span class="n">gradients</span> <span class="o">=</span> <span class="n">noise_gradient</span><span class="p">(</span>
+        <span class="n">raw_gradients</span> <span class="o">=</span> <span class="n">noise_gradient</span><span class="p">(</span>
             <span class="n">compiled</span><span class="p">,</span>
             <span class="p">[</span><span class="n">terms</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">terms</span> <span class="ow">in</span> <span class="n">readout_observables</span><span class="p">],</span>
             <span class="n">return_term_values</span><span class="o">=</span><span class="n">return_term_values</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">results</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">gradients</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">one_observable</span><span class="p">,</span> <span class="p">(</span><span class="n">constant</span><span class="p">,</span> <span class="n">_</span><span class="p">),</span> <span class="n">gradient</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span>
-            <span class="n">observable_list</span><span class="p">,</span> <span class="n">readout_observables</span><span class="p">,</span> <span class="n">gradients</span>
+            <span class="n">observables</span><span class="p">,</span> <span class="n">readout_observables</span><span class="p">,</span> <span class="n">raw_gradients</span>
         <span class="p">):</span>
             <span class="n">term_values</span> <span class="o">=</span> <span class="n">gradient</span><span class="o">.</span><span class="n">term_values</span>
             <span class="k">if</span> <span class="n">return_term_values</span><span class="p">:</span>
@@ -1136,11 +1197,17 @@
                         <span class="n">coefficient</span> <span class="o">*</span> <span class="n">gradient</span><span class="o">.</span><span class="n">term_values</span><span class="p">[</span><span class="n">subterm</span><span class="p">]</span>
                         <span class="k">for</span> <span class="n">subterm</span><span class="p">,</span> <span class="n">coefficient</span> <span class="ow">in</span> <span class="n">subterms</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
                     <span class="p">)</span>
-            <span class="n">gradient</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span>
-                <span class="n">gradient</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="n">gradient</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">,</span> <span class="n">term_values</span><span class="o">=</span><span class="n">term_values</span>
+            <span class="n">gradients</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="n">replace</span><span class="p">(</span>
+                    <span class="n">gradient</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="n">gradient</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">,</span> <span class="n">term_values</span><span class="o">=</span><span class="n">term_values</span>
+                <span class="p">)</span>
             <span class="p">)</span>
-            <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">gradient</span><span class="o">.</span><span class="n">mean</span><span class="p">,</span> <span class="n">gradient</span><span class="p">)</span> <span class="k">if</span> <span class="n">return_value</span> <span class="k">else</span> <span class="n">gradient</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">results</span> <span class="k">if</span> <span class="n">observables</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span></div>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">_one_or_array</span><span class="p">([</span><span class="n">gradient</span><span class="o">.</span><span class="n">mean</span> <span class="k">for</span> <span class="n">gradient</span> <span class="ow">in</span> <span class="n">gradients</span><span class="p">],</span> <span class="n">several</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">several</span><span class="p">:</span>
+            <span class="n">gradients</span> <span class="o">=</span> <span class="n">gradients</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">return_value</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">values</span><span class="p">,</span> <span class="n">gradients</span>
+        <span class="k">return</span> <span class="n">gradients</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_evaluate_terms</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">terms</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">state_mps</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
@@ -1392,32 +1459,12 @@
 <span class="n">_RACE_STEPS</span> <span class="o">=</span> <span class="mi">64</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_one_or_many_observables</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">noise</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_one_or_array</span><span class="p">(</span><span class="n">results</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">several</span><span class="p">:</span> <span class="nb">bool</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The observables of a noisy method as a list: ``[observable]``, in any</span>
-<span class="sd">    format, or the Pauli strings of ``observables``. Exactly one of the two</span>
-<span class="sd">    must be given, and ``noise`` too.</span>
+<span class="sd">    The results of a list of observables as an array, or the only result of</span>
+<span class="sd">    one observable.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">if</span> <span class="p">(</span><span class="n">observable</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">)</span> <span class="o">==</span> <span class="p">(</span><span class="n">observables</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="s2">&quot;Give either observable= (one observable) or observables= (a list &quot;</span>
-            <span class="s2">&quot;of Pauli strings), not both or neither.&quot;</span>
-        <span class="p">)</span>
-    <span class="k">if</span> <span class="n">noise</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;noise= is missing: give a NoiseModel.&quot;</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">observables</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="p">[</span><span class="n">observable</span><span class="p">]</span>
-    <span class="k">if</span> <span class="p">(</span>
-        <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">))</span>
-        <span class="ow">or</span> <span class="ow">not</span> <span class="n">observables</span>
-        <span class="ow">or</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">observables</span><span class="p">)</span>
-    <span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="s2">&quot;observables= takes a list of Pauli strings, such as &quot;</span>
-            <span class="s2">&quot;[&#39;ZZII&#39;, &#39;IXXI&#39;], and gives one result per string. For one &quot;</span>
-            <span class="s2">&quot;observable, a sum of Pauli strings included, use observable=.&quot;</span>
-        <span class="p">)</span>
-    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">results</span><span class="p">)</span> <span class="k">if</span> <span class="n">several</span> <span class="k">else</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_localize_cliffords</span><span class="p">(</span><span class="n">magic_gates</span><span class="p">,</span> <span class="n">clifford_circuit</span><span class="p">):</span>
