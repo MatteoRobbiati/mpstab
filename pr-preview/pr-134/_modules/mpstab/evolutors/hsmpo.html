@@ -297,7 +297,7 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">MISSING</span><span class="p">,</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">fields</span><span class="p">,</span> <span class="n">replace</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">Circuit</span><span class="p">,</span> <span class="n">gates</span>
@@ -842,11 +842,30 @@
         <span class="n">noise</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
         <span class="n">method</span><span class="p">:</span> <span class="n">NoiseMPO</span> <span class="o">|</span> <span class="n">MonteCarloNoiseSampling</span> <span class="o">=</span> <span class="n">NoiseMPO</span><span class="p">(),</span>
         <span class="n">return_error</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-        <span class="n">observables</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Observable</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">observables</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Expectation value of ``observable`` on the circuit with ``noise``, the</span>
 <span class="sd">        noisy counterpart of :meth:`expectation`.</span>
+
+<span class="sd">        Give either ``observable``, for one value, or ``observables``, for one</span>
+<span class="sd">        value per Pauli string:</span>
+
+<span class="sd">        - ``observable=&quot;ZZII&quot;``: the value ``&lt;ZZII&gt;``.</span>
+<span class="sd">        - ``observable={&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}``: the value of the single</span>
+<span class="sd">          observable ``0.5 ZZII - IXXI``. A list of Pauli strings or a qibo</span>
+<span class="sd">          ``SymbolicHamiltonian`` is one observable too, the sum of its</span>
+<span class="sd">          terms.</span>
+<span class="sd">        - ``observables=[&quot;ZZII&quot;, &quot;IXXI&quot;]``: an array of two values,</span>
+<span class="sd">          ``&lt;ZZII&gt;`` and ``&lt;IXXI&gt;``, in this order. With</span>
+<span class="sd">          :class:`~mpstab.models.noise.NoiseMPO` the Pauli strings share the</span>
+<span class="sd">          compilation of the noise and, for ``split &gt; 0``, the density matrix</span>
+<span class="sd">          (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):</span>
+<span class="sd">          for many Pauli strings of one circuit, ``split=1``, one density</span>
+<span class="sd">          matrix for all of them, is the cheap choice, if its</span>
+<span class="sd">          ``truncation_error`` is small enough.</span>
+<span class="sd">          :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes them</span>
+<span class="sd">          one by one.</span>
 
 <span class="sd">        Two methods, each with its own options:</span>
 
@@ -872,7 +891,7 @@
 <span class="sd">        terms.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            observable: a Pauli string or any other format</span>
+<span class="sd">            observable: one observable, in any format</span>
 <span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
 <span class="sd">            noise: a :class:`~mpstab.models.noise.NoiseModel`.</span>
 <span class="sd">            method: :class:`~mpstab.models.noise.NoiseMPO` or</span>
@@ -882,27 +901,25 @@
 <span class="sd">                truncation error of the MPOs and, with</span>
 <span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, the</span>
 <span class="sd">                statistical standard error, in quadrature.</span>
-<span class="sd">            observables: several observables of the circuit, each in any</span>
-<span class="sd">                format ``observable`` accepts, given instead of</span>
-<span class="sd">                ``observable``. A list of Pauli strings as ``observable`` is</span>
-<span class="sd">                one observable, their sum; as ``observables`` it is one</span>
-<span class="sd">                observable per string. With</span>
-<span class="sd">                :class:`~mpstab.models.noise.NoiseMPO` they share the</span>
-<span class="sd">                compilation and, for ``split &gt; 0``, the density matrix</span>
-<span class="sd">                (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):</span>
-<span class="sd">                for many observables of one circuit ``split=1``, one density</span>
-<span class="sd">                matrix for all of them, is the cheap choice, if its</span>
-<span class="sd">                ``truncation_error`` is small enough;</span>
-<span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes</span>
-<span class="sd">                them one by one.</span>
+<span class="sd">            observables: instead of ``observable``, a list of Pauli strings,</span>
+<span class="sd">                such as ``[&quot;ZIII&quot;, &quot;ZZII&quot;, &quot;IXXI&quot;]``.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            The noisy expectation value, or ``(value, error)`` with</span>
-<span class="sd">            ``return_error``; with ``observables``, arrays of the values and</span>
-<span class="sd">            errors, in order. The full report of each method, with the</span>
+<span class="sd">            ``return_error``. With ``observables``, a NumPy array with one</span>
+<span class="sd">            value per Pauli string, in order, or ``(values, errors)``, two</span>
+<span class="sd">            such arrays. The full report of each method, with the</span>
 <span class="sd">            statistical and truncation errors apart, comes from</span>
-<span class="sd">            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and</span>
+<span class="sd">            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations` and</span>
 <span class="sd">            :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: unless exactly one of ``observable`` and</span>
+<span class="sd">                ``observables`` is given, if ``noise`` is missing, or if</span>
+<span class="sd">                ``observables`` is not a non-empty list of Pauli strings.</span>
+<span class="sd">            TypeError: if ``method`` is neither</span>
+<span class="sd">                :class:`~mpstab.models.noise.NoiseMPO` nor</span>
+<span class="sd">                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`.</span>
 
 <span class="sd">        Example::</span>
 
@@ -916,25 +933,35 @@
 <span class="sd">            )</span>
 <span class="sd">            from mpstab.models.ansatze import KickedIsing</span>
 
-<span class="sd">            hs = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))</span>
+<span class="sd">            hsmpo = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))</span>
 <span class="sd">            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)</span>
 
-<span class="sd">            value = hs.noisy_expectation(observable=&quot;ZIIZ&quot;, noise=noise_model)</span>
+<span class="sd">            # One Pauli string: one value.</span>
+<span class="sd">            value = hsmpo.noisy_expectation(observable=&quot;ZIIZ&quot;, noise=noise_model)</span>
 
-<span class="sd">            value, error = hs.noisy_expectation(</span>
-<span class="sd">                observable=&quot;ZIIZ&quot;,</span>
+<span class="sd">            # One observable, a sum of Pauli strings: still one value,</span>
+<span class="sd">            # 0.5 &lt;ZIIZ&gt; - &lt;IXXI&gt;.</span>
+<span class="sd">            value = hsmpo.noisy_expectation(</span>
+<span class="sd">                observable={&quot;ZIIZ&quot;: 0.5, &quot;IXXI&quot;: -1.0}, noise=noise_model</span>
+<span class="sd">            )</span>
+
+<span class="sd">            # The same value by Monte Carlo sampling, with its error.</span>
+<span class="sd">            value, error = hsmpo.noisy_expectation(</span>
+<span class="sd">                observable={&quot;ZIIZ&quot;: 0.5, &quot;IXXI&quot;: -1.0},</span>
 <span class="sd">                noise=noise_model,</span>
 <span class="sd">                method=MonteCarloNoiseSampling(n_samples=2000, seed=1),</span>
 <span class="sd">                return_error=True,</span>
 <span class="sd">            )</span>
 
-<span class="sd">            # Many observables of the circuit, from one density matrix:</span>
-<span class="sd">            values, errors = hs.noisy_expectation(</span>
+<span class="sd">            # Many Pauli strings: one value per string, in order, here from</span>
+<span class="sd">            # one density matrix for all of them.</span>
+<span class="sd">            values, errors = hsmpo.noisy_expectation(</span>
 <span class="sd">                observables=[&quot;ZIII&quot;, &quot;ZZII&quot;, &quot;IXXI&quot;],</span>
 <span class="sd">                noise=noise_model,</span>
 <span class="sd">                method=NoiseMPO(split=1.0),</span>
 <span class="sd">                return_error=True,</span>
 <span class="sd">            )</span>
+<span class="sd">            print(values)  # [&lt;ZIII&gt;, &lt;ZZII&gt;, &lt;IXXI&gt;]</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -992,7 +1019,7 @@
         <span class="n">noise</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
         <span class="n">return_term_values</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">return_value</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-        <span class="n">observables</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Observable</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">observables</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
 <span class="sd">        Gradient of :meth:`noisy_expectation` with respect to every gate angle</span>
@@ -1002,12 +1029,23 @@
 
 <span class="sd">        One forward pass of the noisy density matrix and one backward pass of</span>
 <span class="sd">        the observable, both as MPOs capped at :attr:`max_bond_dimension`</span>
-<span class="sd">        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`). With</span>
-<span class="sd">        ``observables``, all of them share the forward pass and each has its</span>
-<span class="sd">        own backward pass, which is cheaper than one call per observable.</span>
+<span class="sd">        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`).</span>
+
+<span class="sd">        Give either ``observable``, for one gradient, or ``observables``, for</span>
+<span class="sd">        one gradient per Pauli string:</span>
+
+<span class="sd">        - ``observable=&quot;ZZII&quot;``: the gradient of ``&lt;ZZII&gt;``.</span>
+<span class="sd">        - ``observable={&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}``: the gradient of the</span>
+<span class="sd">          single observable ``0.5 ZZII - IXXI``. A list of Pauli strings or a</span>
+<span class="sd">          qibo ``SymbolicHamiltonian`` is one observable too, the sum of its</span>
+<span class="sd">          terms.</span>
+<span class="sd">        - ``observables=[&quot;ZZII&quot;, &quot;IXXI&quot;]``: a list of two gradients, of</span>
+<span class="sd">          ``&lt;ZZII&gt;`` and of ``&lt;IXXI&gt;``, in this order. The Pauli strings share</span>
+<span class="sd">          the forward pass and each has its own backward pass, which is</span>
+<span class="sd">          cheaper than one call per string.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            observable: a Pauli string or any other format</span>
+<span class="sd">            observable: one observable, in any format</span>
 <span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
 <span class="sd">            noise: a :class:`~mpstab.models.noise.NoiseModel`.</span>
 <span class="sd">            return_term_values: also give the noisy value of each Pauli term</span>
@@ -1015,23 +1053,22 @@
 <span class="sd">                (:attr:`~mpstab.models.noise.noise_mpo.NoiseGradient.term_values`).</span>
 <span class="sd">            return_value: also return the noisy expectation value, which the</span>
 <span class="sd">                two passes compute anyway.</span>
-<span class="sd">            observables: several observables, each in any format</span>
-<span class="sd">                ``observable`` accepts, given instead of ``observable``. A</span>
-<span class="sd">                list of Pauli strings as ``observable`` is one observable,</span>
-<span class="sd">                their sum; as ``observables`` it is one observable per</span>
-<span class="sd">                string.</span>
+<span class="sd">            observables: instead of ``observable``, a list of Pauli strings,</span>
+<span class="sd">                such as ``[&quot;ZIII&quot;, &quot;ZZII&quot;, &quot;XXII&quot;]``.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            A :class:`~mpstab.models.noise.noise_mpo.NoiseGradient`, or</span>
-<span class="sd">            ``(value, gradient)`` with ``return_value``; with ``observables``,</span>
-<span class="sd">            a list of them, in order. Its ``gate_derivatives`` are keyed by</span>
-<span class="sd">            the index of the gate in ``ansatz.circuit.queue``, its</span>
+<span class="sd">            ``(value, gradient)`` with ``return_value``. With</span>
+<span class="sd">            ``observables``, a list with one of them per Pauli string, in</span>
+<span class="sd">            order. The ``gate_derivatives`` of a gradient are keyed by the</span>
+<span class="sd">            index of the gate in ``ansatz.circuit.queue``, its</span>
 <span class="sd">            ``event_derivatives`` and ``removal_changes`` by the index of the</span>
 <span class="sd">            event in ``noise.events(ansatz.circuit)``.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: unless exactly one of ``observable`` and</span>
-<span class="sd">                ``observables`` is given, or without ``noise``.</span>
+<span class="sd">                ``observables`` is given, if ``noise`` is missing, or if</span>
+<span class="sd">                ``observables`` is not a non-empty list of Pauli strings.</span>
 
 <span class="sd">        Example::</span>
 
@@ -1041,17 +1078,27 @@
 
 <span class="sd">            ansatz = KickedIsing(nqubits=4, n_steps=2, theta_h=0.7)</span>
 <span class="sd">            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)</span>
+<span class="sd">            hsmpo = HSMPO(ansatz)</span>
 
-<span class="sd">            value, gradient = HSMPO(ansatz).noisy_gradient(</span>
+<span class="sd">            # One Pauli string: one gradient.</span>
+<span class="sd">            value, gradient = hsmpo.noisy_gradient(</span>
 <span class="sd">                observable=&quot;ZIIZ&quot;, noise=noise_model, return_value=True</span>
 <span class="sd">            )</span>
+<span class="sd">            # The single error that changes the value most when removed.</span>
 <span class="sd">            events = noise_model.events(ansatz.circuit)</span>
 <span class="sd">            changes = gradient.removal_changes</span>
 <span class="sd">            worst = max(changes, key=lambda event: abs(changes[event]))</span>
 <span class="sd">            print(value, events[worst], changes[worst])</span>
 
-<span class="sd">            # Several observables, sharing the forward pass:</span>
-<span class="sd">            gradients = HSMPO(ansatz).noisy_gradient(</span>
+<span class="sd">            # One observable, a sum of Pauli strings: still one gradient,</span>
+<span class="sd">            # of 0.5 &lt;ZIIZ&gt; - &lt;IXXI&gt;.</span>
+<span class="sd">            gradient = hsmpo.noisy_gradient(</span>
+<span class="sd">                observable={&quot;ZIIZ&quot;: 0.5, &quot;IXXI&quot;: -1.0}, noise=noise_model</span>
+<span class="sd">            )</span>
+<span class="sd">            print(gradient.mean)</span>
+
+<span class="sd">            # Many Pauli strings: one gradient per string, in order.</span>
+<span class="sd">            gradients = hsmpo.noisy_gradient(</span>
 <span class="sd">                observables=[&quot;ZIII&quot;, &quot;ZZII&quot;, &quot;XXII&quot;], noise=noise_model</span>
 <span class="sd">            )</span>
 <span class="sd">            print([gradient.mean for gradient in gradients])</span>
@@ -1347,21 +1394,28 @@
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_one_or_many_observables</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">observables</span><span class="p">,</span> <span class="n">noise</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    The observables of a noisy method as a list: ``[observable]``, or</span>
-<span class="sd">    ``observables``. Exactly one of the two must be given, and ``noise`` too.</span>
+<span class="sd">    The observables of a noisy method as a list: ``[observable]``, in any</span>
+<span class="sd">    format, or the Pauli strings of ``observables``. Exactly one of the two</span>
+<span class="sd">    must be given, and ``noise`` too.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="p">(</span><span class="n">observable</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">)</span> <span class="o">==</span> <span class="p">(</span><span class="n">observables</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="s2">&quot;Give either observable= or observables=, not both or neither.&quot;</span>
+            <span class="s2">&quot;Give either observable= (one observable) or observables= (a list &quot;</span>
+            <span class="s2">&quot;of Pauli strings), not both or neither.&quot;</span>
         <span class="p">)</span>
     <span class="k">if</span> <span class="n">noise</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;noise= is missing: give a NoiseModel.&quot;</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">observables</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">return</span> <span class="p">[</span><span class="n">observable</span><span class="p">]</span>
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)):</span>
+    <span class="k">if</span> <span class="p">(</span>
+        <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">))</span>
+        <span class="ow">or</span> <span class="ow">not</span> <span class="n">observables</span>
+        <span class="ow">or</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">observables</span><span class="p">)</span>
+    <span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="s2">&quot;observables= takes a list of observables: for one observable use &quot;</span>
-            <span class="s2">&quot;observable=.&quot;</span>
+            <span class="s2">&quot;observables= takes a list of Pauli strings, such as &quot;</span>
+            <span class="s2">&quot;[&#39;ZZII&#39;, &#39;IXXI&#39;], and gives one result per string. For one &quot;</span>
+            <span class="s2">&quot;observable, a sum of Pauli strings included, use observable=.&quot;</span>
         <span class="p">)</span>
     <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">observables</span><span class="p">)</span>
 

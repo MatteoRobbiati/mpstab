@@ -356,9 +356,11 @@ couplings.</p></li>
 </ul>
 <p>To choose on a given circuit, run both at the same <code class="docutils literal notranslate"><span class="pre">max_bond_dimension</span></code> and
 keep the one with the smaller <code class="docutils literal notranslate"><span class="pre">truncation_error</span></code>, as in the example below.</p>
-<p>Many observables of one circuit, as a fit needs, go in one call with
-<code class="docutils literal notranslate"><span class="pre">observables=[...]</span></code>, which returns arrays of values and errors. The split
-then also sets what they share: with <code class="docutils literal notranslate"><span class="pre">split=0</span></code> each observable has its own
+<p>Many Pauli strings of one circuit, as a fit needs, go in one call with
+<code class="docutils literal notranslate"><span class="pre">observables=</span></code>, a list of Pauli strings such as <code class="docutils literal notranslate"><span class="pre">[&quot;ZIIZ&quot;,</span> <span class="pre">&quot;XIIX&quot;]</span></code>, which
+returns arrays with one value and one error per string; <code class="docutils literal notranslate"><span class="pre">observable=</span></code> stays
+one observable, in any format, sums of Pauli strings included. The split
+then also sets what the strings share: with <code class="docutils literal notranslate"><span class="pre">split=0</span></code> each one has its own
 Heisenberg pass over its own light cone, with <code class="docutils literal notranslate"><span class="pre">split=1</span></code> one density matrix
 serves them all and each costs only a trace. The shared density matrix is
 much cheaper for many observables but holds the whole state, so it needs a
@@ -374,9 +376,11 @@ error. To choose the bond of a fit, run one of its circuits with
 are well below the shot noise of the data.</p>
 <p><code class="xref py py-meth docutils literal notranslate"><span class="pre">noisy_gradient()</span></code> gives, from the same matrix product
 operators, the derivative with respect to every gate angle and every noise
-parameter, and the change when each error is removed. With
-<code class="docutils literal notranslate"><span class="pre">observables=[...]</span></code> several observables of one circuit share the forward
-pass of the density matrix, and each has its own backward pass.</p>
+parameter, and the change when each error is removed. Its <code class="docutils literal notranslate"><span class="pre">observable=</span></code>
+is one observable, in any format, sums of Pauli strings included. Its
+<code class="docutils literal notranslate"><span class="pre">observables=</span></code> is a list of Pauli strings, such as <code class="docutils literal notranslate"><span class="pre">[&quot;ZIIZ&quot;,</span> <span class="pre">&quot;XIIX&quot;]</span></code>, and
+gives one gradient per string: the strings share the forward pass of the
+density matrix, and each has its own backward pass.</p>
 <p>For the Monte Carlo method, a Pauli fault pulled into the Clifford frame leaves
 the tableau unchanged: it
 only negates the angle of every later dressed rotation it anticommutes with,
@@ -458,12 +462,21 @@ becomes <code class="docutils literal notranslate"><span class="pre">(1</span> <
 <span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;sampled   </span><span class="si">{</span><span class="n">value</span><span class="si">:</span><span class="s2">+.4f</span><span class="si">}</span><span class="s2"> +- </span><span class="si">{</span><span class="n">error</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 
+<span class="c1"># One value per Pauli string, from one density matrix for all of them:</span>
+<span class="n">values</span><span class="p">,</span> <span class="n">errors</span> <span class="o">=</span> <span class="n">surrogate</span><span class="o">.</span><span class="n">noisy_expectation</span><span class="p">(</span>
+    <span class="n">observables</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="s2">&quot;XIIX&quot;</span><span class="p">,</span> <span class="s2">&quot;ZZII&quot;</span><span class="p">],</span>
+    <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">,</span>
+    <span class="n">method</span><span class="o">=</span><span class="n">NoiseMPO</span><span class="p">(</span><span class="n">split</span><span class="o">=</span><span class="mf">1.0</span><span class="p">),</span>
+    <span class="n">return_error</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">errors</span><span class="p">)</span>
+
 <span class="c1"># Derivatives, and the change when each error is removed:</span>
 <span class="n">gradient</span> <span class="o">=</span> <span class="n">surrogate</span><span class="o">.</span><span class="n">noisy_gradient</span><span class="p">(</span><span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">gradient</span><span class="o">.</span><span class="n">gate_derivatives</span><span class="p">,</span> <span class="n">gradient</span><span class="o">.</span><span class="n">event_derivatives</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">gradient</span><span class="o">.</span><span class="n">removal_changes</span><span class="p">)</span>
 
-<span class="c1"># Several observables, sharing the forward pass:</span>
+<span class="c1"># One gradient per Pauli string, sharing the forward pass:</span>
 <span class="n">gradients</span> <span class="o">=</span> <span class="n">surrogate</span><span class="o">.</span><span class="n">noisy_gradient</span><span class="p">(</span><span class="n">observables</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="s2">&quot;XIIX&quot;</span><span class="p">],</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">([</span><span class="n">gradient</span><span class="o">.</span><span class="n">mean</span> <span class="k">for</span> <span class="n">gradient</span> <span class="ow">in</span> <span class="n">gradients</span><span class="p">])</span>
 
@@ -1686,8 +1699,10 @@ one circuit before choosing for many.</p></li>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>compiled</strong> – the noisy circuit, from <code class="xref py py-func docutils literal notranslate"><span class="pre">compile_noise()</span></code>.</p></li>
-<li><p><strong>observables</strong> – the observables, each a Pauli string or any other format
-<a class="reference internal" href="pauli.html#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a> accepts.</p></li>
+<li><p><strong>observables</strong> – a list with one entry per result, each one observable in
+any format <a class="reference internal" href="pauli.html#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a> accepts:
+<code class="docutils literal notranslate"><span class="pre">[&quot;ZII&quot;,</span> <span class="pre">{&quot;ZZI&quot;:</span> <span class="pre">0.5,</span> <span class="pre">&quot;IZZ&quot;:</span> <span class="pre">0.5}]</span></code> gives two results, <code class="docutils literal notranslate"><span class="pre">&lt;ZII&gt;</span></code>
+and <code class="docutils literal notranslate"><span class="pre">0.5</span> <span class="pre">&lt;ZZI&gt;</span> <span class="pre">+</span> <span class="pre">0.5</span> <span class="pre">&lt;IZZ&gt;</span></code>.</p></li>
 <li><p><strong>split</strong> – fraction of the rotation chain the shared density matrix
 covers, as in <a class="reference internal" href="#mpstab.models.noise.NoiseMPO" title="mpstab.models.noise.noise_mpo.NoiseMPO"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseMPO</span></code></a>.</p></li>
 <li><p><strong>error_estimate</strong> – <code class="docutils literal notranslate"><span class="pre">&quot;norm&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;doubled_bond&quot;</span></code>, how
