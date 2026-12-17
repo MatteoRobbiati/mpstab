@@ -292,13 +292,14 @@ def _noise_gradient(passes, result) -> NoiseGradient:
     compiled = passes.compiled
     gates, events, removals = {}, {}, {}
     for j in np.flatnonzero(result.seen_rotation):
-        source = int(compiled.rotation_source[j])
-        derivative = float(result.rotation[j] * compiled.rotation_sign[j])
-        if source >= 0:
-            gates[source] = gates.get(source, 0.0) + derivative
+        gate_index = int(compiled.rotation_gate_index[j])
+        event_index = int(compiled.rotation_event_index[j])
+        derivative = float(result.rotation[j] * compiled.rotation_dressing_sign[j])
+        if gate_index >= 0:
+            gates[gate_index] = gates.get(gate_index, 0.0) + derivative
         else:
-            events[-1 - source] = events.get(-1 - source, 0.0) + derivative
-            removals[-1 - source] = result.rotation_removal[j] - result.mean
+            events[event_index] = events.get(event_index, 0.0) + derivative
+            removals[event_index] = result.rotation_removal[j] - result.mean
     for l in np.flatnonzero(result.seen_location):
         removals[int(compiled.location_event[l])] = (
             result.location_removal[l] - result.mean
@@ -618,14 +619,14 @@ class _Passes:
                     result.seen_fault[term_index] = True
                 else:
                     # w = s chi, value = Tr(rho A' O B'): d/dchi = 2 s value.
-                    sign = self.compiled.coherence_signs[term_index]
+                    sign = self.compiled.coherence_dressing_signs[term_index]
                     result.coherence[term_index] = 2.0 * sign * value
                     result.seen_coherence[term_index] = True
             result.kept_squared_norm_fractions.append(
                 self._backward(operator, element, terms)
             )
         else:
-            if self.compiled.rotation_source[index] < 0:
+            if self.compiled.rotation_event_index[index] >= 0:
                 # A coherent error: the value without it is Tr(rho O).
                 (value,) = engine.operator_pauli_pair_traces(
                     density, operator, [(identity, identity)]
