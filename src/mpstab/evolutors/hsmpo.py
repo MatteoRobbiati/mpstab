@@ -627,30 +627,38 @@ class HSMPO:
         return value
 
     def noisy_gradient(
-        self, observables: list[Observable], noise, coefficients: bool = False
+        self,
+        observable: Observable,
+        noise,
+        coefficients: bool = False,
+        return_value: bool = False,
     ):
         """
-        The noisy value of each observable, its derivative with respect to
-        every gate angle and every noise parameter, and its change when any
-        single error of ``noise`` is removed.
+        Gradient of :meth:`noisy_expectation` with respect to every gate angle
+        and every noise parameter, and the change of the noisy value when any
+        single error of ``noise`` is removed: the noisy counterpart of
+        :meth:`gradient`.
 
-        One forward pass of the noisy density matrix, shared by all the
-        observables, and one backward pass of each, all as MPOs capped at
-        :attr:`max_bond_dimension`
-        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`).
+        One forward pass of the noisy density matrix and one backward pass of
+        the observable, both as MPOs capped at :attr:`max_bond_dimension`
+        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`, which also
+        shares the forward pass among several observables).
 
         Args:
-            observables: the observables, each a Pauli string or any other
-                format :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            observable: a Pauli string or any other format
+                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
-            coefficients: also give the noisy value of each Pauli term of each
+            coefficients: also give the noisy value of each Pauli term of the
                 observable, readout errors included.
+            return_value: also return the noisy expectation value, which the
+                two passes compute anyway.
 
         Returns:
-            One :class:`~mpstab.models.noise.noise_mpo.NoiseGradient` per
-            observable, in order. Its ``gates`` are keyed by the index of the
-            gate in ``ansatz.circuit.queue``, its ``events`` and ``removals``
-            by the index of the event in ``noise.events(ansatz.circuit)``.
+            A :class:`~mpstab.models.noise.noise_mpo.NoiseGradient`, or
+            ``(value, gradient)`` with ``return_value``. Its ``gates`` are
+            keyed by the index of the gate in ``ansatz.circuit.queue``, its
+            ``events`` and ``removals`` by the index of the event in
+            ``noise.events(ansatz.circuit)``.
 
         Example::
 
@@ -661,43 +669,37 @@ class HSMPO:
             ansatz = KickedIsing(nqubits=4, n_steps=2, theta_h=0.7)
             noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
 
-            zz, xx = HSMPO(ansatz).noisy_gradient(
-                observables=["ZIIZ", "XXII"], noise=noise_model
+            value, gradient = HSMPO(ansatz).noisy_gradient(
+                observable="ZIIZ", noise=noise_model, return_value=True
             )
             events = noise_model.events(ansatz.circuit)
-            worst = max(zz.removals, key=lambda e: abs(zz.removals[e]))
-            print(zz.mean, events[worst], zz.removals[worst])
+            worst = max(gradient.removals, key=lambda e: abs(gradient.removals[e]))
+            print(value, events[worst], gradient.removals[worst])
         """
         if self.frame != "full":
             raise ValueError(
                 "noisy_gradient places the noise on the circuit's gates, so it "
                 "needs clifford_frame='full'."
             )
-        folded = [
-            noise.readout_observable(observable, self.nqubits)
-            for observable in observables
-        ]
+        constant, terms = noise.readout_observable(observable, self.nqubits)
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
-        gradients = noise_gradient(
-            compiled, [terms for _, terms in folded], coefficients=coefficients
+        (gradient,) = noise_gradient(compiled, [terms], coefficients=coefficients)
+        term_values = gradient.coefficients
+        if coefficients:
+            # Each term's value with readout: the values of its subterms.
+            term_values = {}
+            for pauli in pauli_terms(observable, self.nqubits)[1]:
+                offset, subterms = noise.readout_observable({pauli: 1.0}, self.nqubits)
+                term_values[pauli] = offset + sum(
+                    coefficient * gradient.coefficients[subterm]
+                    for subterm, coefficient in subterms.items()
+                )
+        gradient = replace(
+            gradient, mean=gradient.mean + constant, coefficients=term_values
         )
-        results = []
-        for observable, (constant, _), gradient in zip(observables, folded, gradients):
-            values = gradient.coefficients
-            if coefficients:
-                # Each term's value with readout: the values of its subterms.
-                values = {}
-                for pauli in pauli_terms(observable, self.nqubits)[1]:
-                    offset, subterms = noise.readout_observable(
-                        {pauli: 1.0}, self.nqubits
-                    )
-                    values[pauli] = offset + sum(
-                        c * gradient.coefficients[s] for s, c in subterms.items()
-                    )
-            results.append(
-                replace(gradient, mean=gradient.mean + constant, coefficients=values)
-            )
-        return results
+        if return_value:
+            return gradient.mean, gradient
+        return gradient
 
     def _evaluate_terms(self, terms: dict, backpropagated: list, state_mps) -> float:
         """

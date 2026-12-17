@@ -1515,9 +1515,12 @@ def test_hsmpo_noisy_gradient_with_readout():
     ansatz = _hardware_efficient()
     noise = NoiseModel().add(DepolarizingError(0.01)).add(ReadoutError(0.02, 0.05))
     hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
-    (gradient,) = hsmpo.noisy_gradient([OBSERVABLE], noise, coefficients=True)
+    value_from_gradient, gradient = hsmpo.noisy_gradient(
+        OBSERVABLE, noise, coefficients=True, return_value=True
+    )
     value = hsmpo.noisy_expectation(OBSERVABLE, noise)
-    assert gradient.mean == pytest.approx(value, abs=1e-12)
+    assert value_from_gradient == pytest.approx(value, abs=1e-12)
+    assert gradient.mean == value_from_gradient
     events = noise.events(ansatz.circuit)
     assert all(0 <= e < len(events) for e in gradient.removals)
     # Each term's value carries its readout error.
