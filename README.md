@@ -158,6 +158,19 @@ hamiltonian = TFIM(nqubits=8, h=0.5, backend=construct_backend("mpstab"), dense=
 print(hamiltonian.expectation(circuit))
 ```
 
+Or set mpstab once, as qibo's global backend:
+
+```python
+import qibo
+from qibo.hamiltonians import SymbolicHamiltonian
+from qibo.symbols import X, Z
+
+qibo.set_backend("mpstab")
+
+observable = SymbolicHamiltonian(form=Z(0) * Z(1) + 0.5 * X(3), nqubits=8)
+print(observable.expectation(circuit))
+```
+
 </details>
 
 More in the [tutorials](https://matteorobbiati.github.io/mpstab/tutorials/index.html):
