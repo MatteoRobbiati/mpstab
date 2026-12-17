@@ -520,11 +520,18 @@ def test_operator_channel_matches_dense(terms):
     paulis = _random_paulis(6, n_sites)
     operator, center = kernels.pauli_sum_operator(paulis, RNG.normal(size=6), None, 0.0)
     before = _dense_operator(operator, n_sites)
-    kept = []
-    center = kernels.operator_channel(operator, center, terms, None, 0.0, kept=kept)
+    kept_squared_norm_fractions = []
+    center = kernels.operator_channel(
+        operator,
+        center,
+        terms,
+        None,
+        0.0,
+        kept_squared_norm_fractions=kept_squared_norm_fractions,
+    )
     expected = sum(w * pauli_matrix(a) @ before @ pauli_matrix(b) for w, a, b in terms)
     np.testing.assert_allclose(_dense_operator(operator, n_sites), expected, atol=1e-12)
-    assert all(k == pytest.approx(1.0) for k in kept)
+    assert all(k == pytest.approx(1.0) for k in kept_squared_norm_fractions)
     # Still canonical around the returned center.
     assert kernels.squared_norm(operator, center) == pytest.approx(
         np.vdot(expected, expected).real

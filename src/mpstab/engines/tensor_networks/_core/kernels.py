@@ -192,7 +192,7 @@ def operator_conjugation(
     max_bond: int | None,
     cutoff: float,
     linalg: Linalg = NUMPY,
-    kept=None,
+    kept_squared_norm_fractions=None,
 ) -> int:
     """Replace the MPO ``O`` by ``R^dag O R``, ``R = exp(-i angle/2 generator)``.
 
@@ -229,8 +229,9 @@ def operator_conjugation(
         max_bond: largest bond dimension kept, or ``None`` for no cap.
         cutoff: ``"rsum2"`` truncation cutoff.
         linalg: array module and factorizations to run on.
-        kept: a list to append the kept squared-norm fraction of the
-            truncation to (:func:`_truncate_window`); ``None`` to skip.
+        kept_squared_norm_fractions: a list to append the squared norm the
+            truncation keeps to, as a fraction of the squared norm before it;
+            ``None`` to skip.
 
     Returns:
         The new orthogonality center.
@@ -311,7 +312,13 @@ def operator_conjugation(
             mps_sites[site] = block
 
     return _truncate_window(
-        mps_sites, window, from_left, max_bond, cutoff, linalg, kept
+        mps_sites,
+        window,
+        from_left,
+        max_bond,
+        cutoff,
+        linalg,
+        kept_squared_norm_fractions,
     )
 
 
@@ -322,7 +329,7 @@ def operator_channel(
     max_bond: int | None,
     cutoff: float,
     linalg: Linalg = NUMPY,
-    kept=None,
+    kept_squared_norm_fractions=None,
 ) -> int:
     """Replace the MPO ``O`` by ``sum_k w_k L_k O R_k``, for Pauli strings.
 
@@ -343,8 +350,9 @@ def operator_channel(
         max_bond: largest bond dimension kept, or ``None`` for no cap.
         cutoff: ``"rsum2"`` truncation cutoff.
         linalg: array module and factorizations to run on.
-        kept: a list to append the kept squared-norm fraction of the
-            truncation to; ``None`` to skip.
+        kept_squared_norm_fractions: a list to append the squared norm the
+            truncation keeps to, as a fraction of the squared norm before it;
+            ``None`` to skip.
 
     Returns:
         The new orthogonality center.
@@ -422,7 +430,7 @@ def operator_channel(
         max_bond,
         cutoff,
         linalg,
-        kept,
+        kept_squared_norm_fractions,
     )
 
 
@@ -508,7 +516,13 @@ def _windowed_rotation(
 
 
 def _truncate_window(
-    mps_sites, window, from_left, max_bond, cutoff, linalg: Linalg = NUMPY, kept=None
+    mps_sites,
+    window,
+    from_left,
+    max_bond,
+    cutoff,
+    linalg: Linalg = NUMPY,
+    kept_squared_norm_fractions=None,
 ) -> int:
     """Re-canonicalize a window whose bonds grew, then truncate it.
 
@@ -526,8 +540,9 @@ def _truncate_window(
         max_bond: largest bond dimension kept, or ``None`` for no cap.
         cutoff: ``"rsum2"`` truncation cutoff.
         linalg: array module and factorizations to run on.
-        kept: a list to append the squared norm kept by the truncation to, as
-            a fraction of the squared norm before it; ``None`` to skip.
+        kept_squared_norm_fractions: a list to append the squared norm the
+            truncation keeps to, as a fraction of the squared norm before it;
+            ``None`` to skip.
 
     Returns:
         The new orthogonality center.
@@ -536,10 +551,10 @@ def _truncate_window(
     window_start, window_end = window
 
     def record(before_site, after_site):
-        if kept is not None:
+        if kept_squared_norm_fractions is not None:
             before = float(array_module.vdot(before_site, before_site).real)
             after = squared_norm(mps_sites, after_site, linalg)
-            kept.append(after / before if before > 0 else 1.0)
+            kept_squared_norm_fractions.append(after / before if before > 0 else 1.0)
 
     if from_left:
         # QR the window into left-isometries, then truncate sweeping back.

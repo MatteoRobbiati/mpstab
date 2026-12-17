@@ -146,7 +146,7 @@ def heisenberg_expectation(
     else:
         density = passes.forward(meet)
         value = kernels.operator_trace_product(density, operator, passes.linalg)
-    fidelity = float(np.prod(passes.kept))
+    fidelity = float(np.prod(passes.kept_squared_norm_fractions))
     _, terms = pauli_terms(observable, compiled.nqubits)
     scale = sum(abs(c) for c in terms.values())
     return NoisyExpectation(
@@ -457,7 +457,7 @@ class _Passes:
             self.cones = [
                 self._cone([pauli for pauli, _ in dressed]) for _, _, dressed in parsed
             ]
-        self.kept, self.largest = [], 1
+        self.kept_squared_norm_fractions, self.largest = [], 1
 
     def _cone(self, dressed):
         """Which elements, faults and coherences can reach ``dressed``."""
@@ -480,14 +480,20 @@ class _Passes:
     def _track(self, sites):
         self.largest = max(self.largest, _largest_bond(sites))
 
-    def _forward(self, density, center, element, kept) -> int:
+    def _forward(self, density, center, element, kept_squared_norm_fractions) -> int:
         """Carry the density matrix across one element, in place."""
         kind, index = element
         if kind == _LOCATION:
             # Schrödinger picture: the terms with their two sides swapped.
             terms = [(w, right, left) for w, left, right, _, _ in self.channels[index]]
             return kernels.operator_channel(
-                density, center, terms, self.bond, self.cutoff, self.linalg, kept
+                density,
+                center,
+                terms,
+                self.bond,
+                self.cutoff,
+                self.linalg,
+                kept_squared_norm_fractions,
             )
         # R rho R^dag is the conjugation by the opposite angle.
         return kernels.operator_conjugation(
@@ -498,10 +504,12 @@ class _Passes:
             self.bond,
             self.cutoff,
             self.linalg,
-            kept,
+            kept_squared_norm_fractions,
         )
 
-    def _backward(self, operator, center, element, terms, kept) -> int:
+    def _backward(
+        self, operator, center, element, terms, kept_squared_norm_fractions
+    ) -> int:
         """Carry an observable back across one element, in place."""
         kind, index = element
         if kind == _LOCATION:
@@ -512,7 +520,7 @@ class _Passes:
                 self.bond,
                 self.cutoff,
                 self.linalg,
-                kept,
+                kept_squared_norm_fractions,
             )
         return kernels.operator_conjugation(
             operator,
@@ -522,7 +530,7 @@ class _Passes:
             self.bond,
             self.cutoff,
             self.linalg,
-            kept,
+            kept_squared_norm_fractions,
         )
 
     def _channel(self, location, cone):
@@ -553,7 +561,9 @@ class _Passes:
         state, center = self.engine.site_arrays(self.hsmpo.initial_mps())
         density = kernels.density_sites(state, self.linalg)
         for element in self.elements[: self.boundary[stop]]:
-            center = self._forward(density, center, element, self.kept)
+            center = self._forward(
+                density, center, element, self.kept_squared_norm_fractions
+            )
             self._track(density)
         return density
 
@@ -568,7 +578,9 @@ class _Passes:
         self._track(operator)
         for element in reversed(self.elements[self.boundary[stop] :]):
             terms = self.channels[element[1]] if element[0] == _LOCATION else None
-            center = self._backward(operator, center, element, terms, self.kept)
+            center = self._backward(
+                operator, center, element, terms, self.kept_squared_norm_fractions
+            )
             self._track(operator)
         return operator
 
@@ -595,7 +607,9 @@ class _Passes:
             elif e % segment == 0:
                 checkpoints[e] = (list(density), center)
             if e < n_elements - 1 or coefficients:
-                center = self._forward(density, center, element, self.kept)
+                center = self._forward(
+                    density, center, element, self.kept_squared_norm_fractions
+                )
                 self._track(density)
 
         results = [_Sweep(self, cone) for cone in self.cones]
@@ -638,7 +652,10 @@ class _Passes:
             result.mean = float(
                 np.real(kernels.operator_expectation(state, sites, self.linalg))
             )
-            result.fidelity = float(np.prod(self.kept) * np.prod(result.kept))
+            result.fidelity = float(
+                np.prod(self.kept_squared_norm_fractions)
+                * np.prod(result.kept_squared_norm_fractions)
+            )
         return results
 
     def _visit(self, e, density, operator, result):
@@ -673,14 +690,22 @@ class _Passes:
                     result.coherence[i] = 2.0 * self.compiled.coherence_signs[i] * value
                     result.seen_coherence[i] = True
             operator[1] = self._backward(
-                sites, center, self.elements[e], terms, result.kept
+                sites,
+                center,
+                self.elements[e],
+                terms,
+                result.kept_squared_norm_fractions,
             )
         else:
             if self.compiled.rotation_source[index] < 0:
                 (value,) = result.traces(density, sites, [(identity, identity)])
                 result.rotation_removal[index] = value.real
             operator[1] = self._backward(
-                sites, center, self.elements[e], None, result.kept
+                sites,
+                center,
+                self.elements[e],
+                None,
+                result.kept_squared_norm_fractions,
             )
             # d/dangle Tr(rho R^dag O R) = -i/2 Tr(rho [C, G]) = Im Tr(G rho C).
             (value,) = result.traces(
@@ -709,7 +734,7 @@ class _Sweep:
         self.coherence = np.zeros(len(compiled.coherence_weights), dtype=complex)
         self.seen_coherence = np.zeros(len(compiled.coherence_weights), dtype=bool)
         self.coefficients = {}
-        self.kept, self.largest, self.fidelity = [], 1, 1.0
+        self.kept_squared_norm_fractions, self.largest, self.fidelity = [], 1, 1.0
 
 
 class _PairTraces:
