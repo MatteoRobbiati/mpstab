@@ -39,6 +39,26 @@ A powerful use case is computing expectation values of Hamiltonians using MPSTAB
     expectation = hamiltonian.expectation(circuit)
     print(f"<TFIM> = {expectation}")
 
+Setting mpstab as the Global Backend
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+You can also set ``mpstab`` once, with ``qibo.set_backend``. Every observable built afterwards uses it, so no ``backend`` argument is needed::
+
+    import qibo
+    from qibo import Circuit, gates
+    from qibo.hamiltonians import SymbolicHamiltonian
+    from qibo.symbols import X, Z
+
+    qibo.set_backend("mpstab")
+
+    circuit = Circuit(8)
+    circuit.add(gates.H(q) for q in range(8))
+    circuit.add(gates.RY(q, theta=0.3) for q in range(8))
+    circuit.add(gates.CNOT(0, 1))
+
+    observable = SymbolicHamiltonian(form=Z(0) * Z(1) + 0.5 * X(3), nqubits=8)
+    print(observable.expectation(circuit))
+
 Benefits of Using MPSTAB as a Backend
 --------------------------------------
 
