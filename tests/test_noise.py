@@ -768,12 +768,28 @@ def test_depolarizing_from_average_gate_fidelity(nqubits):
     assert (dimension * entanglement_fidelity + 1) / (dimension + 1) == pytest.approx(
         fidelity, abs=1e-12
     )
-    with pytest.raises(ValueError, match="outside"):
-        DepolarizingError.from_average_gate_fidelity(fidelity=1.01, nqubits=nqubits)
-    with pytest.raises(ValueError, match="outside"):
-        DepolarizingError.from_average_gate_fidelity(
-            fidelity=0.9 / (dimension + 1), nqubits=nqubits
-        )
+    # The ends of the range: no error, and the completely depolarizing
+    # channel, which leaves I / d whatever the input.
+    assert DepolarizingError.from_average_gate_fidelity(
+        fidelity=1.0, nqubits=nqubits
+    ).lam == pytest.approx(0.0, abs=1e-15)
+    assert DepolarizingError.from_average_gate_fidelity(
+        fidelity=1 / (dimension + 1), nqubits=nqubits
+    ).lam == pytest.approx(dimension**2 / (dimension**2 - 1))
+
+
+@pytest.mark.parametrize(
+    "fidelity, nqubits, message",
+    [
+        (0.99, 0, "at least one qubit"),
+        (1.01, 1, "outside"),
+        (0.3, 1, "outside"),
+        (0.19, 2, "outside"),
+    ],
+)
+def test_depolarizing_from_average_gate_fidelity_rejects(fidelity, nqubits, message):
+    with pytest.raises(ValueError, match=message):
+        DepolarizingError.from_average_gate_fidelity(fidelity=fidelity, nqubits=nqubits)
 
 
 def test_new_errors_scaled():

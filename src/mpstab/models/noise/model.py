@@ -157,7 +157,9 @@ class DepolarizingError:
                 f"Average gate fidelity {fidelity} outside [1/{dimension + 1}, 1], "
                 f"the range of depolarizing channels on {nqubits} qubit(s)."
             )
-        return cls(dimension * (1 - fidelity) / (dimension - 1))
+        lam = dimension * (1 - fidelity) / (dimension - 1)
+        # At the lower end, rounding can put lam a hair above d^2 / (d^2 - 1).
+        return cls(min(lam, dimension**2 / (dimension**2 - 1)))
 
     #: Always acts on the whole gate.
     width = None
