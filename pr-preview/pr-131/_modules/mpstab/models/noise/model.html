@@ -426,8 +426,9 @@
 <span class="sd">        add it only to gates on ``nqubits`` qubits.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            fidelity: average gate fidelity, in ``[1 / (d + 1), 1]``; the lower</span>
-<span class="sd">                end is the completely depolarizing channel.</span>
+<span class="sd">            fidelity: average gate fidelity, in ``[1 / (d + 1), 1]``. ``F = 1 / d``</span>
+<span class="sd">                is the completely depolarizing channel; below it the identity</span>
+<span class="sd">                gets less weight than each other Pauli, and none at ``1 / (d + 1)``.</span>
 <span class="sd">            nqubits: number of qubits of the gate.</span>
 
 <span class="sd">        Returns:</span>

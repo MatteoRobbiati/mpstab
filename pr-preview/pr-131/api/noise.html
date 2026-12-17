@@ -568,8 +568,9 @@ add it only to gates on <code class="docutils literal notranslate"><span class="
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>fidelity</strong> – average gate fidelity, in <code class="docutils literal notranslate"><span class="pre">[1</span> <span class="pre">/</span> <span class="pre">(d</span> <span class="pre">+</span> <span class="pre">1),</span> <span class="pre">1]</span></code>; the lower
-end is the completely depolarizing channel.</p></li>
+<li><p><strong>fidelity</strong> – average gate fidelity, in <code class="docutils literal notranslate"><span class="pre">[1</span> <span class="pre">/</span> <span class="pre">(d</span> <span class="pre">+</span> <span class="pre">1),</span> <span class="pre">1]</span></code>. <code class="docutils literal notranslate"><span class="pre">F</span> <span class="pre">=</span> <span class="pre">1</span> <span class="pre">/</span> <span class="pre">d</span></code>
+is the completely depolarizing channel; below it the identity
+gets less weight than each other Pauli, and none at <code class="docutils literal notranslate"><span class="pre">1</span> <span class="pre">/</span> <span class="pre">(d</span> <span class="pre">+</span> <span class="pre">1)</span></code>.</p></li>
 <li><p><strong>nqubits</strong> – number of qubits of the gate.</p></li>
 </ul>
 </dd>
