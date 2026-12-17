@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 import stim
 from qibo import Circuit, gates
+from scipy import sparse
 from utils import monte_carlo_expectation_from_noise_model
 
 import mpstab.models.noise
@@ -31,7 +32,7 @@ from mpstab.models.noise import (
     StatePreparationError,
     ThermalRelaxationError,
 )
-from mpstab.models.noise.compile import CompiledNoise, compile_noise
+from mpstab.models.noise.compile import CompiledNoise, _PauliSet, compile_noise
 from mpstab.models.noise.events import (
     CoherentRotation,
     KrausChannel,
@@ -51,7 +52,7 @@ from mpstab.models.noise.noise_mpo import (
     noise_mpo_expectation,
     noise_mpo_expectations,
 )
-from mpstab.pauli import anticommutation, pauli_light_cone, pauli_matrix
+from mpstab.pauli import _symplectic, anticommutation, pauli_light_cone, pauli_matrix
 
 OBSERVABLE = {"ZZIII": 0.7, "IXIXI": -0.4, "IIYZI": 0.3}
 
@@ -717,6 +718,66 @@ def test_relaxation_matches_density_matrix(make_ansatz):
     assert abs(result.mean - exact) <= 4 * result.stderr + 1e-10
     noiseless = HSMPO(ansatz).expectation(OBSERVABLE)
     assert abs(exact - noiseless) > 1e-3  # and the noise matters
+
+
+def test_bulk_value_does_not_depend_on_the_chain_length():
+    # From 64 qubits on the symplectic matrices of the cone search are sparse.
+    # A bulk observable two steps deep sees the same local circuit on 20 and
+    # on 100 qubits, so its noisy value and derivatives must agree.
+    noise = NoiseModel().add(ThermalRelaxationError(t1=100e-6, t2=80e-6, time=200e-9))
+    results = []
+    for nqubits, left in ((20, 9), (100, 49)):
+        ansatz = KickedIsing(
+            nqubits=nqubits, n_steps=2, theta_h=0.7, theta_z=0.3, theta_j=-np.pi / 2
+        )
+        observable = "I" * left + "ZZ" + "I" * (nqubits - left - 2)
+        results.append(
+            HSMPO(ansatz).noisy_gradient(
+                observable=observable, noise=noise, return_value=True
+            )
+        )
+    (short_value, short_gradient), (long_value, long_gradient) = results
+    assert long_value == pytest.approx(short_value, abs=1e-10)
+    assert abs(long_value - HSMPO(ansatz).expectation(observable)) > 1e-3
+    short_derivatives, long_derivatives = (
+        sorted(
+            abs(value)
+            for derivatives in gradient.event_derivatives.values()
+            for value in derivatives.values()
+        )
+        for gradient in (short_gradient, long_gradient)
+    )
+    assert np.allclose(long_derivatives, short_derivatives, atol=1e-10)
+
+
+@pytest.mark.parametrize("nqubits", [8, 100])
+def test_pauli_set_anticommutation(nqubits):
+    # The cone search keeps a set of Pauli strings and asks which new strings
+    # anticommute with any of them. From 64 qubits on, _symplectic gives
+    # sparse matrices, which the set must take like dense ones.
+    def strings(*placed):
+        labels = []
+        for letters, first in placed:
+            label = ["I"] * nqubits
+            label[first : first + len(letters)] = letters
+            labels.append("".join(label))
+        return _symplectic(labels, nqubits)
+
+    probes = strings(("Z", 3), ("X", 3), ("ZZ", 3), ("X", 6))
+    assert sparse.issparse(probes[0]) == (nqubits >= 64)
+    pauli_set = _PauliSet(nqubits)
+    assert pauli_set.anticommutes(*probes).tolist() == [False] * 4
+    # The identity is dropped, so the set stays empty.
+    pauli_set.add(*_symplectic(["I" * nqubits], nqubits))
+    assert pauli_set.size == 0
+    pauli_set.add(*strings(("X", 3)))
+    assert pauli_set.anticommutes(*probes).tolist() == [True, False, True, False]
+    # Enough strings to grow the storage past its first 16 rows.
+    pauli_set.add(*strings(*[("Y", 7)] * 20))
+    assert pauli_set.size == 21
+    assert pauli_set.anticommutes(*probes).tolist() == [True, False, True, False]
+    no_strings = (np.zeros((0, nqubits)), np.zeros((0, nqubits)))
+    assert pauli_set.anticommutes(*no_strings).shape == (0,)
 
 
 def test_random_two_qubit_kraus_matches_density_matrix():
