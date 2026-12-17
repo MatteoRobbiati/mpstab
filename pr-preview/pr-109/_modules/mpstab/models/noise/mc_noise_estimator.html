@@ -391,7 +391,8 @@
 <span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">NoisyExpectation</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Result of :meth:`~mpstab.HSMPO.noisy_expectation`.</span>
+<span class="sd">    Full result of :func:`monte_carlo_expectation` and of</span>
+<span class="sd">    :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation`.</span>
 
 <span class="sd">    Attributes:</span>
 <span class="sd">        mean: the noisy expectation value.</span>
@@ -452,9 +453,9 @@
 
 
 
-<div class="viewcode-block" id="noisy_expectation">
-<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.noisy_expectation">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">noisy_expectation</span><span class="p">(</span>
+<div class="viewcode-block" id="monte_carlo_expectation">
+<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.monte_carlo_expectation">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">monte_carlo_expectation</span><span class="p">(</span>
     <span class="n">compiled</span><span class="p">:</span> <span class="n">CompiledNoise</span><span class="p">,</span>
     <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
     <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span><span class="p">,</span>
@@ -514,7 +515,7 @@
 <span class="sd">        from qibo import Circuit, gates</span>
 <span class="sd">        from mpstab import HSMPO</span>
 <span class="sd">        from mpstab.models.noise.compile import compile_noise</span>
-<span class="sd">        from mpstab.models.noise.mc_noise_estimator import noisy_expectation</span>
+<span class="sd">        from mpstab.models.noise.mc_noise_estimator import monte_carlo_expectation</span>
 <span class="sd">        from mpstab.models.noise.events import PauliChannel</span>
 
 <span class="sd">        circuit = Circuit(2)</span>
@@ -525,7 +526,7 @@
 <span class="sd">            for g in range(2)</span>
 <span class="sd">        ]</span>
 <span class="sd">        compiled = compile_noise(HSMPO(circuit), events)</span>
-<span class="sd">        result = noisy_expectation(</span>
+<span class="sd">        result = monte_carlo_expectation(</span>
 <span class="sd">            compiled=compiled,</span>
 <span class="sd">            observable=&quot;ZZ&quot;,</span>
 <span class="sd">            n_samples=200,  # realizations with two or more faults</span>

@@ -322,7 +322,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.compile</span><span class="w"> </span><span class="kn">import</span> <span class="n">compile_noise</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.mc_noise_estimator</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">MonteCarloNoiseSampling</span><span class="p">,</span>
-    <span class="n">noisy_expectation</span><span class="p">,</span>
+    <span class="n">monte_carlo_expectation</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.models.noise.noise_mpo</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">NoiseMPO</span><span class="p">,</span>
@@ -887,7 +887,7 @@
 <span class="sd">            ``return_error``. The full report of each method, with the</span>
 <span class="sd">            statistical and truncation errors apart, comes from</span>
 <span class="sd">            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and</span>
-<span class="sd">            :func:`~mpstab.models.noise.mc_noise_estimator.noisy_expectation`.</span>
+<span class="sd">            :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.</span>
 
 <span class="sd">        Example::</span>
 
@@ -922,7 +922,7 @@
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">NoiseMPO</span><span class="p">):</span>
             <span class="n">result</span> <span class="o">=</span> <span class="n">noise_mpo_expectation</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="n">terms</span><span class="p">,</span> <span class="n">split</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">split</span><span class="p">)</span>
         <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">MonteCarloNoiseSampling</span><span class="p">):</span>
-            <span class="n">result</span> <span class="o">=</span> <span class="n">noisy_expectation</span><span class="p">(</span>
+            <span class="n">result</span> <span class="o">=</span> <span class="n">monte_carlo_expectation</span><span class="p">(</span>
                 <span class="n">compiled</span><span class="p">,</span>
                 <span class="n">terms</span><span class="p">,</span>
                 <span class="n">n_samples</span><span class="o">=</span><span class="n">method</span><span class="o">.</span><span class="n">n_samples</span><span class="p">,</span>
@@ -944,30 +944,38 @@
 <div class="viewcode-block" id="HSMPO.noisy_gradient">
 <a class="viewcode-back" href="../../../api/evolutors.html#mpstab.evolutors.hsmpo.HSMPO.noisy_gradient">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">noisy_gradient</span><span class="p">(</span>
-        <span class="bp">self</span><span class="p">,</span> <span class="n">observables</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Observable</span><span class="p">],</span> <span class="n">noise</span><span class="p">,</span> <span class="n">coefficients</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span>
+        <span class="n">noise</span><span class="p">,</span>
+        <span class="n">coefficients</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="n">return_value</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">        The noisy value of each observable, its derivative with respect to</span>
-<span class="sd">        every gate angle and every noise parameter, and its change when any</span>
-<span class="sd">        single error of ``noise`` is removed.</span>
+<span class="sd">        Gradient of :meth:`noisy_expectation` with respect to every gate angle</span>
+<span class="sd">        and every noise parameter, and the change of the noisy value when any</span>
+<span class="sd">        single error of ``noise`` is removed: the noisy counterpart of</span>
+<span class="sd">        :meth:`gradient`.</span>
 
-<span class="sd">        One forward pass of the noisy density matrix, shared by all the</span>
-<span class="sd">        observables, and one backward pass of each, all as MPOs capped at</span>
-<span class="sd">        :attr:`max_bond_dimension`</span>
-<span class="sd">        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`).</span>
+<span class="sd">        One forward pass of the noisy density matrix and one backward pass of</span>
+<span class="sd">        the observable, both as MPOs capped at :attr:`max_bond_dimension`</span>
+<span class="sd">        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`, which also</span>
+<span class="sd">        shares the forward pass among several observables).</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            observables: the observables, each a Pauli string or any other</span>
-<span class="sd">                format :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
+<span class="sd">            observable: a Pauli string or any other format</span>
+<span class="sd">                :func:`~mpstab.hamiltonians.pauli_terms` accepts.</span>
 <span class="sd">            noise: a :class:`~mpstab.models.noise.NoiseModel`.</span>
-<span class="sd">            coefficients: also give the noisy value of each Pauli term of each</span>
+<span class="sd">            coefficients: also give the noisy value of each Pauli term of the</span>
 <span class="sd">                observable, readout errors included.</span>
+<span class="sd">            return_value: also return the noisy expectation value, which the</span>
+<span class="sd">                two passes compute anyway.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            One :class:`~mpstab.models.noise.noise_mpo.NoiseGradient` per</span>
-<span class="sd">            observable, in order. Its ``gates`` are keyed by the index of the</span>
-<span class="sd">            gate in ``ansatz.circuit.queue``, its ``events`` and ``removals``</span>
-<span class="sd">            by the index of the event in ``noise.events(ansatz.circuit)``.</span>
+<span class="sd">            A :class:`~mpstab.models.noise.noise_mpo.NoiseGradient`, or</span>
+<span class="sd">            ``(value, gradient)`` with ``return_value``. Its ``gates`` are</span>
+<span class="sd">            keyed by the index of the gate in ``ansatz.circuit.queue``, its</span>
+<span class="sd">            ``events`` and ``removals`` by the index of the event in</span>
+<span class="sd">            ``noise.events(ansatz.circuit)``.</span>
 
 <span class="sd">        Example::</span>
 
@@ -978,43 +986,37 @@
 <span class="sd">            ansatz = KickedIsing(nqubits=4, n_steps=2, theta_h=0.7)</span>
 <span class="sd">            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)</span>
 
-<span class="sd">            zz, xx = HSMPO(ansatz).noisy_gradient(</span>
-<span class="sd">                observables=[&quot;ZIIZ&quot;, &quot;XXII&quot;], noise=noise_model</span>
+<span class="sd">            value, gradient = HSMPO(ansatz).noisy_gradient(</span>
+<span class="sd">                observable=&quot;ZIIZ&quot;, noise=noise_model, return_value=True</span>
 <span class="sd">            )</span>
 <span class="sd">            events = noise_model.events(ansatz.circuit)</span>
-<span class="sd">            worst = max(zz.removals, key=lambda e: abs(zz.removals[e]))</span>
-<span class="sd">            print(zz.mean, events[worst], zz.removals[worst])</span>
+<span class="sd">            worst = max(gradient.removals, key=lambda e: abs(gradient.removals[e]))</span>
+<span class="sd">            print(value, events[worst], gradient.removals[worst])</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame</span> <span class="o">!=</span> <span class="s2">&quot;full&quot;</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">&quot;noisy_gradient places the noise on the circuit&#39;s gates, so it &quot;</span>
                 <span class="s2">&quot;needs clifford_frame=&#39;full&#39;.&quot;</span>
             <span class="p">)</span>
-        <span class="n">folded</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">observable</span> <span class="ow">in</span> <span class="n">observables</span>
-        <span class="p">]</span>
+        <span class="n">constant</span><span class="p">,</span> <span class="n">terms</span> <span class="o">=</span> <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
         <span class="n">compiled</span> <span class="o">=</span> <span class="n">compile_noise</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">noise</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">))</span>
-        <span class="n">gradients</span> <span class="o">=</span> <span class="n">noise_gradient</span><span class="p">(</span>
-            <span class="n">compiled</span><span class="p">,</span> <span class="p">[</span><span class="n">terms</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">terms</span> <span class="ow">in</span> <span class="n">folded</span><span class="p">],</span> <span class="n">coefficients</span><span class="o">=</span><span class="n">coefficients</span>
+        <span class="p">(</span><span class="n">gradient</span><span class="p">,)</span> <span class="o">=</span> <span class="n">noise_gradient</span><span class="p">(</span><span class="n">compiled</span><span class="p">,</span> <span class="p">[</span><span class="n">terms</span><span class="p">],</span> <span class="n">coefficients</span><span class="o">=</span><span class="n">coefficients</span><span class="p">)</span>
+        <span class="n">term_values</span> <span class="o">=</span> <span class="n">gradient</span><span class="o">.</span><span class="n">coefficients</span>
+        <span class="k">if</span> <span class="n">coefficients</span><span class="p">:</span>
+            <span class="c1"># Each term&#39;s value with readout: the values of its subterms.</span>
+            <span class="n">term_values</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)[</span><span class="mi">1</span><span class="p">]:</span>
+                <span class="n">offset</span><span class="p">,</span> <span class="n">subterms</span> <span class="o">=</span> <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">({</span><span class="n">pauli</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">},</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+                <span class="n">term_values</span><span class="p">[</span><span class="n">pauli</span><span class="p">]</span> <span class="o">=</span> <span class="n">offset</span> <span class="o">+</span> <span class="nb">sum</span><span class="p">(</span>
+                    <span class="n">coefficient</span> <span class="o">*</span> <span class="n">gradient</span><span class="o">.</span><span class="n">coefficients</span><span class="p">[</span><span class="n">subterm</span><span class="p">]</span>
+                    <span class="k">for</span> <span class="n">subterm</span><span class="p">,</span> <span class="n">coefficient</span> <span class="ow">in</span> <span class="n">subterms</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+                <span class="p">)</span>
+        <span class="n">gradient</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span>
+            <span class="n">gradient</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="n">gradient</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">,</span> <span class="n">coefficients</span><span class="o">=</span><span class="n">term_values</span>
         <span class="p">)</span>
-        <span class="n">results</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">observable</span><span class="p">,</span> <span class="p">(</span><span class="n">constant</span><span class="p">,</span> <span class="n">_</span><span class="p">),</span> <span class="n">gradient</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">observables</span><span class="p">,</span> <span class="n">folded</span><span class="p">,</span> <span class="n">gradients</span><span class="p">):</span>
-            <span class="n">values</span> <span class="o">=</span> <span class="n">gradient</span><span class="o">.</span><span class="n">coefficients</span>
-            <span class="k">if</span> <span class="n">coefficients</span><span class="p">:</span>
-                <span class="c1"># Each term&#39;s value with readout: the values of its subterms.</span>
-                <span class="n">values</span> <span class="o">=</span> <span class="p">{}</span>
-                <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)[</span><span class="mi">1</span><span class="p">]:</span>
-                    <span class="n">offset</span><span class="p">,</span> <span class="n">subterms</span> <span class="o">=</span> <span class="n">noise</span><span class="o">.</span><span class="n">readout_observable</span><span class="p">(</span>
-                        <span class="p">{</span><span class="n">pauli</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">},</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span>
-                    <span class="p">)</span>
-                    <span class="n">values</span><span class="p">[</span><span class="n">pauli</span><span class="p">]</span> <span class="o">=</span> <span class="n">offset</span> <span class="o">+</span> <span class="nb">sum</span><span class="p">(</span>
-                        <span class="n">c</span> <span class="o">*</span> <span class="n">gradient</span><span class="o">.</span><span class="n">coefficients</span><span class="p">[</span><span class="n">s</span><span class="p">]</span> <span class="k">for</span> <span class="n">s</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">subterms</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
-                    <span class="p">)</span>
-            <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="n">replace</span><span class="p">(</span><span class="n">gradient</span><span class="p">,</span> <span class="n">mean</span><span class="o">=</span><span class="n">gradient</span><span class="o">.</span><span class="n">mean</span> <span class="o">+</span> <span class="n">constant</span><span class="p">,</span> <span class="n">coefficients</span><span class="o">=</span><span class="n">values</span><span class="p">)</span>
-            <span class="p">)</span>
-        <span class="k">return</span> <span class="n">results</span></div>
+        <span class="k">if</span> <span class="n">return_value</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">gradient</span><span class="o">.</span><span class="n">mean</span><span class="p">,</span> <span class="n">gradient</span>
+        <span class="k">return</span> <span class="n">gradient</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_evaluate_terms</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">terms</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">backpropagated</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">state_mps</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>

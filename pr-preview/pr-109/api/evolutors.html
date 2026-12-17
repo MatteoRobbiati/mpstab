@@ -590,7 +590,7 @@ statistical standard error, in quadrature.</p></li>
 <code class="docutils literal notranslate"><span class="pre">return_error</span></code>. The full report of each method, with the
 statistical and truncation errors apart, comes from
 <a class="reference internal" href="noise.html#mpstab.models.noise.noise_mpo.noise_mpo_expectation" title="mpstab.models.noise.noise_mpo.noise_mpo_expectation"><code class="xref py py-func docutils literal notranslate"><span class="pre">noise_mpo_expectation()</span></code></a> and
-<a class="reference internal" href="noise.html#mpstab.models.noise.mc_noise_estimator.noisy_expectation" title="mpstab.models.noise.mc_noise_estimator.noisy_expectation"><code class="xref py py-func docutils literal notranslate"><span class="pre">noisy_expectation()</span></code></a>.</p>
+<a class="reference internal" href="noise.html#mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation" title="mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation"><code class="xref py py-func docutils literal notranslate"><span class="pre">monte_carlo_expectation()</span></code></a>.</p>
 </dd>
 </dl>
 <p>Example:</p>
@@ -620,29 +620,33 @@ statistical and truncation errors apart, comes from
 
 <dl class="py method">
 <dt class="sig sig-object py" id="mpstab.evolutors.hsmpo.HSMPO.noisy_gradient">
-<span class="sig-name descname"><span class="pre">noisy_gradient</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">observables</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">noise</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficients</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/evolutors/hsmpo.html#HSMPO.noisy_gradient"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.evolutors.hsmpo.HSMPO.noisy_gradient" title="Link to this definition">¶</a></dt>
-<dd><p>The noisy value of each observable, its derivative with respect to
-every gate angle and every noise parameter, and its change when any
-single error of <code class="docutils literal notranslate"><span class="pre">noise</span></code> is removed.</p>
-<p>One forward pass of the noisy density matrix, shared by all the
-observables, and one backward pass of each, all as MPOs capped at
-<a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.max_bond_dimension" title="mpstab.evolutors.hsmpo.HSMPO.max_bond_dimension"><code class="xref py py-attr docutils literal notranslate"><span class="pre">max_bond_dimension</span></code></a>
-(<a class="reference internal" href="noise.html#mpstab.models.noise.noise_mpo.noise_gradient" title="mpstab.models.noise.noise_mpo.noise_gradient"><code class="xref py py-func docutils literal notranslate"><span class="pre">noise_gradient()</span></code></a>).</p>
+<span class="sig-name descname"><span class="pre">noisy_gradient</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">observable</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">list</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">SymbolicHamiltonian</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">noise</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficients</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">return_value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/evolutors/hsmpo.html#HSMPO.noisy_gradient"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.evolutors.hsmpo.HSMPO.noisy_gradient" title="Link to this definition">¶</a></dt>
+<dd><p>Gradient of <a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.noisy_expectation" title="mpstab.evolutors.hsmpo.HSMPO.noisy_expectation"><code class="xref py py-meth docutils literal notranslate"><span class="pre">noisy_expectation()</span></code></a> with respect to every gate angle
+and every noise parameter, and the change of the noisy value when any
+single error of <code class="docutils literal notranslate"><span class="pre">noise</span></code> is removed: the noisy counterpart of
+<a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.gradient" title="mpstab.evolutors.hsmpo.HSMPO.gradient"><code class="xref py py-meth docutils literal notranslate"><span class="pre">gradient()</span></code></a>.</p>
+<p>One forward pass of the noisy density matrix and one backward pass of
+the observable, both as MPOs capped at <a class="reference internal" href="#mpstab.evolutors.hsmpo.HSMPO.max_bond_dimension" title="mpstab.evolutors.hsmpo.HSMPO.max_bond_dimension"><code class="xref py py-attr docutils literal notranslate"><span class="pre">max_bond_dimension</span></code></a>
+(<a class="reference internal" href="noise.html#mpstab.models.noise.noise_mpo.noise_gradient" title="mpstab.models.noise.noise_mpo.noise_gradient"><code class="xref py py-func docutils literal notranslate"><span class="pre">noise_gradient()</span></code></a>, which also
+shares the forward pass among several observables).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>observables</strong> – the observables, each a Pauli string or any other
-format <a class="reference internal" href="pauli.html#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a> accepts.</p></li>
+<li><p><strong>observable</strong> – a Pauli string or any other format
+<a class="reference internal" href="pauli.html#mpstab.hamiltonians.pauli_terms" title="mpstab.hamiltonians.pauli_terms"><code class="xref py py-func docutils literal notranslate"><span class="pre">pauli_terms()</span></code></a> accepts.</p></li>
 <li><p><strong>noise</strong> – a <code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseModel</span></code>.</p></li>
-<li><p><strong>coefficients</strong> – also give the noisy value of each Pauli term of each
+<li><p><strong>coefficients</strong> – also give the noisy value of each Pauli term of the
 observable, readout errors included.</p></li>
+<li><p><strong>return_value</strong> – also return the noisy expectation value, which the
+two passes compute anyway.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>One <a class="reference internal" href="noise.html#mpstab.models.noise.NoiseGradient" title="mpstab.models.noise.noise_mpo.NoiseGradient"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseGradient</span></code></a> per
-observable, in order. Its <code class="docutils literal notranslate"><span class="pre">gates</span></code> are keyed by the index of the
-gate in <code class="docutils literal notranslate"><span class="pre">ansatz.circuit.queue</span></code>, its <code class="docutils literal notranslate"><span class="pre">events</span></code> and <code class="docutils literal notranslate"><span class="pre">removals</span></code>
-by the index of the event in <code class="docutils literal notranslate"><span class="pre">noise.events(ansatz.circuit)</span></code>.</p>
+<dd class="field-even"><p>A <a class="reference internal" href="noise.html#mpstab.models.noise.NoiseGradient" title="mpstab.models.noise.noise_mpo.NoiseGradient"><code class="xref py py-class docutils literal notranslate"><span class="pre">NoiseGradient</span></code></a>, or
+<code class="docutils literal notranslate"><span class="pre">(value,</span> <span class="pre">gradient)</span></code> with <code class="docutils literal notranslate"><span class="pre">return_value</span></code>. Its <code class="docutils literal notranslate"><span class="pre">gates</span></code> are
+keyed by the index of the gate in <code class="docutils literal notranslate"><span class="pre">ansatz.circuit.queue</span></code>, its
+<code class="docutils literal notranslate"><span class="pre">events</span></code> and <code class="docutils literal notranslate"><span class="pre">removals</span></code> by the index of the event in
+<code class="docutils literal notranslate"><span class="pre">noise.events(ansatz.circuit)</span></code>.</p>
 </dd>
 </dl>
 <p>Example:</p>
@@ -653,12 +657,12 @@ by the index of the event in <code class="docutils literal notranslate"><span cl
 <span class="n">ansatz</span> <span class="o">=</span> <span class="n">KickedIsing</span><span class="p">(</span><span class="n">nqubits</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">n_steps</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">theta_h</span><span class="o">=</span><span class="mf">0.7</span><span class="p">)</span>
 <span class="n">noise_model</span> <span class="o">=</span> <span class="n">NoiseModel</span><span class="p">()</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">DepolarizingError</span><span class="p">(</span><span class="mf">1e-3</span><span class="p">),</span> <span class="n">gates</span><span class="o">.</span><span class="n">CNOT</span><span class="p">)</span>
 
-<span class="n">zz</span><span class="p">,</span> <span class="n">xx</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">)</span><span class="o">.</span><span class="n">noisy_gradient</span><span class="p">(</span>
-    <span class="n">observables</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="s2">&quot;XXII&quot;</span><span class="p">],</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span>
+<span class="n">value</span><span class="p">,</span> <span class="n">gradient</span> <span class="o">=</span> <span class="n">HSMPO</span><span class="p">(</span><span class="n">ansatz</span><span class="p">)</span><span class="o">.</span><span class="n">noisy_gradient</span><span class="p">(</span>
+    <span class="n">observable</span><span class="o">=</span><span class="s2">&quot;ZIIZ&quot;</span><span class="p">,</span> <span class="n">noise</span><span class="o">=</span><span class="n">noise_model</span><span class="p">,</span> <span class="n">return_value</span><span class="o">=</span><span class="kc">True</span>
 <span class="p">)</span>
 <span class="n">events</span> <span class="o">=</span> <span class="n">noise_model</span><span class="o">.</span><span class="n">events</span><span class="p">(</span><span class="n">ansatz</span><span class="o">.</span><span class="n">circuit</span><span class="p">)</span>
-<span class="n">worst</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">zz</span><span class="o">.</span><span class="n">removals</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">e</span><span class="p">:</span> <span class="nb">abs</span><span class="p">(</span><span class="n">zz</span><span class="o">.</span><span class="n">removals</span><span class="p">[</span><span class="n">e</span><span class="p">]))</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">zz</span><span class="o">.</span><span class="n">mean</span><span class="p">,</span> <span class="n">events</span><span class="p">[</span><span class="n">worst</span><span class="p">],</span> <span class="n">zz</span><span class="o">.</span><span class="n">removals</span><span class="p">[</span><span class="n">worst</span><span class="p">])</span>
+<span class="n">worst</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">gradient</span><span class="o">.</span><span class="n">removals</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">e</span><span class="p">:</span> <span class="nb">abs</span><span class="p">(</span><span class="n">gradient</span><span class="o">.</span><span class="n">removals</span><span class="p">[</span><span class="n">e</span><span class="p">]))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">events</span><span class="p">[</span><span class="n">worst</span><span class="p">],</span> <span class="n">gradient</span><span class="o">.</span><span class="n">removals</span><span class="p">[</span><span class="n">worst</span><span class="p">])</span>
 </pre></div>
 </div>
 </dd></dl>
