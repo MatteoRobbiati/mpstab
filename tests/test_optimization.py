@@ -81,7 +81,7 @@ class TestDMRGOptimization:
 
         # Optimize ZZZZ (should reach -1.0 ground state)
         result = hsmpo.minimize_expectation(
-            observables="ZZZZ",
+            observable="ZZZZ",
             method="dmrg",
             bond_dims=[10, 20],
             max_sweeps=10,
@@ -107,7 +107,7 @@ class TestDMRGOptimization:
         hamiltonian = {"ZZZZ": 1.0, "XXXX": 0.5}
 
         result = hsmpo.minimize_expectation(
-            observables=hamiltonian,
+            observable=hamiltonian,
             method="dmrg",
             bond_dims=[10, 20, 50],
             max_sweeps=10,
@@ -131,7 +131,7 @@ class TestDMRGOptimization:
         """The identity term / constant shifts the reported energy, not the state."""
         hsmpo = HSMPO(ansatz=HardwareEfficient(nqubits=4, nlayers=2))
         result = hsmpo.minimize_expectation(
-            observables=hamiltonian, bond_dims=[8], max_sweeps=10, verbosity=0
+            observable=hamiltonian, bond_dims=[8], max_sweeps=10, verbosity=0
         )
         # Ground state of ZZ + 0.5 XX on disjoint pairs is -1.5; the offset is +2.
         assert result["energy"] == pytest.approx(0.5, abs=1e-6)
@@ -146,7 +146,7 @@ class TestDMRGOptimization:
         observables = {"ZZZZ": 1.0, "XXXX": 1.0, "YYYY": 1.0}
 
         result = hsmpo.minimize_expectation(
-            observables=observables,
+            observable=observables,
             method="dmrg",
             bond_dims=[10, 20],
             max_sweeps=10,
@@ -171,7 +171,7 @@ class TestDMRGOptimization:
         """A list is several observables, so DMRG, which minimizes one, refuses it."""
         hsmpo = HSMPO(ansatz=HardwareEfficient(nqubits=4, nlayers=1))
         with pytest.raises(ValueError, match="dict"):
-            hsmpo.minimize_expectation(observables=["ZZZZ", "XXXX"], verbosity=0)
+            hsmpo.minimize_expectation(observable=["ZZZZ", "XXXX"], verbosity=0)
 
     def test_symbolic_hamiltonian_optimization(self):
         """Test optimization with SymbolicHamiltonian."""
@@ -188,7 +188,7 @@ class TestDMRGOptimization:
         H_symbolic = SymbolicHamiltonian(nqubits=4, form=ham_form)
 
         result = hsmpo.minimize_expectation(
-            observables=H_symbolic,
+            observable=H_symbolic,
             method="dmrg",
             bond_dims=[10, 20, 50],
             max_sweeps=10,
@@ -207,7 +207,7 @@ class TestDMRGOptimization:
 
         # First optimization
         result1 = hsmpo.minimize_expectation(
-            observables="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
+            observable="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
         )
         energy1 = result1["energy"]
 
@@ -217,7 +217,7 @@ class TestDMRGOptimization:
 
         # Re-optimize (should start from different initial MPS)
         result2 = hsmpo.minimize_expectation(
-            observables="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
+            observable="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
         )
         energy2 = result2["energy"]
 
@@ -237,7 +237,7 @@ class TestDMRGOptimization:
 
         # Optimize
         result = hsmpo.minimize_expectation(
-            observables="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
+            observable="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
         )
 
         # Get optimized MPS expectation
@@ -377,7 +377,7 @@ class TestEngineSupportValidation:
 
         # Should work without error
         result = hsmpo.minimize_expectation(
-            observables={"ZZZZ": 1.0},
+            observable={"ZZZZ": 1.0},
             method="dmrg",
             bond_dims=[8],
             max_sweeps=2,

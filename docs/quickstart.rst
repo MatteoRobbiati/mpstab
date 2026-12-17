@@ -124,6 +124,48 @@ Beyond simple Pauli strings, you can measure complex observables using Qibo's sy
     # Quick measurement of a single Pauli string
     result = simulator.expectation("XYZIX")
 
+.. _quickstart-noise:
+
+Noisy Circuits
+~~~~~~~~~~~~~~
+
+A ``NoiseModel`` says which errors follow which gates, in qibo's style: an
+error added with a gate type follows every gate of that type, an error added
+without one follows every gate. ``noisy_expectation`` and ``noisy_gradient``
+are the noisy counterparts of ``expectation`` and ``gradient``, and take
+``observable=`` in the same three forms::
+
+    from qibo import gates
+    from mpstab import (
+        HSMPO,
+        CoherentError,
+        DepolarizingError,
+        NoiseModel,
+        ReadoutError,
+    )
+    from mpstab.models.ansatze import KickedIsing
+
+    simulator = HSMPO(ansatz=KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))
+
+    noise = NoiseModel()
+    noise.add(DepolarizingError(0.01), gates.CNOT)    # after every CNOT
+    noise.add(CoherentError("ZZ", 0.02), gates.CNOT)  # a residual ZZ coupling
+    noise.add(ReadoutError(0.01, 0.03))               # errors at readout
+
+    # The noisy value, with an estimate of its truncation error.
+    value, error = simulator.noisy_expectation(
+        observable="ZIIZ", noise=noise, return_error=True
+    )
+
+    # One value per entry of a list, as without noise.
+    values = simulator.noisy_expectation(observable=["ZIIZ", "XIIX"], noise=noise)
+
+    # Derivatives with respect to every gate angle and every noise parameter.
+    gradient = simulator.noisy_gradient(observable="ZIIZ", noise=noise)
+
+The error types, the two simulation methods and their options are in
+:doc:`api/noise`, and the :doc:`tutorials/noise` tutorial walks through them.
+
 
 Key Concepts
 ------------
@@ -148,4 +190,6 @@ Next Steps
 - Read the :doc:`tutorials/introduction` example for more detailed explanations
 - Explore :doc:`user_guide/working_with_engines` for backend options
 - Learn about :doc:`user_guide/using_ansatze` for circuit design
+- Measure many observables of one circuit at once, with and without noise, in
+  :doc:`user_guide/many_observables`
 - Check the :doc:`api/evolutors` for complete documentation

@@ -21,7 +21,7 @@ DMRG_MAX_SWEEPS = 10
 
 def minimize_expectation_dmrg(
     hsmpo,
-    observables: Observable,
+    observable: Observable,
     bond_dims: Union[int, list] = None,
     cutoff: float = DMRG_CUTOFF,
     tol: float = DMRG_TOLERANCE,
@@ -40,8 +40,9 @@ def minimize_expectation_dmrg(
 
     Args:
         hsmpo: the :class:`~mpstab.evolutors.hsmpo.HSMPO` to optimize.
-        observables: the Hamiltonian, in any format
-            :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+        observable: the Hamiltonian, one observable: a Pauli string, a
+            ``{pauli_string: coefficient}`` dict or a qibo
+            ``SymbolicHamiltonian``.
         bond_dims: max bond dimension per sweep, or one value for all. Defaults to
             the gradual growth of :data:`DMRG_BOND_DIMS`.
         cutoff: SVD truncation cutoff.
@@ -57,7 +58,7 @@ def minimize_expectation_dmrg(
     Raises:
         ValueError: if the Hamiltonian has no non-identity terms.
     """
-    constant, terms = pauli_terms(observables, hsmpo.nqubits)
+    constant, terms = pauli_terms(observable, hsmpo.nqubits)
     constant += terms.pop("I" * hsmpo.nqubits, 0.0)
 
     if bond_dims is None:

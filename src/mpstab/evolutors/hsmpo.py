@@ -1066,7 +1066,7 @@ class HSMPO:
 
     def minimize_expectation(
         self,
-        observables: Observable,
+        observable: Observable,
         method: str = "dmrg",
         bond_dims: Union[int, list] = None,
         cutoff: float = DMRG_CUTOFF,
@@ -1080,8 +1080,10 @@ class HSMPO:
         measures it from then on.
 
         Args:
-            observables: the Hamiltonian to minimize, in any format
-                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            observable: the Hamiltonian to minimize, one observable: a Pauli
+                string, a ``{pauli_string: coefficient}`` dict or a qibo
+                ``SymbolicHamiltonian``. A list is several observables, which
+                DMRG cannot minimize together.
             method: only ``"dmrg"`` is implemented.
             bond_dims: max bond dimension per sweep, or one value for all.
             cutoff: SVD truncation cutoff.
@@ -1102,7 +1104,7 @@ class HSMPO:
 
         return minimize_expectation_dmrg(
             self,
-            observables=observables,
+            observable=observable,
             bond_dims=bond_dims,
             cutoff=cutoff,
             tol=tol,
