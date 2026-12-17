@@ -59,6 +59,28 @@ Pre-built quantum circuit patterns::
     simulator = HSMPO(ansatz=ansatz)
     result = simulator.expectation("ZZZZZ")
 
+One Observable or Many
+~~~~~~~~~~~~~~~~~~~~~~
+
+Every expectation and gradient method of ``HSMPO`` takes ``observable=`` in
+one of three forms: a dict is a sum, a list is several observables::
+
+    from mpstab import HSMPO
+    from mpstab.models.ansatze import HardwareEfficient
+
+    simulator = HSMPO(ansatz=HardwareEfficient(nqubits=4, nlayers=2))
+
+    # A Pauli string: one value, <ZZII>.
+    value = simulator.expectation(observable="ZZII")
+
+    # A dict: one value, the weighted sum 0.5 <ZZII> - <IXXI>.
+    value = simulator.expectation(observable={"ZZII": 0.5, "IXXI": -1.0})
+
+    # A list of observables: one value per entry, in order.
+    values = simulator.expectation(
+        observable=["ZZII", "IXXI", {"ZZII": 0.5, "IXXI": -1.0}]
+    )
+
 Measure Complex Observables
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -116,7 +138,9 @@ Key Concepts
     Simulated exactly and efficiently, even for large systems
 
 **Observable**
-    Pauli string defining the measurement (e.g., "ZXIY")
+    A Pauli string (e.g., "ZXIY"), a ``{pauli_string: coefficient}`` dict or a
+    qibo ``SymbolicHamiltonian`` for a weighted sum, or a list of them for one
+    result each
 
 Next Steps
 ----------
