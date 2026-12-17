@@ -55,10 +55,14 @@ def test_plan_layout(model):
     n_settings = len(plan.target.circuits)
     kinds = [m.kind for m in plan.measurements]
     assert kinds.count("target") == 2 * n_settings
-    # Each training circuit measures its settings of nonzero noiseless value.
+    # Each training circuit measures its settings of nonzero noiseless value,
+    # all of them up to training_settings=2, else two drawn among them.
     informative = (np.abs(plan.training_group_exact) > 1e-12).sum(axis=1)
-    assert n_settings <= 2
-    assert kinds.count("training") == 2 * sum(k or n_settings for k in informative)
+    if n_settings <= 2:
+        per_circuit = [k or n_settings for k in informative]
+    else:
+        per_circuit = [min(2, k) or 2 for k in informative]
+    assert kinds.count("training") == 2 * sum(per_circuit)
     assert kinds.count("calibration") == 6
     assert len(plan.circuits) == len(plan.shots) == len(plan.measurements)
     assert plan.circuits[:n_settings] == plan.target.circuits

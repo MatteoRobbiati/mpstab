@@ -184,6 +184,106 @@ _RIGHT_PAULI = {
 }
 
 
+class _PauliMultiplication:
+    """
+    Left and right multiplication of operator sites by one-site Paulis.
+
+    On the physical index ``2 * out + in`` of an operator site, ``P O`` is the
+    matrix ``P (x) I`` and ``O P`` the matrix ``I (x) P^T``. This keeps those
+    matrices for the letters needed, in one dtype, on one device.
+
+    Args:
+        letters: the Pauli letters to multiply by; ``"I"`` is ignored.
+        dtype: the dtype of the operator sites, complex.
+        linalg: array module and factorizations to run on.
+    """
+
+    def __init__(self, letters, dtype, linalg: Linalg = NUMPY):
+        letters = set(letters) - {"I"}
+        self.array_module = linalg.xp
+        self.left_multiplication_matrices = {
+            letter: linalg.asarray(_LEFT_PAULI[letter].astype(dtype))
+            for letter in letters
+        }
+        self.right_multiplication_matrices = {
+            letter: linalg.asarray(_RIGHT_PAULI[letter].astype(dtype))
+            for letter in letters
+        }
+
+    def site_of_product(self, operator_site, left_letter: str, right_letter: str):
+        """
+        The site tensor of ``L O R`` from the site tensor of ``O``, for the
+        one-site Paulis ``L = left_letter`` and ``R = right_letter``.
+        """
+        for matrices, letter in (
+            (self.left_multiplication_matrices, left_letter),
+            (self.right_multiplication_matrices, right_letter),
+        ):
+            if letter != "I":
+                operator_site = self.array_module.einsum(
+                    "pq,lqr->lpr", matrices[letter], operator_site
+                )
+        return operator_site
+
+
+def _joint_window(paulis) -> tuple[int, int] | None:
+    """
+    The first and last site any of ``paulis`` acts on, or ``None`` when they
+    are all the identity.
+    """
+    windows = [window for window in map(bounds, paulis) if window]
+    if not windows:
+        return None
+    return min(start for start, _ in windows), max(end for _, end in windows)
+
+
+def _branch_block_site(branch_tensors, site, window, weights, array_module=np):
+    """
+    One site of a window that carries a weighted sum of ``K`` branches side
+    by side in the bonds: how a sum of MPOs that differ only on the window is
+    written into it.
+
+    The first site of the window opens the branches along its right bond,
+    ``(left_bond, physical, K * right_bond)``. The last site closes them,
+    each times its weight, along its left bond, ``(K * left_bond, physical,
+    right_bond)``. Every site in between carries them independently,
+    block-diagonal in both bonds. The bonds inside the window grow ``K``
+    times, so the window is truncated afterwards (:func:`_truncate_window`).
+
+    Args:
+        branch_tensors: the ``K`` site tensors ``(left_bond, physical,
+            right_bond)`` of the branches at ``site``.
+        site: a site of ``window``.
+        window: ``(window_start, window_end)``, at least two sites.
+        weights: the ``K`` weights of the branches.
+        array_module: the array module of the tensors.
+
+    Returns:
+        The site tensor of the sum at ``site``.
+    """
+    window_start, window_end = window
+    if site == window_start:
+        return array_module.concatenate(branch_tensors, axis=2)
+    if site == window_end:
+        return array_module.concatenate(
+            [weight * tensor for weight, tensor in zip(weights, branch_tensors)],
+            axis=0,
+        )
+    n_branches = len(branch_tensors)
+    left_bond, physical_dim, right_bond = branch_tensors[0].shape
+    block = array_module.zeros(
+        (n_branches * left_bond, physical_dim, n_branches * right_bond),
+        dtype=np.result_type(*(tensor.dtype for tensor in branch_tensors)),
+    )
+    for branch_index, tensor in enumerate(branch_tensors):
+        block[
+            branch_index * left_bond : (branch_index + 1) * left_bond,
+            :,
+            branch_index * right_bond : (branch_index + 1) * right_bond,
+        ] = tensor
+    return block
+
+
 def operator_conjugation(
     mps_sites,
     center: int,
@@ -192,32 +292,19 @@ def operator_conjugation(
     max_bond: int | None,
     cutoff: float,
     linalg: Linalg = NUMPY,
+    kept_squared_norm_fractions=None,
 ) -> int:
     """Replace the MPO ``O`` by ``R^dag O R``, ``R = exp(-i angle/2 generator)``.
 
-    The MPO is stored as an MPS whose site tensors are ``(left_bond, 4,
-    right_bond)``, the physical index being ``2 * out + in``, in mixed
-    canonical form for the Frobenius inner product. With ``c = cos(angle/2)``
-    and ``s = sin(angle/2)``,
+    With ``c = cos(angle/2)`` and ``s = sin(angle/2)``,
 
     ``R^dag O R = c^2 O + s^2 P O P + i c s P O - i c s O P``,
 
-    and on the vectorized index left multiplication by ``P`` is ``P (x) I``
-    and right multiplication ``I (x) P^T``, both products of one-site
-    matrices. The four terms are therefore four branches of a bond-4 MPO on
-    the generator's window, written into it as block tensors like the two
-    branches of :func:`pauli_rotation`, and the window is truncated once.
-
-    Only the conjugated operator is truncated. Applying ``R`` and ``R^dag``
-    one after the other, each truncated, would cap the intermediate ``O R``,
-    whose rank can be twice that of ``R^dag O R`` (when ``P`` commutes with
-    ``O``, ``R^dag O R = O``), and truncate an operator that fits.
-
-    Memory: before the truncation the window's inner bonds reach four times
-    the operator's bond (twice for a one-sided rotation), so each window site
-    holds up to 16 times the elements of a site at the cap. This is transient,
-    but grows with the window: a generator spanning the whole chain at a large
-    cap needs a large peak.
+    four terms of :func:`operator_channel`, truncated once. Only the
+    conjugated operator is truncated. Applying ``R`` and ``R^dag`` one after
+    the other, each truncated, would cap the intermediate ``O R``, whose rank
+    can be twice that of ``R^dag O R`` (when ``P`` commutes with ``O``,
+    ``R^dag O R = O``), and truncate an operator that fits.
 
     Args:
         mps_sites: operator site tensors ``(left_bond, 4, right_bond)`` in
@@ -228,52 +315,124 @@ def operator_conjugation(
         max_bond: largest bond dimension kept, or ``None`` for no cap.
         cutoff: ``"rsum2"`` truncation cutoff.
         linalg: array module and factorizations to run on.
+        kept_squared_norm_fractions: a list to append the squared norm the
+            truncation keeps to, as a fraction of the squared norm before it;
+            ``None`` to skip.
 
     Returns:
         The new orthogonality center.
     """
-    window = bounds(generator)
-    if window is None:  # a global phase, which conjugation cancels
-        return center
-    array_module = linalg.xp
-    # In the operator's own precision, so complex64 sites stay complex64.
-    dtype = np.result_type(mps_sites[window[0]].dtype, np.complex64)
-    letters = set(generator) - {"I"}
-    left = {
-        label: linalg.asarray(_LEFT_PAULI[label].astype(dtype)) for label in letters
-    }
-    right = {
-        label: linalg.asarray(_RIGHT_PAULI[label].astype(dtype)) for label in letters
-    }
-
-    def multiply(matrices, site, tensor):
-        if generator[site] == "I":
-            return tensor
-        return array_module.einsum("pq,lqr->lpr", matrices[generator[site]], tensor)
-
-    def branches(site):
-        """The site tensor of the four terms: O, P O P, P O and O P."""
-        tensor = mps_sites[site]
-        p_o = multiply(left, site, tensor)
-        o_p = multiply(right, site, tensor)
-        return tensor, multiply(right, site, p_o), p_o, o_p
-
+    identity = "I" * len(generator)
     # Python floats: a numpy float64 scalar would promote complex64 sites.
     cos_half_angle = float(np.cos(angle / 2))
     sin_half_angle = float(np.sin(angle / 2))
-    weights = (
-        cos_half_angle**2,
-        sin_half_angle**2,
-        1j * cos_half_angle * sin_half_angle,
-        -1j * cos_half_angle * sin_half_angle,
+    terms = [
+        (cos_half_angle**2, identity, identity),
+        (sin_half_angle**2, generator, generator),
+        (1j * cos_half_angle * sin_half_angle, generator, identity),
+        (-1j * cos_half_angle * sin_half_angle, identity, generator),
+    ]
+    return operator_channel(
+        mps_sites,
+        center,
+        terms,
+        max_bond,
+        cutoff,
+        linalg,
+        kept_squared_norm_fractions,
     )
 
+
+def operator_channel(
+    mps_sites,
+    center: int,
+    channel_terms,
+    max_bond: int | None,
+    cutoff: float,
+    linalg: Linalg = NUMPY,
+    kept_squared_norm_fractions=None,
+) -> int:
+    """Replace the MPO ``O`` by ``sum_k w_k L_k O R_k``, for Pauli strings.
+
+    This is the Heisenberg picture of a noise channel: a Pauli channel is
+    ``q O + sum_P p_P P O P``, a general one ``sum_{A, B} chi[A, B] B O A``;
+    the conjugation by a rotation is four such terms
+    (:func:`operator_conjugation`).
+
+    The MPO is stored as an MPS whose site tensors are ``(left_bond, 4,
+    right_bond)``, the physical index being ``2 * out + in``, in mixed
+    canonical form for the Frobenius inner product. On that index left
+    multiplication by a Pauli ``P`` is ``P (x) I`` and right multiplication
+    ``I (x) P^T``, both one-site matrices, so each term is a bond-1 MPO on the
+    window spanned by all the strings. The ``K`` terms are written into the
+    window as ``K`` branches (:func:`_branch_block_site`), then truncated
+    once. A window of one site is a ``4 x 4`` map on that site's physical
+    index and needs no truncation.
+
+    Memory: before the truncation the window's inner bonds reach ``K`` times
+    the operator's bond, so each window site holds up to ``K^2`` times the
+    elements of a site at the cap. This is transient, but grows with the
+    window: a generator spanning the whole chain at a large cap needs a large
+    peak.
+
+    Args:
+        mps_sites: operator site tensors ``(left_bond, 4, right_bond)`` in
+            mixed canonical form around ``center``; overwritten in place.
+        center: current orthogonality center.
+        channel_terms: ``(weight, left_pauli, right_pauli)`` triples, the
+            Pauli strings ``L_k`` and ``R_k`` with their weight ``w_k``.
+        max_bond: largest bond dimension kept, or ``None`` for no cap.
+        cutoff: ``"rsum2"`` truncation cutoff.
+        linalg: array module and factorizations to run on.
+        kept_squared_norm_fractions: a list to append the squared norm the
+            truncation keeps to, as a fraction of the squared norm before it;
+            ``None`` to skip.
+
+    Returns:
+        The new orthogonality center.
+
+    Example:
+        A bit flip with probability ``0.1`` shrinks ``Z`` to ``0.8 Z``::
+
+            import numpy as np
+            from mpstab.engines.tensor_networks._core import kernels
+
+            z = [np.diag([1, -1]).astype(complex).reshape(1, 4, 1)]
+            terms = [(0.9, "I", "I"), (0.1, "X", "X")]
+            kernels.operator_channel(z, 0, terms, None, 0.0)
+            print(z[0].reshape(2, 2).real)
+    """
+    array_module = linalg.xp
+    weights = [complex(weight) for weight, _, _ in channel_terms]
+    pauli_strings = [
+        pauli
+        for _, left_pauli, right_pauli in channel_terms
+        for pauli in (left_pauli, right_pauli)
+    ]
+    window = _joint_window(pauli_strings)
+    if window is None:  # every term is a multiple of the identity map
+        mps_sites[center] = mps_sites[center] * sum(weights)
+        return center
     window_start, window_end = window
+    dtype = np.result_type(mps_sites[window_start].dtype, np.complex64)
+
     if window_start == window_end:
-        # A physical-index map that keeps every isometry an isometry (it is
-        # the unitary superoperator R^dag . R on one site).
-        mps_sites[window_start] = sum(
-            weight * term for weight, term in zip(weights, branches(window_start))
+        # One site: the terms add up to a 4 x 4 map on its physical index. A
+        # unitary map, such as the conjugation by a rotation, keeps every
+        # isometry an isometry and applies anywhere; any other map is applied
+        # at the center.
+        superoperator = sum(
+            weight
+            * _LEFT_PAULI[left_pauli[window_start]]
+            @ _RIGHT_PAULI[right_pauli[window_start]]
+            for weight, (_, left_pauli, right_pauli) in zip(weights, channel_terms)
+        )
+        if not np.allclose(superoperator.conj().T @ superoperator, np.eye(4)):
+            center = move_center(mps_sites, center, window_start, linalg)
+        mps_sites[window_start] = array_module.einsum(
+            "pq,lqr->lpr",
+            linalg.asarray(superoperator.astype(dtype)),
+            mps_sites[window_start],
         )
         return center
 
@@ -282,32 +441,26 @@ def operator_conjugation(
     center = move_center(
         mps_sites, center, window_start if from_left else window_end, linalg
     )
-
+    multiplication = _PauliMultiplication("".join(pauli_strings), dtype, linalg)
     for site in range(window_start, window_end + 1):
-        terms = branches(site)
-        if site == window_start:
-            # Open the four branches: (left_bond, 4, 4 * right_bond).
-            mps_sites[site] = array_module.concatenate(terms, axis=2)
-        elif site == window_end:
-            # Close them with their weights: (4 * left_bond, 4, right_bond).
-            mps_sites[site] = array_module.concatenate(
-                [weight * term for weight, term in zip(weights, terms)], axis=0
+        term_site_tensors = [
+            multiplication.site_of_product(
+                mps_sites[site], left_pauli[site], right_pauli[site]
             )
-        else:
-            # Carry the branches independently: block-diagonal in the bonds.
-            left_bond, physical_dim, right_bond = terms[0].shape
-            block = array_module.zeros(
-                (4 * left_bond, physical_dim, 4 * right_bond), dtype=terms[0].dtype
-            )
-            for branch, term in enumerate(terms):
-                block[
-                    branch * left_bond : (branch + 1) * left_bond,
-                    :,
-                    branch * right_bond : (branch + 1) * right_bond,
-                ] = term
-            mps_sites[site] = block
-
-    return _truncate_window(mps_sites, window, from_left, max_bond, cutoff, linalg)
+            for _, left_pauli, right_pauli in channel_terms
+        ]
+        mps_sites[site] = _branch_block_site(
+            term_site_tensors, site, window, weights, array_module
+        )
+    return _truncate_window(
+        mps_sites,
+        window,
+        from_left,
+        max_bond,
+        cutoff,
+        linalg,
+        kept_squared_norm_fractions,
+    )
 
 
 def _windowed_rotation(
@@ -317,14 +470,11 @@ def _windowed_rotation(
 
     ``F`` is a product of local involutions (``F^2 = 1``, e.g. Paulis), one per
     site of the window. As an MPO, ``cos I - i sin F`` has bond dimension 2:
-    one branch carries ``I`` on every site, the other ``F``. The two branches
-    are written into the window as block tensors: the first site concatenates
-    ``[tensor, flipped]`` along the right bond, the last site stacks
-    ``[cos * tensor, -i sin * flipped]`` along the left bond, and every site in
-    between is block-diagonal, which doubles the inner bonds. The center is
-    first brought to the nearer window end, the window is then swept with QR
-    to the other end and truncated by SVD on the way back, so only the window
-    is ever touched.
+    one branch carries ``I`` on every site, the other ``F``, and the two are
+    written into the window side by side (:func:`_branch_block_site`), which
+    doubles the inner bonds. The center is first brought to the nearer window
+    end, the window is then swept with QR to the other end and truncated by
+    SVD on the way back, so only the window is ever touched.
 
     Args:
         mps_sites: site tensors ``(left_bond, physical, right_bond)`` in mixed
@@ -366,33 +516,24 @@ def _windowed_rotation(
         mps_sites, center, window_start if from_left else window_end, linalg
     )
 
+    branch_weights = (cos_half_angle, -1j * sin_half_angle)
     for site in range(window_start, window_end + 1):
         tensor = mps_sites[site]
-        flipped = flip(site, tensor)
-        if site == window_start:
-            # Open the two branches: (left_bond, physical, 2 * right_bond).
-            mps_sites[site] = array_module.concatenate([tensor, flipped], axis=2)
-        elif site == window_end:
-            # Close them with their weights: (2 * left_bond, physical, right_bond).
-            mps_sites[site] = array_module.concatenate(
-                [cos_half_angle * tensor, (-1j * sin_half_angle) * flipped], axis=0
-            )
-        else:
-            # Carry both branches independently: block-diagonal in the bonds.
-            left_bond, physical_dim, right_bond = tensor.shape
-            dtype = np.result_type(tensor.dtype, flipped.dtype)
-            block = array_module.zeros(
-                (2 * left_bond, physical_dim, 2 * right_bond), dtype=dtype
-            )
-            block[:left_bond, :, :right_bond] = tensor
-            block[left_bond:, :, right_bond:] = flipped
-            mps_sites[site] = block
+        mps_sites[site] = _branch_block_site(
+            [tensor, flip(site, tensor)], site, window, branch_weights, array_module
+        )
 
     return _truncate_window(mps_sites, window, from_left, max_bond, cutoff, linalg)
 
 
 def _truncate_window(
-    mps_sites, window, from_left, max_bond, cutoff, linalg: Linalg = NUMPY
+    mps_sites,
+    window,
+    from_left,
+    max_bond,
+    cutoff,
+    linalg: Linalg = NUMPY,
+    kept_squared_norm_fractions=None,
 ) -> int:
     """Re-canonicalize a window whose bonds grew, then truncate it.
 
@@ -410,15 +551,36 @@ def _truncate_window(
         max_bond: largest bond dimension kept, or ``None`` for no cap.
         cutoff: ``"rsum2"`` truncation cutoff.
         linalg: array module and factorizations to run on.
+        kept_squared_norm_fractions: a list to append the squared norm the
+            truncation keeps to, as a fraction of the squared norm before it;
+            ``None`` to skip.
 
     Returns:
         The new orthogonality center.
     """
     array_module = linalg.xp
     window_start, window_end = window
+
+    def record_kept_fraction(center_before_truncation, center_after_truncation):
+        if kept_squared_norm_fractions is not None:
+            squared_norm_before = float(
+                array_module.vdot(
+                    center_before_truncation, center_before_truncation
+                ).real
+            )
+            squared_norm_after = squared_norm(
+                mps_sites, center_after_truncation, linalg
+            )
+            kept_squared_norm_fractions.append(
+                squared_norm_after / squared_norm_before
+                if squared_norm_before > 0
+                else 1.0
+            )
+
     if from_left:
         # QR the window into left-isometries, then truncate sweeping back.
         move_center(mps_sites, window_start, window_end, linalg)
+        center_before_truncation = mps_sites[window_end]
         for site in range(window_end, window_start, -1):
             left_bond, physical_dim, right_bond = mps_sites[site].shape
             remainder, isometry = linalg.split_right_isometry(
@@ -430,10 +592,12 @@ def _truncate_window(
             mps_sites[site - 1] = array_module.tensordot(
                 mps_sites[site - 1], remainder, axes=(2, 0)
             )
+        record_kept_fraction(center_before_truncation, window_start)
         return window_start
 
     # Mirror image: QR into right-isometries, then truncate sweeping right.
     move_center(mps_sites, window_end, window_start, linalg)
+    center_before_truncation = mps_sites[window_start]
     for site in range(window_start, window_end):
         left_bond, physical_dim, right_bond = mps_sites[site].shape
         isometry, remainder = linalg.split_left_isometry(
@@ -445,6 +609,7 @@ def _truncate_window(
         mps_sites[site + 1] = array_module.tensordot(
             remainder, mps_sites[site + 1], axes=(1, 0)
         )
+    record_kept_fraction(center_before_truncation, window_end)
     return window_end
 
 
@@ -948,17 +1113,278 @@ def operator_expectation(mps_sites, operator_sites, linalg: Linalg = NUMPY) -> c
     # (bra_bond, operator_bond, ket_bond)
     environment = array_module.ones((1, 1, 1), dtype=mps_sites[0].dtype)
     for state_site, operator_site in zip(mps_sites, operator_sites):
-        # (operator_left, out, in, operator_right)
-        operator_site = operator_site.reshape(
-            operator_site.shape[0], 2, 2, operator_site.shape[-1]
+        environment = _operator_transfer_right(
+            environment, state_site, operator_site, state_site, array_module
         )
-        # (bra_left, operator_left, in, ket_right)
-        partial = array_module.tensordot(environment, state_site, axes=(2, 0))
-        # (bra_left, ket_right, out, operator_right)
-        partial = array_module.tensordot(partial, operator_site, axes=([1, 2], [0, 2]))
-        # (bra_right, ket_right, operator_right)
-        partial = array_module.tensordot(
-            state_site.conj(), partial, axes=([0, 1], [0, 2])
-        )
-        environment = partial.transpose(0, 2, 1)
     return complex(environment[0, 0, 0])
+
+
+def _operator_transfer_right(
+    environment, bra_site, operator_site, ket_site, array_module=np
+):
+    """Extend a left environment of ``<bra|O|ket>`` over one more site.
+
+    Args:
+        environment: left environment ``(bra_bond, operator_bond, ket_bond)``.
+        bra_site: bra site tensor ``(left_bond, 2, right_bond)``; it is
+            conjugated here.
+        operator_site: MPO site tensor ``(left_bond, 4, right_bond)``, the
+            middle index ``2 * out + in``.
+        ket_site: ket site tensor ``(left_bond, 2, right_bond)``.
+        array_module: array module the tensors live on.
+
+    Returns:
+        The environment including this site, ``(bra_right_bond,
+        operator_right_bond, ket_right_bond)``.
+    """
+    # (operator_left, out, in, operator_right)
+    operator_site = operator_site.reshape(
+        operator_site.shape[0], 2, 2, operator_site.shape[-1]
+    )
+    # (bra_left, operator_left, in, ket_right)
+    partial = array_module.tensordot(environment, ket_site, axes=(2, 0))
+    # (bra_left, ket_right, out, operator_right)
+    partial = array_module.tensordot(partial, operator_site, axes=([1, 2], [0, 2]))
+    # (bra_right, ket_right, operator_right)
+    partial = array_module.tensordot(bra_site.conj(), partial, axes=([0, 1], [0, 2]))
+    return partial.transpose(0, 2, 1)
+
+
+def pauli_sum_operator(
+    paulis,
+    weights,
+    max_bond: int | None,
+    cutoff: float,
+    linalg: Linalg = NUMPY,
+) -> tuple[list, int]:
+    """Build ``sum_t w_t P_t`` as compressed MPO site arrays.
+
+    The terms are stacked into one MPO of bond dimension ``len(paulis)``,
+    diagonal in the bonds, which is then brought to canonical form and
+    truncated in one sweep, as the kernels of this module store operators.
+
+    Args:
+        paulis: Pauli strings ``P_t``, all of the same length; the identity
+            string is allowed.
+        weights: the matching coefficients ``w_t``.
+        max_bond: largest bond dimension kept, or ``None`` for no cap.
+        cutoff: ``"rsum2"`` truncation cutoff.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        ``(operator_sites, center)``: ``(left_bond, 4, right_bond)`` site
+        arrays, the middle index ``2 * out + in``, in mixed canonical form for
+        the Frobenius inner product around ``center``.
+    """
+    paulis, weights = list(paulis), np.asarray(weights, dtype=complex)
+    n_sites = len(paulis[0])
+    # term_site_matrices[term][site]: the matrix of the term's Pauli at that
+    # site, flattened to the physical index (1, 4, 1).
+    term_site_matrices = [
+        [PAULI_MATRICES[letter].reshape(1, 4, 1) for letter in pauli]
+        for pauli in paulis
+    ]
+    if n_sites == 1:
+        single_site = sum(
+            weight * matrices[0]
+            for weight, matrices in zip(weights, term_site_matrices)
+        )
+        return [linalg.asarray(single_site)], 0
+    # Each term is a bond-1 MPO; their sum is one branch per term.
+    window = (0, n_sites - 1)
+    operator_sites = [
+        linalg.asarray(
+            _branch_block_site(
+                [matrices[site] for matrices in term_site_matrices],
+                site,
+                window,
+                weights,
+            )
+        )
+        for site in range(n_sites)
+    ]
+    center = move_center(operator_sites, n_sites - 1, 0, linalg)
+    center = _truncate_window(operator_sites, window, True, max_bond, cutoff, linalg)
+    return operator_sites, center
+
+
+def pure_state_density_sites(mps_sites, linalg: Linalg = NUMPY) -> list:
+    """Build ``|psi><psi|`` as MPO site arrays from the MPS of ``|psi>``.
+
+    Each site is ``psi[l, out, r] psi*[l', in, r']`` with the two bonds fused,
+    so a mixed-canonical MPS gives an operator in mixed canonical form for
+    the Frobenius inner product, around the same center.
+
+    Args:
+        mps_sites: state site tensors ``(left_bond, 2, right_bond)``.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        One ``(left_bond**2, 4, right_bond**2)`` array per site, the middle
+        index ``2 * out + in``.
+    """
+    density_operator_sites = []
+    for state_site in mps_sites:
+        left_bond, _, right_bond = state_site.shape
+        # psi[left, out, right] psi*[left', in, right'], ordered
+        # (left, left', out, in, right, right') to fuse the pairs.
+        density_site = linalg.xp.einsum(
+            "aob,cid->acoibd", state_site, state_site.conj()
+        )
+        density_operator_sites.append(
+            density_site.reshape(left_bond**2, 4, right_bond**2)
+        )
+    return density_operator_sites
+
+
+def operator_trace_product(
+    operator_a_sites, operator_b_sites, linalg: Linalg = NUMPY
+) -> complex:
+    """Compute ``Tr(A B)`` for two MPOs, in any gauge.
+
+    Args:
+        operator_a_sites: site tensors ``(left_bond, 4, right_bond)`` of
+            ``A``, the middle index ``2 * out + in``.
+        operator_b_sites: site tensors of ``B``, as many as ``A``'s.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        ``Tr(A B) = sum A[o, i] B[i, o]``.
+
+    Example:
+        ``Tr(Z Z) = 2`` on one qubit::
+
+            import numpy as np
+            from mpstab.engines.tensor_networks._core import kernels
+
+            z = [np.diag([1, -1]).astype(complex).reshape(1, 4, 1)]
+            print(kernels.operator_trace_product(z, z))
+    """
+    array_module = linalg.xp
+    environment = array_module.ones((1, 1), dtype=operator_a_sites[0].dtype)
+    for operator_a_site, operator_b_site in zip(operator_a_sites, operator_b_sites):
+        environment = _trace_transfer_right(
+            environment, operator_a_site, operator_b_site, array_module
+        )
+    return complex(environment[0, 0])
+
+
+def pauli_pair_traces(
+    operator_a_sites, operator_b_sites, pauli_pairs, linalg: Linalg = NUMPY
+) -> list[complex]:
+    """Compute ``Tr(X A Y B)`` for each pair ``(X, Y)`` of Pauli strings.
+
+    The environments of ``Tr(A B)`` are built once from each end of the
+    chain. A pair then changes only the sites where ``X`` or ``Y`` is not the
+    identity, so its trace contracts just the window from the first to the
+    last of them, between the left environment before the window and the
+    right environment after it.
+
+    Args:
+        operator_a_sites: site tensors ``(left_bond, 4, right_bond)`` of
+            ``A``, the middle index ``2 * out + in``.
+        operator_b_sites: site tensors of ``B``, as many as ``A``'s.
+        pauli_pairs: ``(X, Y)`` pairs of Pauli strings, one letter per site.
+        linalg: array module and factorizations to run on.
+
+    Returns:
+        One ``Tr(X A Y B)`` per pair, in order.
+    """
+    array_module = linalg.xp
+    n_sites = len(operator_a_sites)
+    dtype = np.result_type(operator_a_sites[0].dtype, operator_b_sites[0].dtype)
+    operator_site_pairs = list(zip(operator_a_sites, operator_b_sites))
+    # left_environments[site]: the sites before ``site`` contracted;
+    # right_environments[site]: the sites from ``site`` on.
+    left_environments = [array_module.ones((1, 1), dtype=dtype)]
+    for operator_a_site, operator_b_site in operator_site_pairs:
+        left_environments.append(
+            _trace_transfer_right(
+                left_environments[-1], operator_a_site, operator_b_site, array_module
+            )
+        )
+    right_environments = [array_module.ones((1, 1), dtype=dtype)]
+    for operator_a_site, operator_b_site in reversed(operator_site_pairs):
+        right_environments.append(
+            _trace_transfer_left(
+                right_environments[-1], operator_a_site, operator_b_site, array_module
+            )
+        )
+    right_environments.reverse()
+
+    multiplication = _PauliMultiplication(
+        "".join(x + y for x, y in pauli_pairs),
+        np.result_type(dtype, np.complex64),
+        linalg,
+    )
+    traces = []
+    for left_pauli, right_pauli in pauli_pairs:
+        window = _joint_window([left_pauli, right_pauli])
+        if window is None:  # Tr(A B) itself
+            traces.append(complex(left_environments[n_sites][0, 0]))
+            continue
+        window_start, window_end = window
+        environment = left_environments[window_start]
+        for site in range(window_start, window_end + 1):
+            # The site of X A Y: X multiplies A on the left, Y on the right.
+            product_site = multiplication.site_of_product(
+                operator_a_sites[site], left_pauli[site], right_pauli[site]
+            )
+            environment = _trace_transfer_right(
+                environment, product_site, operator_b_sites[site], array_module
+            )
+        right_environment = right_environments[window_end + 1]
+        traces.append(complex(array_module.sum(environment * right_environment)))
+    return traces
+
+
+def _trace_transfer_right(
+    environment, operator_a_site, operator_b_site, array_module=np
+):
+    """Extend a left environment of ``Tr(A B)`` over one more site.
+
+    Args:
+        environment: ``(a_bond, b_bond)``, the sites before this one contracted.
+        operator_a_site: ``A``'s site tensor ``(left_bond, 4, right_bond)``.
+        operator_b_site: ``B``'s site tensor at the same site.
+        array_module: the array module of the tensors.
+
+    Returns:
+        The environment ``(a_right_bond, b_right_bond)`` including this site.
+    """
+    operator_a_site = operator_a_site.reshape(
+        operator_a_site.shape[0], 2, 2, operator_a_site.shape[-1]
+    )
+    operator_b_site = operator_b_site.reshape(
+        operator_b_site.shape[0], 2, 2, operator_b_site.shape[-1]
+    )
+    # (b_left, out, in, a_right)
+    partial = array_module.tensordot(environment, operator_a_site, axes=(0, 0))
+    # A's out meets B's in, A's in meets B's out: (a_right, b_right)
+    return array_module.tensordot(partial, operator_b_site, axes=([0, 1, 2], [0, 2, 1]))
+
+
+def _trace_transfer_left(
+    environment, operator_a_site, operator_b_site, array_module=np
+):
+    """Extend a right environment of ``Tr(A B)`` over one more site.
+
+    Args:
+        environment: ``(a_bond, b_bond)``, the sites after this one contracted.
+        operator_a_site: ``A``'s site tensor ``(left_bond, 4, right_bond)``.
+        operator_b_site: ``B``'s site tensor at the same site.
+        array_module: the array module of the tensors.
+
+    Returns:
+        The environment ``(a_left_bond, b_left_bond)`` including this site.
+    """
+    operator_a_site = operator_a_site.reshape(
+        operator_a_site.shape[0], 2, 2, operator_a_site.shape[-1]
+    )
+    operator_b_site = operator_b_site.reshape(
+        operator_b_site.shape[0], 2, 2, operator_b_site.shape[-1]
+    )
+    # (a_left, out, in, b_right)
+    partial = array_module.tensordot(operator_a_site, environment, axes=(3, 0))
+    # A's out meets B's in, A's in meets B's out: (a_left, b_left)
+    return array_module.tensordot(partial, operator_b_site, axes=([1, 2, 3], [2, 1, 3]))

@@ -124,6 +124,11 @@ class _TrailingResidualHQSMPO(HQSMPO):
         return resynthesis
 
 
+def _fold_cut(hs):
+    """A cut whose residual changes the value of ``xy_observable`` by ~0.5."""
+    return len(hs.magic_gates) - 4
+
+
 def _hs_trailing_residual(nqubits=4, nlayers=3, seed=0):
     np.random.seed(seed)
     return _TrailingResidualHQSMPO(
@@ -269,7 +274,7 @@ def test_both_routes_match_hsmpo_for_symbolic_hamiltonian(cut_fraction):
 
 def test_clifford_tail_fold_matches_simulation_and_breaks_if_disabled(xy_observable):
     hs = _hs_trailing_residual()
-    cut_index = len(hs.magic_gates) - 3
+    cut_index = _fold_cut(hs)
 
     exact = hs.expectation_at_cut(xy_observable, cut_index, method="simulation").value
     result = hs.expectation_at_cut(
@@ -295,7 +300,7 @@ def test_clifford_tail_fold_matches_simulation_and_breaks_if_disabled(xy_observa
 
 def test_shadows_appended_nontrivial_tail_matches_simulation(xy_observable):
     hs = _hs_trailing_residual()
-    cut_index = len(hs.magic_gates) - 3
+    cut_index = _fold_cut(hs)
 
     exact = hs.expectation_at_cut(xy_observable, cut_index, method="simulation").value
     result = hs.expectation_at_cut(
@@ -311,7 +316,7 @@ def test_post_head_mpo_with_residual_matches_appended_residual(xy_observable):
     check).
     """
     hs = _hs_trailing_residual()
-    cut_index = len(hs.magic_gates) - 3
+    cut_index = _fold_cut(hs)
     resynthesis = hs.resynthesize_head(cut_index)
     assert not hs.stab_engine.is_identity(resynthesis.residual_circuit)
 
@@ -338,7 +343,7 @@ def test_post_head_mpo_with_residual_matches_appended_residual(xy_observable):
 
 def test_fold_tail_handling_matches_simulation(xy_observable):
     hs = _hs_trailing_residual()
-    cut_index = len(hs.magic_gates) - 3
+    cut_index = _fold_cut(hs)
     resynthesis = hs.resynthesize_head(cut_index)
 
     exact = hs.expectation_at_cut(xy_observable, cut_index, method="simulation").value

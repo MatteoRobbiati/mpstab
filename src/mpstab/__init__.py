@@ -25,7 +25,9 @@ from mpstab.models.noise import (
     CoherentError,
     DepolarizingError,
     KrausError,
+    MonteCarloNoiseSampling,
     NoiseModel,
+    NoiseMPO,
     PauliError,
     ReadoutError,
     StatePreparationError,
@@ -47,6 +49,8 @@ __all__ = [
     "pauli_terms",
     # noise
     "NoiseModel",
+    "NoiseMPO",
+    "MonteCarloNoiseSampling",
     "AmplitudeDampingError",
     "CoherentError",
     "DepolarizingError",

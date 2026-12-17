@@ -18,14 +18,19 @@ import pickle
 import numpy as np
 import pytest
 from qibo import Circuit, gates
-from utils import small_entangled_circuit
+from utils import monte_carlo_expectation_from_noise_model, small_entangled_circuit
 
 from mpstab import HQSMPO, HSMPO
 from mpstab.engines import CuTensorNetEngine, QuimbEngine, SiteMPO, SiteMPS
 from mpstab.engines.tensor_networks import cutensornet
 from mpstab.engines.tensor_networks.cutensornet import CuQuantumAPI
 from mpstab.models.ansatze import CircuitAnsatz, HardwareEfficient, KickedIsing
-from mpstab.models.noise import AmplitudeDampingError, DepolarizingError, NoiseModel
+from mpstab.models.noise import (
+    AmplitudeDampingError,
+    DepolarizingError,
+    MonteCarloNoiseSampling,
+    NoiseModel,
+)
 
 # -- a NumPy stand-in for cupy and cuTensorNet ----------------------------------
 
@@ -230,15 +235,30 @@ def test_hqsmpo_matches_quimb(make_engine):
     )
 
 
+def test_default_noisy_expectation_matches_quimb(make_engine):
+    """NoiseMPO, the default, runs on the engine's operator methods."""
+    reference, model = _models(KickedIsing(nqubits=4), make_engine)
+    noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
+    noise.add(AmplitudeDampingError(0.05), gates.CNOT)
+    observable = {"ZZII": 0.7, "IXIX": -0.4}
+    expected = reference.noisy_expectation(observable=observable, noise=noise)
+    result = model.noisy_expectation(observable=observable, noise=noise)
+    assert result == pytest.approx(expected, abs=1e-10)
+
+
 def test_noisy_expectation_with_transitions(make_engine):
     """Amplitude damping needs transition amplitudes between two states."""
     reference, model = _models(KickedIsing(nqubits=4), make_engine)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     noise.add(AmplitudeDampingError(0.05), gates.CNOT)
     observable = {"ZZII": 0.7, "IXIX": -0.4}
-    expected = reference.noisy_expectation(observable, noise, n_samples=50, seed=1)
-    result = model.noisy_expectation(observable, noise, n_samples=50, seed=1)
-    assert result.mean == pytest.approx(expected.mean, abs=1e-10)
+    expected = reference.noisy_expectation(
+        observable, noise, method=MonteCarloNoiseSampling(n_samples=50, seed=1)
+    )
+    result = model.noisy_expectation(
+        observable, noise, method=MonteCarloNoiseSampling(n_samples=50, seed=1)
+    )
+    assert result == pytest.approx(expected, abs=1e-10)
 
 
 def test_copies_are_independent(make_engine):
@@ -348,7 +368,11 @@ def test_noisy_expectation_on_spawned_workers():
         ansatz, functools.partial(CuTensorNetEngine, cuquantum=_NUMPY_CUQUANTUM)
     )
     noise = NoiseModel().add(DepolarizingError(0.05))
-    expected = reference.noisy_expectation("ZZZZ", noise, n_samples=20, seed=2)
+    expected = monte_carlo_expectation_from_noise_model(
+        reference, "ZZZZ", noise, n_samples=20, seed=2
+    )
     assert expected.n_patterns > 1  # so there is work to split across workers
-    result = model.noisy_expectation("ZZZZ", noise, n_samples=20, seed=2, n_workers=2)
+    result = monte_carlo_expectation_from_noise_model(
+        model, "ZZZZ", noise, n_samples=20, seed=2, n_workers=2
+    )
     assert result.mean == pytest.approx(expected.mean, abs=1e-10)

@@ -14,12 +14,26 @@ try:
 except ImportError:
     jax = None
 from mpstab.hamiltonians import pauli_string_to_hamiltonian
+from mpstab.models.noise.compile import compile_noise
+from mpstab.models.noise.mc_noise_estimator import monte_carlo_expectation
 from mpstab.pauli import pauli_matrix
 
 DEFAULT_REPLACEMENT_PROBABILITY = 0.75
 DEFAULT_MAX_BD = 128
 DEFAULT_RNG_SEED = 42
 DEFAULT_ATOL = 1e-6
+
+
+def monte_carlo_expectation_from_noise_model(hsmpo, observable, noise, **options):
+    """
+    The full :class:`~mpstab.models.noise.NoisyExpectation` behind
+    ``hsmpo.noisy_expectation(observable, noise,
+    method=MonteCarloNoiseSampling(**options))``, which returns only the value
+    and its error. ``noise`` must have no readout errors: only the HSMPO method
+    folds them into the observable.
+    """
+    compiled = compile_noise(hsmpo, noise.events(hsmpo.ansatz.circuit))
+    return monte_carlo_expectation(compiled, observable, **options)
 
 
 def set_rng_seed(seed: int = DEFAULT_RNG_SEED):

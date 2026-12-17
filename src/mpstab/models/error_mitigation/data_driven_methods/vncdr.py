@@ -37,7 +37,6 @@ def vncdr(
     model: Callable | None = None,
     initial_state: Circuit | None = None,
     max_bond_dimension: int | None = None,
-    n_samples: int = 1000,
     seed: int | None = None,
     n_workers: int = 1,
 ) -> MitigationNoiseMap:
@@ -49,10 +48,19 @@ def vncdr(
     :func:`~mpstab.models.error_mitigation.noisy_value` does it::
 
         levels = (1, 3, 5)
-        noise_map = vncdr(ansatz, "ZZII", noise, noise_levels=levels, seed=0)
+        noise_map = vncdr(
+            ansatz=ansatz,
+            observable="ZZII",
+            noise=noise_model,
+            noise_levels=levels,
+            seed=0,
+        )
         target = HSMPO(ansatz)
         mitigated = noise_map(
-            [noisy_value(target, "ZZII", noise, level) for level in levels]
+            [
+                noisy_value(hsmpo=target, observable="ZZII", noise=noise_model, level=level)
+                for level in levels
+            ]
         )
 
     Args:
@@ -85,10 +93,9 @@ def vncdr(
             from ones.
         initial_state: one-qubit-gates-only circuit preparing the initial
             state, ``|0...0>`` if ``None``.
-        max_bond_dimension: MPS truncation cap for HSMPO.
-        n_samples: fault configurations HSMPO samples per noisy value, when
-            ``noise`` is a noise model.
-        seed: seed of the training circuits and of the noise sampling.
+        max_bond_dimension: bond cap of HSMPO, for its MPS and for the MPO
+            of the noisy values of a noise model.
+        seed: seed of the training circuits.
         n_workers: processes evaluating the training circuits in parallel,
             when ``noise`` is a noise model; a callable always runs in this
             process. The result does not depend on it.
@@ -103,7 +110,7 @@ def vncdr(
         raise ValueError(
             f"Unknown amplification {amplification!r}, expected 'scale' or 'fold'."
         )
-    circuits, exact, noisy, stderr = training_data(
+    circuits, exact, noisy, error = training_data(
         ansatz,
         observable,
         noise,
@@ -114,7 +121,6 @@ def vncdr(
         replacement_method,
         initial_state,
         max_bond_dimension,
-        n_samples,
         seed,
         n_workers,
     )
@@ -125,7 +131,7 @@ def vncdr(
         noisy,
         model,
         noise_levels=noise_levels,
-        noisy_stderr=stderr,
+        noisy_error=error,
         circuits=circuits,
     )
 

@@ -10,8 +10,8 @@ value:
 - their noiseless values come from HSMPO, cheap because they carry little
   magic;
 - their noisy values come either from a :class:`~mpstab.models.noise.NoiseModel`,
-  simulated by :meth:`~mpstab.HSMPO.noisy_expectation`, or from any callable,
-  such as one running the circuit on hardware.
+  simulated by :meth:`~mpstab.HSMPO.noisy_expectation` with
+  :class:`~mpstab.models.noise.NoiseMPO`, or from any callable, such as one running the circuit on hardware.
 
 The methods themselves are :func:`~mpstab.models.error_mitigation.cdr` and
 :func:`~mpstab.models.error_mitigation.vncdr`.
@@ -33,7 +33,7 @@ from mpstab.models.error_mitigation.data_driven_methods.training import (
     training_circuits,
 )
 from mpstab.models.error_mitigation.folding import fold_circuit
-from mpstab.models.noise import NoiseModel
+from mpstab.models.noise import NoiseModel, NoiseMPO
 
 #: Noisy values of a circuit: a noise model to simulate, or a callable returning
 #: the value, ``f(circuit)`` for CDR and ``f(circuit, level)`` for vnCDR.
@@ -55,9 +55,9 @@ class MitigationNoiseMap:
         noisy: their noisy values, shape ``(n,)`` for CDR and
             ``(n, len(noise_levels))`` for vnCDR.
         noise_levels: the noise levels of vnCDR, ``None`` for CDR.
-        noisy_stderr: standard error of each noisy value, same shape as
-            :attr:`noisy`, when a noise model was sampled; ``None`` for a
-            callable.
+        noisy_error: error estimate of each noisy value, the MPO truncation
+            error of :meth:`~mpstab.HSMPO.noisy_expectation`, same shape as
+            :attr:`noisy`, for a noise model; ``None`` for a callable.
         circuits: the training circuits.
         model: ``model(x, *params)``, with ``x`` a noisy value (CDR) or an array
             whose last axis runs over the noise levels (vnCDR).
@@ -68,7 +68,7 @@ class MitigationNoiseMap:
     noisy: np.ndarray
     model: Callable = field(repr=False)
     noise_levels: tuple[float, ...] | None = None
-    noisy_stderr: np.ndarray | None = field(default=None, repr=False)
+    noisy_error: np.ndarray | None = field(default=None, repr=False)
     circuits: list[Circuit] = field(default_factory=list, repr=False)
 
     def __call__(self, noisy):
@@ -95,8 +95,6 @@ def noisy_value(
     noise: NoiseModel,
     level: float = 1,
     amplification: str = "scale",
-    n_samples: int = 1000,
-    seed: int | None = None,
 ) -> float:
     """
     Noisy expectation value of ``observable`` on the circuit of ``hsmpo``,
@@ -110,19 +108,13 @@ def noisy_value(
         level: the noise amplification factor.
         amplification: ``"scale"`` or ``"fold"``, as in
             :func:`~mpstab.models.error_mitigation.vncdr`.
-        n_samples: fault configurations sampled by
-            :meth:`~mpstab.HSMPO.noisy_expectation`.
-        seed: seed of the sampler.
     """
-    return float(
-        _noisy_result(
-            hsmpo, observable, noise, level, amplification, n_samples, seed
-        ).mean
-    )
+    value, _ = _noisy_result(hsmpo, observable, noise, level, amplification)
+    return float(value)
 
 
-def _noisy_result(hsmpo, observable, noise, level, amplification, n_samples, seed):
-    """:func:`noisy_value`, as the full :class:`~mpstab.models.noise.NoisyExpectation`."""
+def _noisy_result(hsmpo, observable, noise, level, amplification):
+    """:func:`noisy_value` and its estimated error."""
     if amplification == "fold" and level != 1:
         hsmpo = HSMPO(
             fold_circuit(hsmpo.ansatz.circuit, level),
@@ -136,7 +128,9 @@ def _noisy_result(hsmpo, observable, noise, level, amplification, n_samples, see
         raise ValueError(
             f"Unknown amplification {amplification!r}, expected 'scale' or 'fold'."
         )
-    return hsmpo.noisy_expectation(observable, noise, n_samples=n_samples, seed=seed)
+    return hsmpo.noisy_expectation(
+        observable=observable, noise=noise, method=NoiseMPO(), return_error=True
+    )
 
 
 def training_data(
@@ -150,14 +144,13 @@ def training_data(
     replacement_method,
     initial_state,
     max_bond_dimension,
-    n_samples,
     seed,
     n_workers,
 ):
     """
-    ``(circuits, exact, noisy, stderr)`` of the training set: ``noisy`` has
+    ``(circuits, exact, noisy, error)`` of the training set: ``noisy`` has
     shape ``(n,)`` if ``levels`` is ``None`` and ``(n, len(levels))``
-    otherwise; ``stderr`` is ``None`` for a callable ``noise``.
+    otherwise; ``error`` is ``None`` for a callable ``noise``.
     """
     rng = np.random.default_rng(seed)
     circuits = training_circuits(
@@ -176,8 +169,6 @@ def training_data(
             amplification,
             initial_state,
             max_bond_dimension,
-            n_samples,
-            [_seed(rng) for _ in levels or (None,)],
         )
         for circuit in circuits
     ]
@@ -191,12 +182,12 @@ def training_data(
 
     exact = np.array([value for value, _, _ in results])
     noisy = np.array([values for _, values, _ in results])
-    stderr = np.array([errors for _, _, errors in results])
+    error = np.array([errors for _, _, errors in results])
     if levels is None:
-        noisy, stderr = noisy[:, 0], stderr[:, 0]
+        noisy, error = noisy[:, 0], error[:, 0]
     if not isinstance(noise, NoiseModel):
-        stderr = None
-    return circuits, exact, noisy, stderr
+        error = None
+    return circuits, exact, noisy, error
 
 
 def _evaluate(
@@ -207,11 +198,9 @@ def _evaluate(
     amplification,
     initial_state,
     max_bond_dimension,
-    n_samples,
-    seeds,
 ):
     """
-    ``(exact, noisy, stderr)`` of one training circuit, the last two with one
+    ``(exact, noisy, error)`` of one training circuit, the last two with one
     entry per level (one entry if ``levels`` is ``None``).
     """
     hsmpo = HSMPO(
@@ -221,26 +210,20 @@ def _evaluate(
         progress=False,
     )
     exact = float(hsmpo.expectation(observable))
-    noisy, stderr = [], []
-    for level, seed in zip(levels or (None,), seeds):
+    noisy, error = [], []
+    for level in levels or (None,):
         if isinstance(noise, NoiseModel):
-            result = _noisy_result(
-                hsmpo,
-                observable,
-                noise,
-                1 if level is None else level,
-                amplification,
-                n_samples,
-                seed,
+            value, value_error = _noisy_result(
+                hsmpo, observable, noise, 1 if level is None else level, amplification
             )
-            noisy.append(float(result.mean))
-            stderr.append(float(result.stderr))
+            noisy.append(float(value))
+            error.append(float(value_error))
         else:
             full = hsmpo.initial_state + hsmpo.ansatz.circuit
             value = noise(full) if level is None else noise(full, level)
             noisy.append(float(np.real(value)))
-            stderr.append(np.nan)
-    return exact, noisy, stderr
+            error.append(np.nan)
+    return exact, noisy, error
 
 
 def fit_noise_map(model, noisy, exact, default, design):

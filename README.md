@@ -120,8 +120,16 @@ noise.add(PauliError({"X": 1e-3, "Y": 1e-3, "Z": 1e-3}))
 noise.add(DepolarizingError(0.01), gates.CNOT)
 noise.add(ReadoutError(0.01, 0.03))
 
-result = surrogate.noisy_expectation("ZIIZ", noise, n_samples=500, seed=0)
-print(f"{result.mean:+.4f} ± {result.stderr:.4f}")
+# Every gate and noise channel applied to matrix product operators: no
+# sampling, the only error is their truncation
+value, error = surrogate.noisy_expectation(
+    observable="ZIIZ", noise=noise, return_error=True
+)
+print(f"{value:+.4f} ± {error:.1e}")
+
+# Derivatives with respect to every gate angle and noise parameter
+gradient = surrogate.noisy_gradient(observable="ZIIZ", noise=noise)
+print(gradient.gate_derivatives)
 ```
 
 </details>
@@ -140,6 +148,19 @@ circuit.add(gates.CNOT(0, 1))
 
 hamiltonian = TFIM(nqubits=8, h=0.5, backend=construct_backend("mpstab"), dense=False)
 print(hamiltonian.expectation(circuit))
+```
+
+Or set mpstab once, as qibo's global backend:
+
+```python
+import qibo
+from qibo.hamiltonians import SymbolicHamiltonian
+from qibo.symbols import X, Z
+
+qibo.set_backend("mpstab")
+
+observable = SymbolicHamiltonian(form=Z(0) * Z(1) + 0.5 * X(3), nqubits=8)
+print(observable.expectation(circuit))
 ```
 
 </details>

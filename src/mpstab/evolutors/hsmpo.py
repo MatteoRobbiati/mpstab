@@ -25,7 +25,15 @@ from mpstab.gates import gate_angle, gate_generator
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
 from mpstab.models.noise.compile import compile_noise
-from mpstab.models.noise.mc_noise_estimator import noisy_expectation
+from mpstab.models.noise.mc_noise_estimator import (
+    MonteCarloNoiseSampling,
+    monte_carlo_expectation,
+)
+from mpstab.models.noise.noise_mpo import (
+    NoiseMPO,
+    noise_gradient,
+    noise_mpo_expectation,
+)
 from mpstab.pauli import pauli_light_cone
 
 
@@ -518,37 +526,77 @@ class HSMPO:
         self,
         observable: Observable,
         noise,
-        n_samples: int = 1000,
-        seed: int | None = None,
-        n_workers: int = 1,
+        method: NoiseMPO | MonteCarloNoiseSampling = NoiseMPO(),
+        return_error: bool = False,
     ):
         """
-        Expectation value of ``observable`` on the circuit with ``noise``.
+        Expectation value of ``observable`` on the circuit with ``noise``, the
+        noisy counterpart of :meth:`expectation`.
 
-        Every set of Pauli faults only flips the signs of some dressed-rotation
-        angles, so the noisy value is an average of noiseless HSMPO values:
-        patterns with zero and one fault are summed exactly, those with two or
-        more are sampled. Coherent errors join the rotation chain like magic
-        gates. A general channel, such as amplitude damping, adds transition
-        amplitudes between two sign patterns, one for the ket and one for the
-        bra. Only the rotations and faults in the light cone are kept, which is
-        exact. Readout errors are folded into the observable's terms.
+        Two methods, each with its own options:
+
+        - :class:`~mpstab.models.noise.NoiseMPO`, the default, applies every
+          gate and every noise channel exactly to matrix product operators.
+          It is deterministic; its only error is their truncation to
+          :attr:`max_bond_dimension`. Its ``split`` sets where the
+          observable, carried backward, meets the density matrix, carried
+          forward: ``0`` carries the observable alone and is the safe
+          default, ``0.5`` can need a smaller bond on deep circuits (see
+          :class:`~mpstab.models.noise.NoiseMPO`).
+        - :class:`~mpstab.models.noise.MonteCarloNoiseSampling` averages over
+          realizations of the noise: each set of Pauli faults only flips the
+          signs of some dressed-rotation angles, so the noisy value is an
+          average of noiseless HSMPO values, those with zero and one fault
+          summed exactly and those with more sampled. Its error is mostly
+          statistical. A general channel, such as amplitude damping, adds
+          transition amplitudes between two sign patterns, one for the ket
+          and one for the bra.
+
+        Both keep only the rotations and errors in the observable's light
+        cone, which is exact, and fold readout errors into the observable's
+        terms.
 
         Args:
             observable: a Pauli string or any other format
                 :func:`~mpstab.hamiltonians.pauli_terms` accepts.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
-            n_samples: fault configurations sampled for two or more faults. With
-                ``0`` that stratum is dropped, biasing the mean by at most
-                ``stratum_weights[2]`` times the sum of the absolute coefficients.
-            seed: seed of the sampler.
-            n_workers: processes evaluating the fault patterns in parallel. The
-                result does not depend on it; each extra process costs about a
-                second to start, so use it for large runs.
+            method: :class:`~mpstab.models.noise.NoiseMPO` or
+                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, with
+                the options of that method.
+            return_error: also return the estimated error of the value: the
+                truncation error of the MPOs and, with
+                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, the
+                statistical standard error, in quadrature.
 
         Returns:
-            :class:`~mpstab.models.noise.NoisyExpectation`, with the value in ``mean``
-            and its standard error in ``stderr``.
+            The noisy expectation value, or ``(value, error)`` with
+            ``return_error``. The full report of each method, with the
+            statistical and truncation errors apart, comes from
+            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and
+            :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.
+
+        Example::
+
+            from qibo import gates
+            from mpstab import (
+                HSMPO,
+                DepolarizingError,
+                MonteCarloNoiseSampling,
+                NoiseModel,
+            )
+            from mpstab.models.ansatze import KickedIsing
+
+            hs = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))
+            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
+
+            value = hs.noisy_expectation(observable="ZIIZ", noise=noise_model)
+
+            value, error = hs.noisy_expectation(
+                observable="ZIIZ",
+                noise=noise_model,
+                method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
+                return_error=True,
+            )
         """
         if self.frame != "full":
             raise ValueError(
@@ -557,10 +605,106 @@ class HSMPO:
             )
         constant, terms = noise.readout_observable(observable, self.nqubits)
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
-        result = noisy_expectation(
-            compiled, terms, n_samples=n_samples, seed=seed, n_workers=n_workers
+        if isinstance(method, NoiseMPO):
+            result = noise_mpo_expectation(compiled, terms, split=method.split)
+        elif isinstance(method, MonteCarloNoiseSampling):
+            result = monte_carlo_expectation(
+                compiled,
+                terms,
+                n_samples=method.n_samples,
+                seed=method.seed,
+                target_stderr=method.target_stderr,
+                n_workers=method.n_workers,
+            )
+        else:
+            raise TypeError(
+                f"method={method!r}: use NoiseMPO(...) or MonteCarloNoiseSampling(...)."
+            )
+        value = result.mean + constant
+        if return_error:
+            return value, result.total_error
+        return value
+
+    def noisy_gradient(
+        self,
+        observable: Observable,
+        noise,
+        return_term_values: bool = False,
+        return_value: bool = False,
+    ):
+        """
+        Gradient of :meth:`noisy_expectation` with respect to every gate angle
+        and every noise parameter, and the change of the noisy value when any
+        single error of ``noise`` is removed: the noisy counterpart of
+        :meth:`gradient`.
+
+        One forward pass of the noisy density matrix and one backward pass of
+        the observable, both as MPOs capped at :attr:`max_bond_dimension`
+        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`, which also
+        shares the forward pass among several observables).
+
+        Args:
+            observable: a Pauli string or any other format
+                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            noise: a :class:`~mpstab.models.noise.NoiseModel`.
+            return_term_values: also give the noisy value of each Pauli term
+                of the observable, readout errors included
+                (:attr:`~mpstab.models.noise.noise_mpo.NoiseGradient.term_values`).
+            return_value: also return the noisy expectation value, which the
+                two passes compute anyway.
+
+        Returns:
+            A :class:`~mpstab.models.noise.noise_mpo.NoiseGradient`, or
+            ``(value, gradient)`` with ``return_value``. Its
+            ``gate_derivatives`` are keyed by the index of the gate in
+            ``ansatz.circuit.queue``, its ``event_derivatives`` and
+            ``removal_changes`` by the index of the event in
+            ``noise.events(ansatz.circuit)``.
+
+        Example::
+
+            from qibo import gates
+            from mpstab import HSMPO, DepolarizingError, NoiseModel
+            from mpstab.models.ansatze import KickedIsing
+
+            ansatz = KickedIsing(nqubits=4, n_steps=2, theta_h=0.7)
+            noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
+
+            value, gradient = HSMPO(ansatz).noisy_gradient(
+                observable="ZIIZ", noise=noise_model, return_value=True
+            )
+            events = noise_model.events(ansatz.circuit)
+            changes = gradient.removal_changes
+            worst = max(changes, key=lambda event: abs(changes[event]))
+            print(value, events[worst], changes[worst])
+        """
+        if self.frame != "full":
+            raise ValueError(
+                "noisy_gradient places the noise on the circuit's gates, so it "
+                "needs clifford_frame='full'."
+            )
+        constant, terms = noise.readout_observable(observable, self.nqubits)
+        compiled = compile_noise(self, noise.events(self.ansatz.circuit))
+        (gradient,) = noise_gradient(
+            compiled, [terms], return_term_values=return_term_values
         )
-        return replace(result, mean=result.mean + constant)
+        term_values = gradient.term_values
+        if return_term_values:
+            # Readout maps each Pauli term of the observable to a sum of
+            # subterms, whose noisy values the passes gave.
+            term_values = {}
+            for pauli in pauli_terms(observable, self.nqubits)[1]:
+                offset, subterms = noise.readout_observable({pauli: 1.0}, self.nqubits)
+                term_values[pauli] = offset + sum(
+                    coefficient * gradient.term_values[subterm]
+                    for subterm, coefficient in subterms.items()
+                )
+        gradient = replace(
+            gradient, mean=gradient.mean + constant, term_values=term_values
+        )
+        if return_value:
+            return gradient.mean, gradient
+        return gradient
 
     def _evaluate_terms(self, terms: dict, backpropagated: list, state_mps) -> float:
         """

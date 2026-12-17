@@ -24,6 +24,7 @@ from mpstab.engines.tensor_networks._core.linalg import (
     NUMPY,
     Linalg,
 )
+from mpstab.engines.tensor_networks._core.sites import CanonicalMPO
 
 #: What each method takes and returns is engine-specific: an engine may
 #: represent states and operators however it likes, as long as the objects it
@@ -800,6 +801,162 @@ class TensorNetworkEngine(ABC):
                 linalg=linalg,
             )
         return self.operator_from_sites(operator_sites, operator)
+
+    # ------------------------------------------------------------------
+    # Noisy simulation: density matrices and observables as operators in
+    # mixed canonical form (CanonicalMPO), shared through the site view.
+    # ------------------------------------------------------------------
+
+    def density_operator(self, state_circuit: Any) -> CanonicalMPO:
+        """
+        The density matrix ``|psi><psi|`` of a state, as an operator in mixed
+        canonical form, the starting point of a noisy forward pass.
+
+        Each site is the state's site times its complex conjugate, with the
+        two bonds fused, so a mixed canonical state gives a mixed canonical
+        operator around the same center.
+
+        Args:
+            state_circuit: the engine's state object (left untouched).
+
+        Returns:
+            A new :class:`~._core.sites.CanonicalMPO`.
+
+        Raises:
+            NotImplementedError: if the engine has no site view.
+        """
+        if not self.has_site_view:
+            raise self._unsupported(
+                "density matrices of states (density_operator)",
+                supported_by="QuimbEngine (numpy) and CuTensorNetEngine do",
+                hint=" Use MonteCarloNoiseSampling for noisy expectation values.",
+            )
+        mps_sites, center = self.site_arrays(state_circuit)
+        return CanonicalMPO(
+            kernels.pure_state_density_sites(mps_sites, self.linalg), center
+        )
+
+    def pauli_sum_operator(
+        self, paulis, coefficients, max_bond_dimension: int | None
+    ) -> CanonicalMPO:
+        """
+        ``sum_t c_t P_t`` as an operator in mixed canonical form, compressed
+        to ``max_bond_dimension``: the observable a backward pass starts from.
+
+        Args:
+            paulis: Pauli strings ``P_t``, all of the same length; the
+                identity string is allowed.
+            coefficients: the matching coefficients ``c_t``.
+            max_bond_dimension: bond cap of the compression, or ``None``.
+
+        Returns:
+            A new :class:`~._core.sites.CanonicalMPO`.
+        """
+        operator_sites, center = kernels.pauli_sum_operator(
+            paulis,
+            coefficients,
+            max_bond_dimension,
+            self.truncation_cutoff,
+            self.linalg,
+        )
+        return CanonicalMPO(operator_sites, center)
+
+    def apply_pauli_superoperator(
+        self, operator: CanonicalMPO, terms, max_bond_dimension: int | None
+    ) -> float:
+        """
+        Replace the operator ``O`` by ``sum_k w_k L_k O R_k``, in place, for
+        Pauli strings ``L_k`` and ``R_k``, then compress it.
+
+        This one map covers every step of a noisy pass: a noise channel in
+        either picture, and a Pauli rotation, whose conjugation
+        ``R^dag O R`` is a sum of four such terms. Only the sites some
+        ``L_k`` or ``R_k`` acts on change.
+
+        Args:
+            operator: the :class:`~._core.sites.CanonicalMPO` to update.
+            terms: ``(weight, L, R)`` triples, ``L`` and ``R`` Pauli strings.
+            max_bond_dimension: bond cap of the compression, or ``None``.
+
+        Returns:
+            The fraction of the squared norm the compression kept, ``1.0``
+            when nothing was truncated.
+        """
+        kept_squared_norm_fractions = []
+        operator.center = kernels.operator_channel(
+            operator.sites,
+            operator.center,
+            terms,
+            max_bond_dimension,
+            self.truncation_cutoff,
+            self.linalg,
+            kept_squared_norm_fractions,
+        )
+        return float(np.prod(kept_squared_norm_fractions))
+
+    def operator_trace_product(
+        self, operator_a: CanonicalMPO, operator_b: CanonicalMPO
+    ) -> complex:
+        """
+        ``Tr(A B)``: the expectation value of an observable ``B`` on a density
+        matrix ``A``.
+
+        Args:
+            operator_a: the first operator.
+            operator_b: the second operator, on as many qubits.
+
+        Returns:
+            The trace, a complex number.
+        """
+        return kernels.operator_trace_product(
+            operator_a.sites, operator_b.sites, self.linalg
+        )
+
+    def operator_pauli_pair_traces(
+        self, operator_a: CanonicalMPO, operator_b: CanonicalMPO, pauli_pairs
+    ) -> list[complex]:
+        """
+        ``Tr(X A Y B)`` for each pair ``(X, Y)`` of Pauli strings: the
+        derivatives of a noisy value, with ``A`` the density matrix and ``B``
+        the observable met at one step of the passes.
+
+        Args:
+            operator_a: the first operator.
+            operator_b: the second operator, on as many qubits.
+            pauli_pairs: ``(X, Y)`` pairs of Pauli strings.
+
+        Returns:
+            One trace per pair, in order.
+        """
+        return kernels.pauli_pair_traces(
+            operator_a.sites, operator_b.sites, pauli_pairs, self.linalg
+        )
+
+    def copy_operator(self, operator: CanonicalMPO) -> CanonicalMPO:
+        """
+        An independent copy of an operator: updating either one in place
+        leaves the other untouched. It shares the site arrays, which the
+        kernels never write into, so it costs one list.
+
+        Args:
+            operator: the operator to copy.
+
+        Returns:
+            A new :class:`~._core.sites.CanonicalMPO`.
+        """
+        return operator.copy()
+
+    def operator_bond_dimension(self, operator: CanonicalMPO) -> int:
+        """
+        The largest bond dimension of an operator.
+
+        Args:
+            operator: the operator.
+
+        Returns:
+            The largest bond, ``1`` for a product operator.
+        """
+        return operator.max_bond()
 
     # ------------------------------------------------------------------
     # Optional features.

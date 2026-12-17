@@ -35,9 +35,7 @@ DATA, FIGURE = HERE / "cdr_scatter.npz", HERE / "cdr_scatter.png"
 NQUBITS = 10
 OBSERVABLE = "I" * 4 + "ZZ" + "I" * 4
 LEVELS = (1, 2, 3)
-TRAINING = dict(
-    n_training_circuits=24, replacement_probability=0.7, n_samples=1000, seed=0
-)
+TRAINING = dict(n_training_circuits=24, replacement_probability=0.7, seed=0)
 N_WORKERS = 8
 
 T1, T2 = 100e-6, 80e-6  # s
@@ -75,7 +73,7 @@ def compute():
     start = time.perf_counter()
     exact = target.expectation(OBSERVABLE)
     target_noisy = [
-        noisy_value(target, OBSERVABLE, noise, level, n_samples=2000, seed=1)
+        noisy_value(hsmpo=target, observable=OBSERVABLE, noise=noise, level=level)
         for level in LEVELS
     ]
     t_target = time.perf_counter() - start
@@ -85,12 +83,25 @@ def compute():
     )
 
     start = time.perf_counter()
-    m_cdr = cdr(ansatz, OBSERVABLE, noise, n_workers=N_WORKERS, **TRAINING)
+    m_cdr = cdr(
+        ansatz=ansatz,
+        observable=OBSERVABLE,
+        noise=noise,
+        n_workers=N_WORKERS,
+        **TRAINING,
+    )
     t_cdr = time.perf_counter() - start
     print(f"CDR trained in {t_cdr:.0f}s", flush=True)
 
     start = time.perf_counter()
-    m_vn = vncdr(ansatz, OBSERVABLE, noise, LEVELS, n_workers=N_WORKERS, **TRAINING)
+    m_vn = vncdr(
+        ansatz=ansatz,
+        observable=OBSERVABLE,
+        noise=noise,
+        noise_levels=LEVELS,
+        n_workers=N_WORKERS,
+        **TRAINING,
+    )
     t_vn = time.perf_counter() - start
     print(f"vnCDR trained in {t_vn:.0f}s", flush=True)
 
@@ -101,12 +112,12 @@ def compute():
         levels=LEVELS,
         cdr_exact=m_cdr.exact,
         cdr_noisy=m_cdr.noisy,
-        cdr_stderr=m_cdr.noisy_stderr,
+        cdr_error=m_cdr.noisy_error,
         cdr_params=m_cdr.params,
         cdr_mitigated=m_cdr(target_noisy[0]),
         vn_exact=m_vn.exact,
         vn_noisy=m_vn.noisy,
-        vn_stderr=m_vn.noisy_stderr,
+        vn_error=m_vn.noisy_error,
         vn_params=m_vn.params,
         vn_mitigated=m_vn(target_noisy),
         times=[t_target, t_cdr, t_vn],
@@ -137,7 +148,7 @@ def plot():
     ax_map.errorbar(
         d["cdr_noisy"],
         d["cdr_exact"],
-        xerr=d["cdr_stderr"],
+        xerr=d["cdr_error"],
         fmt="o",
         color=COLORS["blue"],
         label="training circuits",

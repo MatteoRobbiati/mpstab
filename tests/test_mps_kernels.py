@@ -440,3 +440,140 @@ def test_cupy_linalg_needs_cupy():
         pytest.skip("cupy is installed")
     with pytest.raises(ImportError, match="cupy"):
         gpu.CupyLinalg()
+
+
+def _random_sites(n_sites, bond=3):
+    bonds = [1] + [min(bond, 2 ** min(s, n_sites - s)) for s in range(1, n_sites)]
+    bonds.append(1)
+    return [
+        RNG.normal(size=(bonds[s], 2, bonds[s + 1]))
+        + 1j * RNG.normal(size=(bonds[s], 2, bonds[s + 1]))
+        for s in range(n_sites)
+    ]
+
+
+def _dense(sites):
+    vector = sites[0]
+    for site in sites[1:]:
+        vector = np.tensordot(vector, site, axes=(-1, 0))
+    return vector.reshape(-1)
+
+
+def _random_paulis(count, n_sites):
+    return ["".join(RNG.choice(list("IXYZ"), n_sites)) for _ in range(count)]
+
+
+@pytest.mark.parametrize("n_sites", [1, 2, 5])
+def test_pauli_sum_operator_matches_dense(n_sites):
+    paulis = _random_paulis(6, n_sites) + ["I" * n_sites]
+    weights = RNG.normal(size=len(paulis))
+    operator, center = kernels.pauli_sum_operator(paulis, weights, None, 0.0)
+    expected = sum(w * pauli_matrix(p) for p, w in zip(paulis, weights))
+    np.testing.assert_allclose(_dense_operator(operator, n_sites), expected, atol=1e-12)
+    norm = kernels.squared_norm(operator, center)
+    assert norm == pytest.approx(np.vdot(expected, expected).real)
+
+
+def test_pauli_sum_operator_compresses():
+    """The magnetization has operator bond 2, whatever the number of terms."""
+    n = 8
+    paulis = ["I" * q + "Z" + "I" * (n - q - 1) for q in range(n)]
+    operator, _ = kernels.pauli_sum_operator(paulis, np.ones(n), None, 1e-14)
+    assert max(site.shape[2] for site in operator) == 2
+
+
+@pytest.mark.parametrize("n_sites", [1, 3, 6])
+def test_operator_expectation_matches_dense(n_sites):
+    sites = _random_sites(n_sites)
+    psi = _dense(sites)
+    paulis = _random_paulis(5, n_sites)
+    weights = RNG.normal(size=len(paulis))
+    operator, _ = kernels.pauli_sum_operator(paulis, weights, None, 0.0)
+    hamiltonian = sum(w * pauli_matrix(p) for p, w in zip(paulis, weights))
+    assert kernels.operator_expectation(sites, operator) == pytest.approx(
+        psi.conj() @ hamiltonian @ psi
+    )
+
+
+@pytest.mark.parametrize("n_sites", [1, 3, 6])
+def test_pauli_pair_traces_match_dense(n_sites):
+    """Tr(X A Y B) for Pauli pairs, against dense matrices."""
+    operator_a, _ = kernels.pauli_sum_operator(
+        _random_paulis(4, n_sites), RNG.normal(size=4), None, 0.0
+    )
+    operator_b, _ = kernels.pauli_sum_operator(
+        _random_paulis(5, n_sites), RNG.normal(size=5), None, 0.0
+    )
+    matrix_a = _dense_operator(operator_a, n_sites)
+    matrix_b = _dense_operator(operator_b, n_sites)
+    pairs = list(zip(_random_paulis(8, n_sites), _random_paulis(8, n_sites)))
+    pairs += [("I" * n_sites,) * 2]
+    values = kernels.pauli_pair_traces(operator_a, operator_b, pairs)
+    expected = [
+        np.trace(pauli_matrix(x) @ matrix_a @ pauli_matrix(y) @ matrix_b)
+        for x, y in pairs
+    ]
+    np.testing.assert_allclose(values, expected, atol=1e-10)
+    assert values[-1] == pytest.approx(
+        kernels.operator_trace_product(operator_a, operator_b)
+    )
+
+
+@pytest.mark.parametrize(
+    "terms",
+    [
+        [(0.7, "IIIII", "IIIII"), (0.3, "IIXII", "IIXII")],
+        [(0.6, "IIIII", "IIIII"), (0.2, "XIZII", "XIZII"), (0.2j, "IIIIY", "ZIIII")],
+        "random",
+    ],
+)
+def test_operator_channel_matches_dense(terms):
+    n_sites = 5
+    if terms == "random":
+        lefts, rights = _random_paulis(5, n_sites), _random_paulis(5, n_sites)
+        weights = RNG.normal(size=5) + 1j * RNG.normal(size=5)
+        terms = list(zip(weights, lefts, rights))
+    paulis = _random_paulis(6, n_sites)
+    operator, center = kernels.pauli_sum_operator(paulis, RNG.normal(size=6), None, 0.0)
+    before = _dense_operator(operator, n_sites)
+    kept_squared_norm_fractions = []
+    center = kernels.operator_channel(
+        operator,
+        center,
+        terms,
+        None,
+        0.0,
+        kept_squared_norm_fractions=kept_squared_norm_fractions,
+    )
+    expected = sum(w * pauli_matrix(a) @ before @ pauli_matrix(b) for w, a, b in terms)
+    np.testing.assert_allclose(_dense_operator(operator, n_sites), expected, atol=1e-12)
+    assert all(k == pytest.approx(1.0) for k in kept_squared_norm_fractions)
+    # Still canonical around the returned center.
+    assert kernels.squared_norm(operator, center) == pytest.approx(
+        np.vdot(expected, expected).real
+    )
+
+
+def _dense_operator(operator, n_sites):
+    """An MPO as a matrix; the physical index of its sites is 2 * out + in."""
+    dense = operator[0]
+    for site in operator[1:]:
+        dense = np.tensordot(dense, site, axes=(-1, 0))
+    dense = dense.reshape([2, 2] * n_sites).transpose(
+        list(range(0, 2 * n_sites, 2)) + list(range(1, 2 * n_sites, 2))
+    )
+    return dense.reshape(2**n_sites, 2**n_sites)
+
+
+def test_pure_state_density_sites_and_trace_product():
+    sites = _random_sites(4)
+    psi = _dense(sites)
+    density = kernels.pure_state_density_sites(sites)
+    np.testing.assert_allclose(
+        _dense_operator(density, 4), np.outer(psi, psi.conj()), atol=1e-12
+    )
+    paulis = _random_paulis(4, 4)
+    operator, _ = kernels.pauli_sum_operator(paulis, RNG.normal(size=4), None, 0.0)
+    expected = np.trace(np.outer(psi, psi.conj()) @ _dense_operator(operator, 4))
+    assert kernels.operator_trace_product(density, operator) == pytest.approx(expected)
+    assert kernels.operator_trace_product(operator, density) == pytest.approx(expected)

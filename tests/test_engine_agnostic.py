@@ -14,7 +14,7 @@ import pathlib
 import numpy as np
 import pytest
 from qibo import gates
-from utils import small_entangled_circuit
+from utils import monte_carlo_expectation_from_noise_model, small_entangled_circuit
 
 import mpstab
 from mpstab import HSMPO
@@ -172,10 +172,34 @@ def test_noisy_expectation(opaque_engine):
     reference, opaque = _pair(KickedIsing(nqubits=5), opaque_engine)
     noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
     observable = {"ZZIII": 0.7, "IXIXI": -0.4}
-    expected = reference.noisy_expectation(observable, noise, n_samples=100, seed=1)
-    result = opaque.noisy_expectation(observable, noise, n_samples=100, seed=1)
+    expected = monte_carlo_expectation_from_noise_model(
+        reference, observable, noise, n_samples=100, seed=1
+    )
+    result = monte_carlo_expectation_from_noise_model(
+        opaque, observable, noise, n_samples=100, seed=1
+    )
     assert result.mean == pytest.approx(expected.mean)
     np.testing.assert_allclose(result.fidelities, expected.fidelities)
+
+
+def test_default_noisy_expectation_on_a_site_view():
+    """NoiseMPO, the default, runs on the shared operator methods of the engine."""
+    reference, opaque = _pair(KickedIsing(nqubits=5), SiteViewOpaqueEngine)
+    noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
+    expected = reference.noisy_expectation(observable="ZZIII", noise=noise)
+    result = opaque.noisy_expectation(observable="ZZIII", noise=noise)
+    assert result == pytest.approx(expected, abs=1e-12)
+
+
+def test_default_noisy_expectation_needs_density_matrices():
+    """
+    An engine without density matrices says so, and names the method that
+    runs on it instead.
+    """
+    _, opaque = _pair(KickedIsing(nqubits=5), OpaqueEngine)
+    noise = NoiseModel().add(DepolarizingError(0.02), gates.CNOT)
+    with pytest.raises(NotImplementedError, match="MonteCarloNoiseSampling"):
+        opaque.noisy_expectation(observable="ZZIII", noise=noise)
 
 
 def test_dmrg(opaque_engine):

@@ -23,8 +23,11 @@ class NativeTensorNetworkEngine(TensorNetworkEngine):
     shared algorithms of :class:`TensorNetworkEngine` run on, so it provides no
     site view and overrides the state-side algorithms with its own. Operator
     conjugation, and so the whole head/tail split of
-    :class:`~mpstab.evolutors.hqsmpo.HQSMPO`, and transition amplitudes need an
-    engine with a site view, such as :class:`~mpstab.engines.QuimbEngine`.
+    :class:`~mpstab.evolutors.hqsmpo.HQSMPO`, transition amplitudes and the
+    density matrices of :class:`~mpstab.models.noise.NoiseMPO` need an engine
+    with a site view, such as :class:`~mpstab.engines.QuimbEngine`; noisy
+    expectation values run here with
+    :class:`~mpstab.models.noise.MonteCarloNoiseSampling`.
     """
 
     def build_circuit_mps(
