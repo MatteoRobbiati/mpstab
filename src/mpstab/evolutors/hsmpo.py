@@ -25,14 +25,14 @@ from mpstab.gates import gate_angle, gate_generator
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
 from mpstab.models.noise.compile import compile_noise
-from mpstab.models.noise.heisenberg import (
-    NoiseMPO,
-    heisenberg_expectation,
-    noise_gradient,
-)
 from mpstab.models.noise.mc_noise_estimator import (
     MonteCarloNoiseSampling,
     noisy_expectation,
+)
+from mpstab.models.noise.noise_mpo import (
+    NoiseMPO,
+    noise_gradient,
+    noise_mpo_expectation,
 )
 from mpstab.pauli import pauli_light_cone
 
@@ -600,7 +600,7 @@ class HSMPO:
         constant, terms = noise.readout_observable(observable, self.nqubits)
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
         if isinstance(method, NoiseMPO):
-            result = heisenberg_expectation(compiled, terms, split=method.split)
+            result = noise_mpo_expectation(compiled, terms, split=method.split)
         elif isinstance(method, MonteCarloNoiseSampling):
             result = noisy_expectation(
                 compiled,
@@ -628,7 +628,7 @@ class HSMPO:
         One forward pass of the noisy density matrix, shared by all the
         observables, and one backward pass of each, all as MPOs capped at
         :attr:`max_bond_dimension`
-        (:func:`~mpstab.models.noise.heisenberg.noise_gradient`).
+        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`).
 
         Args:
             observables: the observables, each a Pauli string or any other
@@ -638,7 +638,7 @@ class HSMPO:
                 observable, readout errors included.
 
         Returns:
-            One :class:`~mpstab.models.noise.heisenberg.NoiseGradient` per
+            One :class:`~mpstab.models.noise.noise_mpo.NoiseGradient` per
             observable, in order. Its ``gates`` are keyed by the index of the
             gate in ``ansatz.circuit.queue``, its ``events`` and ``removals``
             by the index of the event in ``noise.events(ansatz.circuit)``.

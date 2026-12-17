@@ -84,7 +84,7 @@ class NoiseMPO:
     split: float = 0.0
 
 
-def heisenberg_expectation(
+def noise_mpo_expectation(
     compiled: CompiledNoise,
     observable: Observable,
     split: float = 0.0,
@@ -123,7 +123,7 @@ def heisenberg_expectation(
         from mpstab import HSMPO
         from mpstab.models.noise.compile import compile_noise
         from mpstab.models.noise.events import PauliChannel
-        from mpstab.models.noise.heisenberg import heisenberg_expectation
+        from mpstab.models.noise.noise_mpo import noise_mpo_expectation
 
         circuit = Circuit(2)
         circuit.add(gates.RY(0, theta=0.4))
@@ -133,9 +133,9 @@ def heisenberg_expectation(
             for g in range(2)
         ]
         compiled = compile_noise(HSMPO(circuit), events)
-        print(heisenberg_expectation(compiled=compiled, observable="ZZ").mean)
+        print(noise_mpo_expectation(compiled=compiled, observable="ZZ").mean)
         # The same value, the density matrix covering half of the chain:
-        print(heisenberg_expectation(compiled=compiled, observable="ZZ", split=0.5).mean)
+        print(noise_mpo_expectation(compiled=compiled, observable="ZZ", split=0.5).mean)
     """
     passes = _Passes(compiled, [observable])
     meet = int(round(np.clip(split, 0.0, 1.0) * passes.n_rotations))
@@ -241,7 +241,7 @@ class NoiseGradient:
                 from mpstab import HSMPO
                 from mpstab.models.noise.compile import compile_noise
                 from mpstab.models.noise.events import KrausChannel
-                from mpstab.models.noise.heisenberg import noise_gradient
+                from mpstab.models.noise.noise_mpo import noise_gradient
 
                 def damping(gamma):
                     kraus = (
@@ -336,7 +336,7 @@ def noise_gradient(
         from mpstab import HSMPO
         from mpstab.models.noise.compile import compile_noise
         from mpstab.models.noise.events import CoherentRotation, PauliChannel
-        from mpstab.models.noise.heisenberg import noise_gradient
+        from mpstab.models.noise.noise_mpo import noise_gradient
 
         circuit = Circuit(2)
         circuit.add(gates.RY(0, theta=0.4))

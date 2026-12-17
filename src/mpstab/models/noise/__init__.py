@@ -20,11 +20,10 @@ removed.
 The machinery underneath (noise events placed by gate index, their compilation
 into the Clifford frame, the MPO solver and the Monte Carlo estimator) lives in
 :mod:`mpstab.models.noise.events`, :mod:`mpstab.models.noise.compile`,
-:mod:`mpstab.models.noise.heisenberg` and
+:mod:`mpstab.models.noise.noise_mpo` and
 :mod:`mpstab.models.noise.mc_noise_estimator`.
 """
 
-from mpstab.models.noise.heisenberg import NoiseGradient, NoiseMPO
 from mpstab.models.noise.mc_noise_estimator import (
     MonteCarloNoiseSampling,
     NoisyExpectation,
@@ -40,6 +39,7 @@ from mpstab.models.noise.model import (
     StatePreparationError,
     ThermalRelaxationError,
 )
+from mpstab.models.noise.noise_mpo import NoiseGradient, NoiseMPO
 
 __all__ = [
     "AmplitudeDampingError",

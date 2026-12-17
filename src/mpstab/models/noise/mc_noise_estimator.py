@@ -121,7 +121,7 @@ class NoisyExpectation:
             sampled.
         truncation_error: estimate of the bias the truncation of the MPOs
             leaves in ``mean`` with
-            :class:`~mpstab.models.noise.heisenberg.NoiseMPO`, kept apart from
+            :class:`~mpstab.models.noise.noise_mpo.NoiseMPO`, kept apart from
             the statistical ``stderr``: the sum of the absolute coefficients
             of the observable times ``sqrt(1 - operator_fidelity)``. On
             circuits checked against the density matrix it was never below the
