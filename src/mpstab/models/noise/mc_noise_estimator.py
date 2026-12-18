@@ -47,6 +47,7 @@ import numpy as np
 from mpstab.hamiltonians import Observable, pauli_terms
 from mpstab.models.noise.compile import CompiledNoise
 from mpstab.pauli import POWERS_OF_I, multiply_codes, pauli_codes, pauli_labels
+from mpstab.randomness import random_generator
 
 
 @dataclass(frozen=True)
@@ -227,7 +228,7 @@ def monte_carlo_expectation(
     n_rotations, n_terms = len(compiled.generators), len(terms)
     n_faults = len(compiled.fault_probs)
     n_coherences = len(compiled.coherence_weights)
-    rng = np.random.default_rng(seed)
+    rng = random_generator(seed)
     sampling = n_samples > 0 and stratum_weights[2] > 0
     first_batch = n_samples if target_stderr is None else min(n_samples, PILOT_SAMPLES)
     if sampling:

@@ -409,6 +409,53 @@ class TensorNetworkEngine(ABC):
     # Algorithms: shared by every engine through the site view.
     # ------------------------------------------------------------------
 
+    def sample_bitstrings(self, state_circuit: Any, nshots: int, rng) -> np.ndarray:
+        """
+        Computational-basis measurements of the state, all shots at once.
+
+        The chain rule of Ferris and Vidal: with the orthogonality center on
+        the first site, every site to its right is a right isometry, so the
+        probability of each outcome on a site, given the outcomes before it,
+        is the squared norm of the chain contracted up to that site. Every
+        shot advances one site at a time together with the others, so a shot
+        costs ``O(n chi^2)``. The state need not be normalised: truncation
+        only rescales each conditional distribution, which is renormalised.
+
+        Args:
+            state_circuit: the engine's state object; moving its center is a
+                gauge change that leaves the state itself untouched.
+            nshots: number of bitstrings.
+            rng: a numpy ``Generator``.
+
+        Returns:
+            A ``(nshots, n)`` numpy array of 0/1 outcomes, qubit 0 first.
+
+        Raises:
+            NotImplementedError: if the engine has no site view.
+        """
+        if not self.has_site_view:
+            raise self._unsupported("bitstring sampling (sample_bitstrings)")
+        linalg = self.linalg
+        view = self.state_sites(state_circuit)
+        view.center = kernels.move_center(view, view.center, 0, linalg)
+        sites = [linalg.to_numpy(view[site]) for site in range(len(view))]
+        view.commit()
+        shots = np.arange(nshots)
+        left = np.ones((nshots, 1), dtype=np.result_type(*sites))
+        bitstrings = np.empty((nshots, len(sites)), dtype=np.uint8)
+        for site, array in enumerate(sites):
+            bond_left, physical, bond_right = array.shape
+            branches = (left @ array.reshape(bond_left, -1)).reshape(
+                nshots, physical, bond_right
+            )
+            weights = (np.abs(branches) ** 2).sum(axis=2)
+            draws = rng.random(nshots) * weights.sum(axis=1)
+            outcomes = (draws < weights[:, 1]).astype(np.uint8)
+            bitstrings[:, site] = outcomes
+            chosen = branches[shots, outcomes]
+            left = chosen / np.sqrt(weights[shots, outcomes])[:, None]
+        return bitstrings
+
     def squared_norm(self, state_circuit: Any):
         """
         ``<psi|psi>``: 1 for an exact state, lower by the weight truncation

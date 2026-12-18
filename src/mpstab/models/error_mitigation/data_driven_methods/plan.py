@@ -37,7 +37,6 @@ the measurement noise exactly when it acts on each qubit independently.
 
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -59,6 +58,7 @@ from mpstab.qpu.measurement.pauli import (
     PauliSampling,
     allocate_shots_by_variance,
 )
+from mpstab.randomness import python_random, random_generator
 
 #: Single-qubit gates preparing the +1 eigenstate of each basis from ``|0>``;
 #: an X first prepares the -1 eigenstate.
@@ -290,7 +290,7 @@ class VnCDRMitigation:
         method = method or PauliSampling()
         if not isinstance(method, PauliSampling):
             raise NotImplementedError("Mitigation plans support the 'pauli' method.")
-        rng = np.random.default_rng(seed)
+        rng = random_generator(seed)
         target = model.plan(
             observable,
             cut_index,
@@ -369,7 +369,7 @@ class VnCDRMitigation:
         ``candidate_factor`` times as many candidates, with those values and
         each setting's share of them.
         """
-        rng = random.Random(seed)
+        rng = python_random(seed)
         ansatz = CircuitAnsatz(qibo_circuit=head)
         n_candidates = self.n_training_circuits * max(1, self.candidate_factor)
         candidates, group_values, seen = [], [], set()

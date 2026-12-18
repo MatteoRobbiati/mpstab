@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import random
 import warnings
 
 from qibo import Circuit
 
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
+from mpstab.randomness import python_random
 
 
 def training_circuits(
@@ -49,7 +49,7 @@ def training_circuits(
             "use replacement_method='random'.",
             stacklevel=2,
         )
-    rng = random.Random(seed)
+    rng = python_random(seed)
     return [
         ansatz.partitionate_circuit(
             replacement_probability, replacement_method, rng=rng

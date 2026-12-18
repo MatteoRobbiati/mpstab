@@ -24,6 +24,7 @@ from mpstab.qpu.measurement.pauli_expansion import (
     sample_pauli_strings,
     truncation_error_estimate,
 )
+from mpstab.randomness import random_generator
 
 #: ``"I"`` as a byte, in the byte arrays :func:`group_qwc` compares.
 _IDENTITY = ord("I")
@@ -225,7 +226,7 @@ class PauliSampling(MeasurementMethod):
         size of the anti-Hermitian part that truncation leaves in the pooled
         coefficients, projected out by :func:`_real_coefficients`.
         """
-        rng = np.random.default_rng(seed)
+        rng = random_generator(seed)
         ensembles, diagnostics = [], []
         bond_truncation_l2 = 0.0
         for pauli, coefficient in terms.items():

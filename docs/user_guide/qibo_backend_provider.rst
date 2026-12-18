@@ -5,8 +5,9 @@ MPSTAB as a Qibo Backend Provider
 This allows you to use MPSTAB's efficient hybrid stabilizer-MPO simulation as a backend for any Qibo circuits and Hamiltonians.
 
 .. note::
-    Currently, ``mpstab`` can be used to compute expectation values, and not for pure circuit execution. In the end, the main scope of this library
-    is to provide a tool for expectation value calculation. We plan to implement sampling strategies in the future, and new features will be available when this will be done.
+    The ``mpstab`` backend computes expectation values, exact or from shots,
+    and samples the measurements of a circuit. A circuit without measurements
+    returns its state vector, which only numpy's dense simulator can hold.
 
 What is a Backend Provider?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -58,6 +59,58 @@ You can also set ``mpstab`` once, with ``qibo.set_backend``. Every observable bu
 
     observable = SymbolicHamiltonian(form=Z(0) * Z(1) + 0.5 * X(3), nqubits=8)
     print(observable.expectation(circuit))
+
+Sampling Measurements
+~~~~~~~~~~~~~~~~~~~~~
+
+A circuit with measurement gates returns qibo's ``MeasurementOutcomes``, whose
+shots are drawn exactly from the hybrid stabilizer-MPO state. Each qubit is
+measured in the basis its gate names (``X``, ``Y`` or ``Z``), registers and
+bit-flip noise work as in qibo, and the number of measured qubits is limited
+by the simulation, not by the size of a state vector::
+
+    from qibo import Circuit, construct_backend, gates
+
+    mpstab_backend = construct_backend("mpstab")
+    mpstab_backend.set_seed(7)
+
+    circuit = Circuit(50)
+    circuit.add(gates.H(0))
+    circuit.add(gates.CNOT(q, q + 1) for q in range(49))
+    circuit.add(gates.RY(q, theta=0.3) for q in range(0, 50, 10))
+    circuit.add(gates.M(*range(50)))
+
+    result = mpstab_backend.execute_circuit(circuit, nshots=1000)
+    print(result.samples()[:3])
+    print(result.frequencies().most_common(2))
+
+Expectation Values from Shots
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``nshots=`` estimates a Hamiltonian's expectation value from measurements, as
+on a device: qibo groups its terms into settings measured together, and each
+setting is sampled ``nshots`` times through the backend::
+
+    from qibo import Circuit, construct_backend, gates
+    from qibo.hamiltonians import SymbolicHamiltonian
+    from qibo.symbols import X, Z
+
+    mpstab_backend = construct_backend("mpstab")
+    mpstab_backend.set_seed(7)
+
+    circuit = Circuit(40)
+    circuit.add(gates.H(0))
+    circuit.add(gates.CNOT(q, q + 1) for q in range(39))
+    circuit.add(gates.RY(q, theta=0.2) for q in range(0, 40, 7))
+
+    form = sum(Z(q) * Z(q + 1) for q in range(39)) + 0.5 * X(0)
+    hamiltonian = SymbolicHamiltonian(form=form, nqubits=40, backend=mpstab_backend)
+    print(hamiltonian.expectation(circuit))  # exact
+    print(hamiltonian.expectation(circuit, nshots=1000))  # with shot noise
+
+``mpstab_backend.set_seed`` fixes the backend's shots; ``mpstab.set_seed``
+fixes them too, together with every other random number mpstab and its
+dependencies draw.
 
 Benefits of Using MPSTAB as a Backend
 --------------------------------------
