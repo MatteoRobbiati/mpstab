@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from mpstab.pauli import PAULI_LABELS
+from mpstab.randomness import random_generator
 
 if TYPE_CHECKING:
     from mpstab.evolutors.hsmpo import HSMPO
@@ -64,7 +65,7 @@ def stabilizer_renyi_entropy_mps(
     if alpha < 2:
         raise ValueError(f"alpha must be an integer ≥ 2, got {alpha}.")
 
-    rng = np.random.default_rng(seed)
+    rng = random_generator(seed)
     n = hsmpo.nqubits
     pauli_chars = np.array(list(PAULI_LABELS))
 

@@ -36,6 +36,7 @@ from mpstab.models.noise.noise_mpo import (
     noise_mpo_expectations,
 )
 from mpstab.pauli import pauli_light_cone
+from mpstab.randomness import random_generator
 
 
 @dataclass
@@ -458,7 +459,8 @@ class HSMPO:
                 the exact value. Each Pauli term then carries a statistical
                 error of at most ``1/sqrt(nshots)``.
             seed: seed of the random generator that draws the shots, for
-                reproducible estimates.
+                reproducible estimates. ``None`` draws from mpstab's shared
+                generator, which :func:`mpstab.set_seed` controls.
 
         Returns:
             The expectation value, or ``(value, fidelity)`` with
@@ -514,7 +516,7 @@ class HSMPO:
                 for one_observable in observables
             ]
         else:
-            rng = np.random.default_rng(seed)
+            rng = random_generator(seed)
             results = [
                 sampled_expectation(self, one_observable, int(nshots), rng)
                 for one_observable in observables

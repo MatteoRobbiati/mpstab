@@ -34,6 +34,7 @@ from mpstab.models.error_mitigation.data_driven_methods.training import (
 )
 from mpstab.models.error_mitigation.folding import fold_circuit
 from mpstab.models.noise import NoiseModel, NoiseMPO
+from mpstab.randomness import random_generator
 
 #: Noisy values of a circuit: a noise model to simulate, or a callable returning
 #: the value, ``f(circuit)`` for CDR and ``f(circuit, level)`` for vnCDR.
@@ -152,7 +153,7 @@ def training_data(
     shape ``(n,)`` if ``levels`` is ``None`` and ``(n, len(levels))``
     otherwise; ``error`` is ``None`` for a callable ``noise``.
     """
-    rng = np.random.default_rng(seed)
+    rng = random_generator(seed)
     circuits = training_circuits(
         ansatz,
         n_circuits,

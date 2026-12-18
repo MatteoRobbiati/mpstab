@@ -3,7 +3,8 @@ Hybrid stabilizer-MPO simulation of quantum circuits.
 
 The objects of a typical workflow are importable from here: the simulators
 (:class:`HSMPO`, :class:`HQSMPO`), noise models and their errors, error
-mitigation, and the backends running measurement plans. Ansatze are in
+mitigation, the backends running measurement plans, and :func:`set_seed`,
+which fixes every random number mpstab and its dependencies draw. Ansatze are in
 :mod:`mpstab.models.ansatze`, measurement and synthesis options in
 :mod:`mpstab.qpu`, engines in :mod:`mpstab.engines`.
 """
@@ -39,6 +40,7 @@ from mpstab.qibo_tools import (
     StatevectorExactSimulator,
 )
 from mpstab.qpu.execution import run_plan
+from mpstab.randomness import set_seed
 
 __all__ = [
     # simulators
@@ -73,4 +75,6 @@ __all__ = [
     "StatevectorExactSimulator",
     # mpstab as a qibo backend
     "MetaBackend",
+    # reproducibility
+    "set_seed",
 ]

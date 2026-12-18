@@ -12,6 +12,7 @@ from mpstab.qibo_tools.utilized_backends.statevector_exact_simulator import (
     _gates_key,
     _split_basis_measurement,
 )
+from mpstab.randomness import random_generator
 
 
 class DensityMatrixNoiseSimulator:
@@ -33,7 +34,7 @@ class DensityMatrixNoiseSimulator:
 
     def __init__(self, noise, seed: int | None = None):
         self.noise = noise
-        self.rng = np.random.default_rng(seed)
+        self.rng = random_generator(seed)
         self._probabilities: dict = {}
         self._states: dict = {}
 

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from mpstab.pauli import PAULI_ARRAY, PAULI_LABELS
+from mpstab.randomness import random_generator
 
 
 def operator_inner(left_sites, right_sites) -> complex:
@@ -237,7 +238,7 @@ def sample_pauli_strings(mpo, n_samples: int, seed=None) -> PauliEnsemble:
     envs = _right_environments(tensors)
     total_weight = float(envs[0][0, 0].real)
 
-    rng = np.random.default_rng(seed)
+    rng = random_generator(seed)
     labels = _draw_many_strings(tensors, envs, n_samples, rng)
     drawn = {"".join(PAULI_LABELS[label] for label in row) for row in labels}
 

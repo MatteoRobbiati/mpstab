@@ -31,6 +31,7 @@ HOMES = {
     ],
     "mpstab.qpu.execution.backend": ["run_plan"],
     "mpstab.qibo_tools": ["DensityMatrixNoiseSimulator", "StatevectorExactSimulator"],
+    "mpstab.randomness": ["set_seed"],
 }
 NAMES = [(home, name) for home, names in HOMES.items() for name in names]
 
