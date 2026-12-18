@@ -28,8 +28,9 @@ GATE_GENERATORS = {
 #: Rotation angles of magic gates that carry no parameter.
 FIXED_ANGLES = {"t": np.pi / 4}
 
-#: Gates that leave the Pauli frame untouched and are simply dropped.
-IGNORED_GATES = ("measure", "id", "barrier")
+#: Gates that leave the Pauli frame untouched and are simply dropped. ``align``
+#: is qibo's :class:`~qibo.gates.Align`, a wait that acts as the identity.
+IGNORED_GATES = ("measure", "id", "barrier", "align")
 
 #: Gate matrices are read on qibo's numpy backend, whatever the global one.
 _QIBO_NUMPY = NumpyBackend()
@@ -38,6 +39,14 @@ _QIBO_NUMPY = NumpyBackend()
 def gate_matrix(gate) -> np.ndarray:
     """The dense matrix of a qibo gate, as a complex numpy array."""
     return np.asarray(gate.matrix(_QIBO_NUMPY), dtype=complex)
+
+
+def is_magic_gate(gate) -> bool:
+    """
+    Whether ``gate`` is a magic gate of the rotation chain: not Clifford, and
+    not one of the :data:`IGNORED_GATES`, such as a measurement or a wait.
+    """
+    return not gate.clifford and gate.name not in IGNORED_GATES
 
 
 def gate_angle(gate) -> float:

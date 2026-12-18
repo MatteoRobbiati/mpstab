@@ -809,11 +809,14 @@ class HSMPO:
             ``gate_derivatives`` of a gradient are keyed by the index of the
             gate in ``ansatz.circuit.queue``, its ``event_derivatives`` and
             ``removal_changes`` by the index of the event in
-            ``noise.events(ansatz.circuit)``.
+            ``noise.events(ansatz.circuit)``, its ``rule_derivatives`` by the
+            index of the rule in ``noise.rules``, and its
+            ``parameter_derivatives`` by the names of ``noise.parameters()``.
 
         Raises:
             ValueError: for an empty list, or a list with an entry that is
-                not one observable.
+                not one observable; for a named relaxation parameter at zero
+                strength, which has no derivative there.
 
         Example::
 
@@ -846,6 +849,19 @@ class HSMPO:
                 noise=noise_model,
             )
             print([gradient.mean for gradient in gradients])
+
+            # Named parameters: one Jacobian row per observable, as a
+            # least-squares fit of the noise needs.
+            fit_model = NoiseModel().add(
+                DepolarizingError(1e-3), gates.CNOT, parameter="p_cnot"
+            )
+            gradients = hsmpo.noisy_gradient(
+                observable=["ZIII", "ZZII"], noise=fit_model
+            )
+            jacobian = [
+                [gradient.parameter_derivatives[name] for name in fit_model.parameters()]
+                for gradient in gradients
+            ]
         """
         if self.frame != "full":
             raise ValueError(
@@ -857,7 +873,13 @@ class HSMPO:
             noise.readout_observable(one_observable, self.nqubits)
             for one_observable in observables
         ]
-        compiled = compile_noise(self, noise.events(self.ansatz.circuit))
+        events, sources = noise._sourced_events(self.ansatz.circuit)
+        # Named parameters are fitted: keep their zero-probability faults,
+        # whose derivatives a fit starting from zero needs.
+        zeros_kept = bool(noise.parameters())
+        if zeros_kept:
+            noise._check_differentiable()
+        compiled = compile_noise(self, events, keep_zero_probabilities=zeros_kept)
         raw_gradients = noise_gradient(
             compiled,
             [terms for _, terms in readout_observables],
@@ -880,9 +902,18 @@ class HSMPO:
                         coefficient * gradient.term_values[subterm]
                         for subterm, coefficient in subterms.items()
                     )
+            rule_derivatives = noise._rule_derivatives(
+                events, sources, gradient.event_derivatives, zeros_kept
+            )
             gradients.append(
                 replace(
-                    gradient, mean=gradient.mean + constant, term_values=term_values
+                    gradient,
+                    mean=gradient.mean + constant,
+                    term_values=term_values,
+                    rule_derivatives=rule_derivatives,
+                    parameter_derivatives=noise._parameter_derivatives(
+                        rule_derivatives
+                    ),
                 )
             )
         values = _one_or_array([gradient.mean for gradient in gradients], several)

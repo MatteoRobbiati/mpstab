@@ -11,6 +11,7 @@ import numpy as np
 from qibo import Circuit, gates
 from qibo.models import QFT as qibo_qft
 
+from mpstab.gates import is_magic_gate
 from mpstab.models.utils import (
     DEFAULT_NATIVE_GATES,
     copy_circuit,
@@ -138,7 +139,7 @@ class Ansatz(metaclass=_QueuedByLayer):
         full_circuit = Circuit(self.nqubits)
 
         for gate in queue:
-            if not gate.clifford and not isinstance(gate, gates.M):
+            if is_magic_gate(gate):
                 if rng.random() > replacement_probability:
                     magic_gates.append((len(clifford_circuit.queue), gate))
                     full_circuit.add(gate)

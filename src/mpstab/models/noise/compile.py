@@ -22,10 +22,9 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, NamedTuple, Sequence
 
 import numpy as np
-from qibo import gates
 from scipy import sparse
 
-from mpstab.gates import gate_angle, gate_generator
+from mpstab.gates import gate_angle, gate_generator, is_magic_gate
 from mpstab.models.noise.events import (
     CoherentRotation,
     KrausChannel,
@@ -473,7 +472,11 @@ class _CoherenceRecord(NamedTuple):
     labels: tuple[str, str]
 
 
-def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
+def compile_noise(
+    hsmpo: HSMPO,
+    events: Sequence[NoiseEvent],
+    keep_zero_probabilities: bool = False,
+) -> CompiledNoise:
     """
     Dress the noise events of a circuit with its Clifford frame.
 
@@ -489,6 +492,10 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
         events: the noise, as :class:`~mpstab.models.noise.PauliChannel`,
             :class:`~mpstab.models.noise.CoherentRotation` and
             :class:`~mpstab.models.noise.events.KrausChannel` events.
+        keep_zero_probabilities: keep the faults of zero probability, which
+            are dropped by default since they change no value. A gradient
+            needs them for the derivative with respect to those
+            probabilities; they cost as much as any other fault.
 
     Returns:
         The :class:`CompiledNoise`.
@@ -573,7 +580,7 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
             diagonal_terms = [
                 (pauli, probability, label)
                 for pauli, probability, label in diagonal_terms
-                if probability > 0
+                if probability > 0 or keep_zero_probabilities
             ]
             if not diagonal_terms and not off_diagonal_pairs:
                 continue
@@ -603,7 +610,7 @@ def compile_noise(hsmpo: HSMPO, events: Sequence[NoiseEvent]) -> CompiledNoise:
 
     add_events(-1)
     for gate_index, gate in enumerate(queue):
-        if not gate.clifford and not isinstance(gate, gates.M):
+        if is_magic_gate(gate):
             magic_gates.append(gate)
             rotations.append(
                 _RotationRecord(
