@@ -376,35 +376,143 @@
 <span class="sd">    the gate, with qibo&#39;s convention: probability ``lam / 4**k`` on each of the</span>
 <span class="sd">    ``4**k - 1`` non-identity Paulis.</span>
 
+<span class="sd">    ``lam`` is not the probability of an error. Some non-identity Pauli acts</span>
+<span class="sd">    with probability ``lam (4**k - 1) / 4**k``, ``3 lam / 4`` after a</span>
+<span class="sd">    one-qubit gate and ``15 lam / 16`` after a two-qubit one, and the average</span>
+<span class="sd">    gate fidelity is ``F = 1 - lam (2**k - 1) / 2**k``. To build the error</span>
+<span class="sd">    from the fidelity that randomized benchmarking reports, use</span>
+<span class="sd">    :meth:`from_average_gate_fidelity`.</span>
+
 <span class="sd">    For independent single-qubit depolarizing on every qubit of a multi-qubit</span>
 <span class="sd">    gate, use ``PauliError({&quot;X&quot;: p / 3, &quot;Y&quot;: p / 3, &quot;Z&quot;: p / 3})``. On idle</span>
 <span class="sd">    qubits and spectators (:meth:`NoiseModel.add_idle`,</span>
 <span class="sd">    :meth:`NoiseModel.add_crosstalk`) it acts on each qubit alone.</span>
 
 <span class="sd">    Attributes:</span>
-<span class="sd">        lam: depolarizing strength, in ``[0, 4/3]``.</span>
+<span class="sd">        lam: depolarizing strength, in ``[0, 4/3]``. On a gate of ``k`` qubits</span>
+<span class="sd">            the channel needs ``lam &lt;= 4**k / (4**k - 1)``, ``16/15`` on two:</span>
+<span class="sd">            above it the identity gets negative weight, and adding the error</span>
+<span class="sd">            to such a gate raises.</span>
+<span class="sd">        nqubits: number of qubits of the gates the error describes, or</span>
+<span class="sd">            ``None`` for any gate. :meth:`from_average_gate_fidelity` sets it,</span>
+<span class="sd">            since a fidelity belongs to a gate of a given width; then</span>
+<span class="sd">            ``lam &lt;= 4**nqubits / (4**nqubits - 1)``, and adding the error to</span>
+<span class="sd">            a gate of another width raises.</span>
 
 <span class="sd">    Example::</span>
 
 <span class="sd">        from mpstab import DepolarizingError</span>
 
 <span class="sd">        error = DepolarizingError(0.01)</span>
+<span class="sd">        # From the average gate fidelity of a CZ, e.g. by interleaved</span>
+<span class="sd">        # randomized benchmarking: lam = 4 (1 - F) / 3.</span>
+<span class="sd">        cz_error = DepolarizingError.from_average_gate_fidelity(</span>
+<span class="sd">            fidelity=0.995, nqubits=2</span>
+<span class="sd">        )</span>
+<span class="sd">        print(cz_error.lam)  # 0.00666...</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">lam</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">lam</span> <span class="o">&lt;=</span> <span class="mi">4</span> <span class="o">/</span> <span class="mi">3</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;DepolarizingError lam=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">lam</span><span class="si">}</span><span class="s2"> outside [0, 4/3].&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;nqubits=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="si">}</span><span class="s2">: a gate acts on at least one qubit.&quot;</span>
+                <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_check_bound</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_check_bound</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">k</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Raise if ``lam`` puts negative weight on the identity on ``k`` qubits.&quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">lam</span> <span class="o">&gt;</span> <span class="mi">4</span><span class="o">**</span><span class="n">k</span> <span class="o">/</span> <span class="p">(</span><span class="mi">4</span><span class="o">**</span><span class="n">k</span> <span class="o">-</span> <span class="mi">1</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;DepolarizingError lam=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">lam</span><span class="si">}</span><span class="s2"> on </span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2"> qubit(s): a channel &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;needs lam &lt;= </span><span class="si">{</span><span class="mi">4</span><span class="o">**</span><span class="n">k</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="mi">4</span><span class="o">**</span><span class="n">k</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">, above which the identity gets &quot;</span>
+                <span class="s2">&quot;negative weight.&quot;</span>
+            <span class="p">)</span>
+
+<div class="viewcode-block" id="DepolarizingError.from_average_gate_fidelity">
+<a class="viewcode-back" href="../../../../api/noise.html#mpstab.models.noise.model.DepolarizingError.from_average_gate_fidelity">[docs]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">from_average_gate_fidelity</span><span class="p">(</span>
+        <span class="bp">cls</span><span class="p">,</span> <span class="n">fidelity</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DepolarizingError</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">        The depolarizing error of a gate on ``nqubits`` qubits whose average</span>
+<span class="sd">        gate fidelity is ``fidelity``.</span>
+
+<span class="sd">        With ``d = 2**nqubits``, the channel ``(1 - lam) rho + lam I / d`` has</span>
+<span class="sd">        average gate fidelity ``F = 1 - lam (d - 1) / d``, so ``lam = d (1 -</span>
+<span class="sd">        F) / (d - 1)``: ``2 (1 - F)`` for one qubit, ``4 (1 - F) / 3`` for</span>
+<span class="sd">        two. The error acts on all the qubits of the gate it is added to, and</span>
+<span class="sd">        keeps ``nqubits``: adding it to a gate of another width raises.</span>
+
+<span class="sd">        The fidelity must be the one of the gate, as interleaved randomized</span>
+<span class="sd">        benchmarking measures it, not the fidelity per Clifford of standard</span>
+<span class="sd">        randomized benchmarking; equivalently, ``lam = 1 - p`` with ``p`` the</span>
+<span class="sd">        decay parameter. It already includes relaxation, dephasing and</span>
+<span class="sd">        coherent errors, so adding :class:`ThermalRelaxationError` or other</span>
+<span class="sd">        errors to the same gates counts them twice.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            fidelity: average gate fidelity, in ``[1 / (d + 1), 1]``. ``F = 1 / d``</span>
+<span class="sd">                is the completely depolarizing channel; below it the identity</span>
+<span class="sd">                gets less weight than each other Pauli, and none at ``1 / (d + 1)``.</span>
+<span class="sd">            nqubits: number of qubits of the gate.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The :class:`DepolarizingError`.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: on ``nqubits &lt; 1`` or a fidelity outside the range.</span>
+
+<span class="sd">        Example::</span>
+
+<span class="sd">            from qibo import gates</span>
+<span class="sd">            from mpstab import DepolarizingError, NoiseModel</span>
+
+<span class="sd">            noise = NoiseModel()</span>
+<span class="sd">            # Fidelities per gate, e.g. from interleaved randomized benchmarking.</span>
+<span class="sd">            noise.add(</span>
+<span class="sd">                DepolarizingError.from_average_gate_fidelity(fidelity=0.999, nqubits=1),</span>
+<span class="sd">                gates.RX,</span>
+<span class="sd">            )</span>
+<span class="sd">            noise.add(</span>
+<span class="sd">                DepolarizingError.from_average_gate_fidelity(fidelity=0.995, nqubits=2),</span>
+<span class="sd">                gates.CZ,</span>
+<span class="sd">            )</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">nqubits</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;nqubits=</span><span class="si">{</span><span class="n">nqubits</span><span class="si">}</span><span class="s2">: a gate acts on at least one qubit.&quot;</span><span class="p">)</span>
+        <span class="n">dimension</span> <span class="o">=</span> <span class="mi">2</span><span class="o">**</span><span class="n">nqubits</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="mi">1</span> <span class="o">/</span> <span class="p">(</span><span class="n">dimension</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">fidelity</span> <span class="o">&lt;=</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;Average gate fidelity </span><span class="si">{</span><span class="n">fidelity</span><span class="si">}</span><span class="s2"> outside [1/</span><span class="si">{</span><span class="n">dimension</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">, 1], &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;the range of depolarizing channels on </span><span class="si">{</span><span class="n">nqubits</span><span class="si">}</span><span class="s2"> qubit(s).&quot;</span>
+            <span class="p">)</span>
+        <span class="n">lam</span> <span class="o">=</span> <span class="n">dimension</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">fidelity</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">dimension</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="c1"># At the lower end, rounding can put lam a hair above d^2 / (d^2 - 1).</span>
+        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="nb">min</span><span class="p">(</span><span class="n">lam</span><span class="p">,</span> <span class="n">dimension</span><span class="o">**</span><span class="mi">2</span> <span class="o">/</span> <span class="p">(</span><span class="n">dimension</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)),</span> <span class="n">nqubits</span><span class="o">=</span><span class="n">nqubits</span><span class="p">)</span></div>
+
 
     <span class="c1">#: Always acts on the whole gate.</span>
     <span class="n">width</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">scaled</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">factor</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DepolarizingError</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">DepolarizingError</span><span class="p">(</span><span class="n">factor</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">lam</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">lam</span><span class="o">=</span><span class="n">factor</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">lam</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_event</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">support</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">):</span>
         <span class="n">k</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">support</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">k</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;DepolarizingError with nqubits=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="si">}</span><span class="s2"> added to a gate &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;on </span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2"> qubit(s): its fidelity describes gates on &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">nqubits</span><span class="si">}</span><span class="s2"> qubit(s).&quot;</span>
+            <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_check_bound</span><span class="p">(</span><span class="n">k</span><span class="p">)</span>
         <span class="n">labels</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">product</span><span class="p">(</span><span class="n">PAULI_LABELS</span><span class="p">,</span> <span class="n">repeat</span><span class="o">=</span><span class="n">k</span><span class="p">))</span>
         <span class="n">probs</span> <span class="o">=</span> <span class="p">{</span><span class="n">label</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">lam</span> <span class="o">/</span> <span class="mi">4</span><span class="o">**</span><span class="n">k</span> <span class="k">for</span> <span class="n">label</span> <span class="ow">in</span> <span class="n">labels</span> <span class="k">if</span> <span class="nb">set</span><span class="p">(</span><span class="n">label</span><span class="p">)</span> <span class="o">!=</span> <span class="p">{</span><span class="s2">&quot;I&quot;</span><span class="p">}}</span>
         <span class="k">return</span> <span class="n">PauliChannel</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">support</span><span class="p">,</span> <span class="n">probs</span><span class="p">)</span></div>
