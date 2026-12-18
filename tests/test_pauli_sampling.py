@@ -25,6 +25,7 @@ from mpstab.qpu.measurement.pauli_expansion import (
     _pauli_string_coefficient,
     _retained_fraction,
     _right_environments,
+    enumerate_pauli_strings,
     mpo_to_pauli_mps,
     sample_pauli_strings,
     shadow_variance_from_mpo,
@@ -175,6 +176,23 @@ def test_sample_pauli_strings_deduplicates_and_reports_retained_weight(scrambled
     assert len(ensemble.strings) == len(set(ensemble.strings))
     assert 0.0 < ensemble.retained_weight <= 1.0 + 1e-9
     assert ensemble.total_weight == pytest.approx(1.0, abs=1e-8)
+
+
+def test_enumerate_pauli_strings_is_the_whole_expansion(scrambled_sites):
+    exact = {label: c for label, c in enumerate_pauli_coefficients(scrambled_sites)}
+    ensemble = enumerate_pauli_strings(scrambled_sites)
+    kept = dict(zip(ensemble.strings, ensemble.coefficients))
+    assert set(kept) == {label for label, c in exact.items() if abs(c) > 1e-13}
+    for label, coefficient in kept.items():
+        assert coefficient == pytest.approx(exact[label], abs=1e-14)
+    assert ensemble.retained_weight == pytest.approx(1.0, abs=1e-12)
+    assert truncation_error_estimate(ensemble) == (0.0, 0.0)
+
+
+def test_enumerate_pauli_strings_rejects_large_registers():
+    identity = [np.eye(2).reshape(1, 1, 2, 2)] * 13
+    with pytest.raises(ValueError, match="13 qubits"):
+        enumerate_pauli_strings(identity)
 
 
 # ---------------------------------------------------------------------------

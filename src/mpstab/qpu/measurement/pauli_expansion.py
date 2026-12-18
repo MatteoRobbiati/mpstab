@@ -244,6 +244,52 @@ def sample_pauli_strings(mpo, n_samples: int, seed=None) -> PauliEnsemble:
     return _ensemble(tensors, tuple(sorted(drawn)), total_weight)
 
 
+#: Largest register :func:`enumerate_pauli_strings` expands: ``4**n`` coefficients.
+MAX_ENUMERATED_QUBITS = 12
+
+
+def enumerate_pauli_strings(mpo) -> PauliEnsemble:
+    """
+    Every Pauli string of ``mpo`` with a nonzero coefficient, exactly.
+
+    The Pauli-basis train is contracted into all ``4**n`` coefficients, so
+    nothing is left out and the ensemble carries no truncation bias. Its cost
+    and memory are ``O(4**n chi)``: a tool for small registers, where it
+    replaces :func:`sample_pauli_strings`.
+
+    Raises:
+        ValueError: on more than :data:`MAX_ENUMERATED_QUBITS` qubits.
+    """
+    tensors = mpo_to_pauli_mps(mpo)
+    n = len(tensors)
+    if n > MAX_ENUMERATED_QUBITS:
+        raise ValueError(
+            f"Enumerating the Pauli strings of {n} qubits takes 4**{n} "
+            f"coefficients; the limit is {MAX_ENUMERATED_QUBITS} qubits. "
+            "Sample them instead."
+        )
+    coefficients = tensors[0][:, 0, :]
+    for tensor in tensors[1:]:
+        coefficients = np.einsum("al,ilr->air", coefficients, tensor)
+        coefficients = coefficients.reshape(-1, tensor.shape[2])
+    coefficients = coefficients[:, 0]
+    total_weight = float(np.sum(np.abs(coefficients) ** 2))
+    scale = np.abs(coefficients).max(initial=0.0)
+    kept = np.flatnonzero(np.abs(coefficients) > _ENUMERATION_ROUNDOFF * scale)
+    digits = (kept[:, None] >> (2 * np.arange(n - 1, -1, -1))) & 3
+    strings = tuple("".join(PAULI_LABELS[d] for d in row) for row in digits)
+    return PauliEnsemble(
+        strings=strings,
+        coefficients=coefficients[kept],
+        retained_weight=_retained_fraction(coefficients[kept], total_weight),
+        total_weight=total_weight,
+    )
+
+
+# Relative size below which an enumerated coefficient is rounding, not signal.
+_ENUMERATION_ROUNDOFF = 1e-13
+
+
 def truncation_error_estimate(ensemble: PauliEnsemble):
     """
     Estimate the systematic error from the Pauli strings ``ensemble`` left out.

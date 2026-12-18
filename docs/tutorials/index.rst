@@ -40,3 +40,9 @@ repository.
    echo
    free_fermions
    frameworks
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Double-bracket algorithms
+
+   double_bracket

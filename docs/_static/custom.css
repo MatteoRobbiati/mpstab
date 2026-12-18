@@ -278,6 +278,57 @@ details.nav-section > ul > li {
   margin: 0.35rem 0;
 }
 
+/* A list entry that opens onto a sublist, styled as the entries around it. */
+details.nav-section li > p {
+  margin: 0;
+}
+
+details.nav-item > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--color-link);
+  text-decoration: underline;
+  text-decoration-color: var(--color-link-underline);
+  cursor: pointer;
+  list-style: none;
+}
+
+details.nav-item > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.nav-item > summary:hover {
+  color: var(--color-link--hover);
+  text-decoration-color: var(--color-link-underline--hover);
+}
+
+/* A chevron after the text: right when closed, down when open. */
+details.nav-item > summary::after {
+  content: "";
+  width: 0.36rem;
+  height: 0.36rem;
+  margin-top: -0.1rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.2s;
+}
+
+details.nav-item[open] > summary::after {
+  margin-top: -0.3rem;
+  transform: rotate(45deg);
+}
+
+details.nav-item > ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.4rem;
+}
+
+details.nav-item > ul > li {
+  margin: 0.35rem 0;
+}
+
 /* -- Motion off for readers who ask for it ------------------------------------ */
 
 @media (prefers-reduced-motion: reduce) {
@@ -286,7 +337,8 @@ details.nav-section > ul > li {
   .feature-card,
   .feature-icon,
   .nav-icon,
-  details.nav-section > summary::before {
+  details.nav-section > summary::before,
+  details.nav-item > summary::after {
     transition: none;
   }
 }
