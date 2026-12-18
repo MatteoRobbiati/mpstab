@@ -106,7 +106,7 @@ Here's the basic workflow for optimizing any Hamiltonian with DMRG:
 
    # 3. Run DMRG optimization
    result = hsmpo.minimize_expectation(
-       observables=hamiltonian,
+       observable=hamiltonian,
        method="dmrg",
        bond_dims=[10, 20, 50],
        max_sweeps=20,
@@ -157,7 +157,7 @@ For better convergence, initialize DMRG with a good ansatz:
    hsmpo = HSMPO(ansatz=ansatz)
 
    # DMRG will start from the state prepared by this ansatz
-   result = hsmpo.minimize_expectation(observables=hamiltonian, ...)
+   result = hsmpo.minimize_expectation(observable=hamiltonian, ...)
 
 And one can also use the `initial_state` argument to directly provide
 an initial state to place before the given ansatz. For example, when dealing with
@@ -174,7 +174,7 @@ Optimize linear combinations of observables:
 
    # Minimize H1 + 0.5*H2
    result = hsmpo.minimize_expectation(
-       observables={
+       observable={
            "ZZZZ": 1.0,
            "XXXX": 0.5,
            "YYYY": 0.5
