@@ -1,10 +1,10 @@
 """
-Exact bitstring sampling from an HSMPO state, through the Bruhat split of its
+Exact measurement sampling from an HSMPO state, through the Bruhat split of its
 Clifford frame.
 
 An HSMPO holds the circuit's state as ``|psi> = U |phi>``: ``U`` the Clifford
-part, a stim tableau, and ``|phi>`` an MPS evolved through the dressed magic
-rotations. Every Clifford splits as ``U = F1 . H_T . F2``, with ``F1`` and
+part, a Clifford circuit, and ``|phi>`` an MPS evolved through the dressed
+magic rotations. Every Clifford splits as ``U = F1 . H_T . F2``, with ``F1`` and
 ``F2`` free of Hadamards (CNOT, CZ, S and Paulis) and ``H_T`` a layer of
 Hadamards on a subset ``T`` of the qubits (Bravyi and Maslov, the Bruhat
 decomposition).
@@ -15,17 +15,29 @@ add phases, which no probability sees, and its CNOTs and Paulis only relabel
 the outcome. Sampling ``|psi>`` is therefore sampling ``H_T F2 |phi>`` and
 relabelling every bitstring ``z`` as ``x = A z + b`` (mod 2). Only ``F2`` and
 ``H_T`` touch the MPS, as Pauli rotations; ``H_T`` acts on one site at a time.
+
+A measurement in another Pauli basis appends one-qubit basis changes to ``U``,
+which only changes the split.
+
+The split only needs the Pauli strings ``U^dag Z_j U``, which the HSMPO's
+stabilizers engine backpropagates.
 """
 
 from dataclasses import dataclass
 
 import numpy as np
-import stim
+from qibo import Circuit, gates
 
-from mpstab.engines.stabilizers.stim import StimEngine, _inverse_tableau
-from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines import StabilizersEngine
+from mpstab.hamiltonians import Observable, pauli_terms
+from mpstab.log import log
+from mpstab.qpu.measurement.pauli import group_qwc
 
 HALF_PI = np.pi / 2
+
+#: The one-qubit gates, in order, that take each Pauli's eigenbasis to the
+#: computational one, the +1 eigenstate to ``|0>``.
+BASIS_CHANGES = {"X": [gates.H], "Y": [gates.SDG, gates.H], "Z": [], "I": []}
 
 
 @dataclass
@@ -89,18 +101,21 @@ def row_reduce(matrix: np.ndarray, column_order) -> tuple:
     return reduced, pivot_columns
 
 
-def _measured_paulis(tableau: stim.Tableau) -> tuple:
-    """X and Z bits of ``V^dag Z_j V`` for every qubit ``j``, ``V`` the tableau."""
-    _, _, z_to_x, z_to_z, _, _ = tableau.inverse().to_numpy()
-    return z_to_x.astype(np.uint8), z_to_z.astype(np.uint8)
+def _letters(nqubits: int, letters: dict) -> str:
+    """The Pauli string with ``letters[q]`` on qubit ``q`` and ``I`` elsewhere."""
+    chars = ["I"] * nqubits
+    for qubit, letter in letters.items():
+        chars[qubit] = letter
+    return "".join(chars)
 
 
 def _cnot_rotations(control: int, target: int, nqubits: int) -> list:
     """``CNOT = exp(i pi/4 (1 - Z_c)(1 - X_t))`` as three Pauli rotations."""
-    z_control = _letters(nqubits, {control: "Z"})
-    x_target = _letters(nqubits, {target: "X"})
-    both = _letters(nqubits, {control: "Z", target: "X"})
-    return [(z_control, HALF_PI), (x_target, HALF_PI), (both, -HALF_PI)]
+    return [
+        (_letters(nqubits, {control: "Z"}), HALF_PI),
+        (_letters(nqubits, {target: "X"}), HALF_PI),
+        (_letters(nqubits, {control: "Z", target: "X"}), -HALF_PI),
+    ]
 
 
 def _controlled_z_rotations(first: int, second: int, nqubits: int) -> list:
@@ -112,14 +127,34 @@ def _controlled_z_rotations(first: int, second: int, nqubits: int) -> list:
     ]
 
 
-def _letters(nqubits: int, letters: dict) -> str:
-    chars = ["I"] * nqubits
-    for qubit, letter in letters.items():
-        chars[qubit] = letter
-    return "".join(chars)
+def pulled_back_measurements(
+    stab_engine: StabilizersEngine, clifford_circuit: Circuit
+) -> tuple:
+    """
+    The measured Paulis ``U^dag Z_j U``, one per qubit ``j``, as bits.
+
+    Args:
+        stab_engine: the stabilizers engine that backpropagates them.
+        clifford_circuit: the Clifford circuit of ``U``.
+
+    Returns:
+        ``(x_bits, z_bits, sign_bits)``: row ``j`` of the first two holds the
+        X and Z parts of ``U^dag Z_j U`` (``Y`` sets both), and ``sign_bits[j]``
+        is 1 when its sign is ``-1``.
+    """
+    nqubits = clifford_circuit.nqubits
+    observables = [_letters(nqubits, {qubit: "Z"}) for qubit in range(nqubits)]
+    images = stab_engine.backpropagate_many(observables, clifford_circuit)
+    letters = np.array([list(pauli) for pauli, _ in images]).reshape(nqubits, nqubits)
+    x_bits = np.isin(letters, ("X", "Y")).astype(np.uint8)
+    z_bits = np.isin(letters, ("Y", "Z")).astype(np.uint8)
+    sign_bits = np.array([np.real(sign) < 0 for _, sign in images], dtype=np.uint8)
+    return x_bits, z_bits, sign_bits
 
 
-def measurement_frame(clifford_tableau: stim.Tableau) -> MeasurementFrame:
+def measurement_frame(
+    clifford_circuit: Circuit, stab_engine: StabilizersEngine
+) -> MeasurementFrame:
     """
     Split the Clifford ``U`` as ``F1 . H_T . F2`` for a computational-basis
     measurement of ``U |phi>``.
@@ -136,8 +171,14 @@ def measurement_frame(clifford_tableau: stim.Tableau) -> MeasurementFrame:
     L`` maps the measured group onto the pulled-back one, and ``F1 = U
     R^dag`` maps Z strings to Z strings: it is free of Hadamards.
 
+    ``F1`` sends ``|z>`` to ``|A z + b>`` up to a phase, so
+    ``F1^dag Z_j F1 = (-1)^{b_j} Z^{A_j}``: row ``j`` of ``A`` and bit ``j``
+    of ``b`` are read off the measured Paulis of ``F1``.
+
     Args:
-        clifford_tableau: the stim tableau of ``U``.
+        clifford_circuit: the Clifford circuit of ``U``, as wide as the state.
+        stab_engine: the stabilizers engine that pulls the measured Paulis
+            back through the Clifford circuits.
 
     Returns:
         The :class:`MeasurementFrame` of ``U``.
@@ -145,27 +186,28 @@ def measurement_frame(clifford_tableau: stim.Tableau) -> MeasurementFrame:
     Raises:
         RuntimeError: if the split fails its own checks.
     """
-    nqubits = len(clifford_tableau)
-    x_bits, _ = _measured_paulis(clifford_tableau)
+    nqubits = clifford_circuit.nqubits
+    x_bits, _, _ = pulled_back_measurements(stab_engine, clifford_circuit)
     reduced, hadamard_qubits = row_reduce(x_bits, range(nqubits))
 
     # L: from each pivot, a CNOT onto every other qubit of its row. The
-    # targets are never pivots and the controls always are, so they commute.
+    # targets are never pivots and the controls always are, so they commute
+    # and L is its own inverse.
     cnots = [
-        (pivot, target)
+        (pivot, int(target))
         for row, pivot in enumerate(hadamard_qubits)
         for target in np.flatnonzero(reduced[row])
         if target != pivot
     ]
-    linear = stim.Circuit()
-    for control, target in cnots:
-        linear.append("CNOT", [control, int(target)])
-    linear.append("I", [nqubits - 1])
-    linear_tableau = stim.Tableau.from_circuit(linear)
+    linear = Circuit(nqubits)
+    linear.add([gates.CNOT(control, target) for control, target in cnots])
 
-    # The pulled-back group after L: generators of (U L^dag)^dag Z_j (U L^dag).
-    x_after, z_after = _measured_paulis(linear_tableau.inverse().then(clifford_tableau))
-    others = [qubit for qubit in range(nqubits) if qubit not in set(hadamard_qubits)]
+    # The pulled-back group after L, that of U L^dag = U L.
+    x_after, z_after, _ = pulled_back_measurements(
+        stab_engine, linear + clifford_circuit
+    )
+    on_hadamards = set(hadamard_qubits)
+    others = [qubit for qubit in range(nqubits) if qubit not in on_hadamards]
     order = list(hadamard_qubits) + [nqubits + qubit for qubit in others]
     order += [column for column in range(2 * nqubits) if column not in set(order)]
     group, pivots = row_reduce(np.hstack([x_after, z_after]), order)
@@ -178,116 +220,162 @@ def measurement_frame(clifford_tableau: stim.Tableau) -> MeasurementFrame:
     if not np.array_equal(adjacency, adjacency.T):
         raise RuntimeError("the graph-state adjacency is not symmetric")
 
-    # R = H_T . D^dag . L, as a stim circuit and as Pauli rotations.
-    split = linear.copy()
+    # R = H_T . D^dag . L as Pauli rotations on |phi>, and R^dag = L . D . H_T
+    # as a circuit, which runs H_T first.
     rotations = [
         rotation
         for control, target in cnots
-        for rotation in _cnot_rotations(control, int(target), nqubits)
+        for rotation in _cnot_rotations(control, target, nqubits)
     ]
+    split_inverse = Circuit(nqubits)
+    split_inverse.add([gates.H(qubit) for qubit in hadamard_qubits])
     controlled_z = []
     for i, first in enumerate(hadamard_qubits):
         if adjacency[i, i]:
-            split.append("S_DAG", [first])
+            split_inverse.add(gates.S(first))
             rotations.append((_letters(nqubits, {first: "Z"}), -HALF_PI))
         for j in range(i + 1, len(hadamard_qubits)):
             if adjacency[i, j]:
                 second = hadamard_qubits[j]
                 controlled_z.append((first, second))
-                split.append("CZ", [first, second])
+                split_inverse.add(gates.CZ(first, second))
                 rotations += _controlled_z_rotations(first, second, nqubits)
+    split_inverse.add([gates.CNOT(control, target) for control, target in cnots])
     for qubit in hadamard_qubits:
-        split.append("H", [qubit])
         # H = X . exp(-i pi/4 Y), up to a phase.
         rotations.append((_letters(nqubits, {qubit: "Y"}), HALF_PI))
         rotations.append((_letters(nqubits, {qubit: "X"}), np.pi))
 
     # F1 = U R^dag must map Z strings to Z strings.
-    relabel_tableau = stim.Tableau.from_circuit(split).inverse().then(clifford_tableau)
-    x_to_x, _, z_to_x, _, _, _ = relabel_tableau.to_numpy()
-    if z_to_x.any():
+    relabel_x, relabel_z, relabel_signs = pulled_back_measurements(
+        stab_engine, split_inverse + clifford_circuit
+    )
+    if relabel_x.any():
         raise RuntimeError("F1 = U R^dag is not free of Hadamards")
-    simulator = stim.TableauSimulator()
-    simulator.do_tableau(relabel_tableau, list(range(nqubits)))
-    offset = np.array(simulator.measure_many(*range(nqubits)), dtype=np.uint8)
     return MeasurementFrame(
         rotations=rotations,
         hadamard_qubits=list(hadamard_qubits),
         n_cnots=len(cnots),
         n_controlled_z=len(controlled_z),
-        relabel_matrix=x_to_x.T.astype(np.uint8),
-        relabel_offset=offset,
+        relabel_matrix=relabel_z,
+        relabel_offset=relabel_signs,
     )
 
 
-def clifford_tableau(hsmpo) -> stim.Tableau:
-    """The stim tableau of an HSMPO's Clifford part ``U``."""
-    instructions = tuple(StimEngine().instructions(hsmpo.clifford_circuit))
-    return _inverse_tableau(hsmpo.nqubits, instructions).inverse()
-
-
-def measured_state(hsmpo, frame: MeasurementFrame, max_bond_dimension=None):
-    """A copy of the HSMPO's MPS with ``H_T F2`` applied: ``R |phi>``."""
-    engine = hsmpo.tn_engine
-    state = engine.copy_state(hsmpo.original_circuit_mps)
-    for generator, angle in frame.rotations:
-        engine.pauli_rot(state, generator, angle, max_bond_dimension)
-    return state
-
-
-def sample_mps(engine, state, nshots: int, rng) -> np.ndarray:
+def measured_circuit(clifford_circuit: Circuit, setting: str) -> Circuit:
     """
-    Exact computational-basis samples of an MPS, all shots at once.
-
-    The chain rule of Ferris and Vidal: with the orthogonality center on the
-    first site, every site to its right is a right isometry, so each site's
-    outcome probabilities, given the outcomes before it, are the squared
-    norms of the partially contracted chain.
+    The Clifford ``U`` followed by the one-qubit Cliffords that turn a
+    measurement of the Pauli letters of ``setting`` into a computational-basis
+    one: ``H`` for ``X``, ``S^dag`` then ``H`` for ``Y``, nothing for ``Z``
+    and ``I``.
 
     Args:
-        engine: the tensor-network engine holding ``state``.
-        state: the engine's state object.
-        nshots: number of bitstrings.
-        rng: a numpy ``Generator``.
+        clifford_circuit: the Clifford circuit of ``U``.
+        setting: one Pauli letter per qubit.
 
     Returns:
-        An ``(nshots, n)`` array of 0/1 outcomes.
+        A new circuit, ``len(setting)`` qubits wide.
     """
-    view = engine.state_sites(state)
-    view.center = kernels.move_center(view, view.center, 0, engine.linalg)
-    sites = [np.asarray(view[site]) for site in range(len(view))]
-    view.commit()
-    left = np.ones((nshots, 1), dtype=np.result_type(*sites))
-    bitstrings = np.empty((nshots, len(sites)), dtype=np.uint8)
-    for site, array in enumerate(sites):
-        bond_left, _, bond_right = array.shape
-        branches = (left @ array.reshape(bond_left, -1)).reshape(nshots, 2, bond_right)
-        weights = (np.abs(branches) ** 2).sum(axis=2)
-        outcome = rng.random(nshots) * weights.sum(axis=1) < weights[:, 1]
-        bitstrings[:, site] = outcome
-        chosen = branches[np.arange(nshots), outcome.astype(int)]
-        left = (
-            chosen / np.sqrt(weights[np.arange(nshots), outcome.astype(int)])[:, None]
-        )
-    return bitstrings
+    circuit = Circuit(len(setting))
+    circuit.add(clifford_circuit.queue)
+    for qubit, letter in enumerate(setting):
+        circuit.add([gate(qubit) for gate in BASIS_CHANGES[letter]])
+    return circuit
 
 
-def sample(hsmpo, nshots: int, seed=None, max_bond_dimension=None) -> np.ndarray:
+def sample_in_basis(hsmpo, setting: str, nshots: int, rng) -> tuple:
     """
-    ``nshots`` computational-basis measurements of the HSMPO's state.
+    ``nshots`` measurements of the HSMPO's state, each qubit in the basis of
+    its letter in ``setting`` (``Z`` for ``I``).
+
+    The basis change joins the Clifford part, the split (:func:`measurement_frame`)
+    puts ``H_T F2`` on a copy of the MPS through the tensor-network engine, and
+    the engine samples it (:meth:`~mpstab.engines.TensorNetworkEngine.sample_bitstrings`).
 
     Args:
         hsmpo: an :class:`~mpstab.HSMPO`.
-        nshots: number of bitstrings.
-        seed: seed of the random generator.
-        max_bond_dimension: bond cap while ``H_T F2`` is applied, ``None``
-            for the HSMPO's own.
+        setting: one Pauli letter per qubit.
+        nshots: number of shots.
+        rng: a numpy ``Generator``.
 
     Returns:
-        An ``(nshots, n)`` array of 0/1 outcomes, qubit 0 first.
+        ``(outcomes, fidelity)``: an ``(nshots, n)`` array of 0/1 outcomes, 0
+        for the +1 eigenvalue, and the squared norm of the sampled MPS, lower
+        than 1 by the weight truncation discarded.
     """
-    frame = measurement_frame(clifford_tableau(hsmpo))
-    cap = hsmpo.max_bond_dimension if max_bond_dimension is None else max_bond_dimension
-    state = measured_state(hsmpo, frame, cap)
-    samples = sample_mps(hsmpo.tn_engine, state, nshots, np.random.default_rng(seed))
-    return frame.relabel(samples)
+    engine = hsmpo.tn_engine
+    frame = measurement_frame(
+        measured_circuit(hsmpo.clifford_circuit, setting), hsmpo.stab_engine
+    )
+    state = engine.copy_state(hsmpo.original_circuit_mps)
+    engine.pauli_rots(state, frame.rotations, hsmpo.max_bond_dimension)
+    outcomes = frame.relabel(engine.sample_bitstrings(state, nshots, rng))
+    return outcomes, float(np.real(engine.squared_norm(state)))
+
+
+def sampled_expectation(hsmpo, observable: Observable, nshots: int, rng) -> tuple:
+    """
+    Estimate of an observable's expectation value from measurement shots.
+
+    Its Pauli terms are grouped into qubit-wise-commuting settings
+    (:func:`~mpstab.qpu.measurement.pauli.group_qwc`), and each setting is
+    measured ``nshots`` times: every term of a setting is the mean, over the
+    shots, of the product of its qubits' ``+/-1`` outcomes.
+
+    Args:
+        hsmpo: an :class:`~mpstab.HSMPO`.
+        observable: one observable, as :func:`~mpstab.hamiltonians.pauli_terms`
+            takes it.
+        nshots: shots per measurement setting.
+        rng: a numpy ``Generator``.
+
+    Returns:
+        ``(value, fidelity)``: the estimate, and the lowest squared norm among
+        the sampled MPSs, 1 if nothing was sampled.
+    """
+    constant, terms = pauli_terms(observable, hsmpo.nqubits)
+    value, fidelity = constant, 1.0
+    for group in group_qwc(list(terms), weights=list(terms.values())):
+        outcomes, setting_fidelity = sample_in_basis(hsmpo, group.setting, nshots, rng)
+        fidelity = min(fidelity, setting_fidelity)
+        signs = 1 - 2 * outcomes.astype(np.int8)
+        for pauli in group.members:
+            support = [qubit for qubit, letter in enumerate(pauli) if letter != "I"]
+            value += terms[pauli] * float(np.prod(signs[:, support], axis=1).mean())
+    return value, fidelity
+
+
+#: Marks that :func:`announce_shot_noise` has logged nothing yet.
+_NOTHING_ANNOUNCED = object()
+
+#: The shot setting :func:`announce_shot_noise` logged last: ``None`` for exact
+#: values, the number of shots otherwise.
+_announced_nshots = _NOTHING_ANNOUNCED
+
+
+def announce_shot_noise(nshots) -> None:
+    """
+    Log whether expectation values carry shot noise, when that changes.
+
+    Only the first call, and any call that switches between exact values and
+    shots or changes the number of shots, logs, so that a loop of calls
+    prints one line.
+
+    Args:
+        nshots: shots per measurement setting, or ``None`` for exact values.
+    """
+    global _announced_nshots
+    if nshots == _announced_nshots:
+        return
+    _announced_nshots = nshots
+    if nshots is None:
+        log.info(
+            "🎯 Exact expectation values: no shot noise. Pass nshots=... to "
+            "estimate them from measurement shots instead."
+        )
+    else:
+        log.info(
+            f"🎲 Expectation values estimated from {nshots} shots per "
+            f"measurement setting: they carry shot noise, up to "
+            f"1/sqrt(nshots) = {1 / np.sqrt(nshots):.2g} per Pauli term."
+        )
