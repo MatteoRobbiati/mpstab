@@ -16,7 +16,10 @@ rule by rule as in qibo, then call :meth:`~mpstab.HSMPO.noisy_expectation`:
 - :meth:`~mpstab.models.noise.NoiseModel.add_crosstalk` puts it on the qubits coupled
   to a gate but not acted on by it;
 - :meth:`~mpstab.models.noise.NoiseModel.add_idle` puts it on the qubits left idle in
-  each moment, or on coupled pairs of them, as an always-on ``ZZ`` does.
+  each moment, or on coupled pairs of them;
+- :meth:`~mpstab.models.noise.NoiseModel.add_timed` puts it on chosen qubits or
+  coupled pairs at the end of every moment, scaled to the moment's duration,
+  whether they are driven or not, as relaxation and an always-on ``ZZ`` do.
 
 :meth:`~mpstab.models.noise.NoiseModel.apply` returns the same noisy circuit as a
 qibo density-matrix circuit, for exact reference values on small systems.
@@ -203,6 +206,90 @@ becomes ``(1 - p0 - p1) P + (p1 - p0) I``.
 
     # Noise-strength sweeps, e.g. for zero-noise extrapolation:
     stronger = noise.scaled(2.0)
+
+Device noise as rules
+---------------------
+
+A device's noise model can be written with rules alone, its parameters named
+for a fit. :meth:`~mpstab.models.noise.NoiseModel.add_timed` takes the
+duration of every gate, per gate class or per gate on given qubits, with an
+optional spacing after a gate class. Its moments are qibo's
+(``circuit.queue.moments``) of the gates that take time: a gate of duration 0,
+such as a virtual ``RZ``, takes no moment; a ``gates.I`` on several qubits is a
+barrier between moments; a ``gates.Align(q, delay=...)`` is a wait, such as the one before the
+readout, which HSMPO skips. ``on=`` puts a single-qubit error on one qubit of
+a pair, whatever the order of the qubits in the gate.
+
+Rules given the same ``parameter=`` name share one parameter:
+:meth:`~mpstab.models.noise.NoiseModel.parameters` lists the values,
+:meth:`~mpstab.models.noise.NoiseModel.with_parameters` sets them, and
+:meth:`~mpstab.HSMPO.noisy_gradient` gives the derivative with respect to
+each, one row of the Jacobian of a least-squares fit.
+:meth:`~mpstab.models.noise.NoiseModel.to_dict` stores the model as JSON::
+
+    import json
+
+    import numpy as np
+    from qibo import Circuit, gates
+    from mpstab import (
+        HSMPO,
+        CoherentError,
+        DepolarizingError,
+        NoiseModel,
+        ThermalRelaxationError,
+    )
+
+    chain = [(0, 1), (1, 2), (2, 3)]
+    circuit = Circuit(4)
+    for q in range(4):
+        circuit.add(gates.RX(q, theta=0.7))
+    circuit.add(gates.I(0, 1, 2, 3))                # barrier
+    for q in range(4):
+        circuit.add(gates.RZ(q, theta=0.3))         # virtual: no time
+    circuit.add(gates.CZ(0, 1))
+    circuit.add(gates.CZ(2, 3))
+    circuit.add(gates.I(0, 1, 2, 3))
+    circuit.add(gates.CZ(1, 2))
+    circuit.add(gates.I(0, 1, 2, 3))
+    for q in range(4):
+        circuit.add(gates.Align(q, delay=1000))     # wait before the readout, ns
+
+    # Durations in ns: each qubit its pulse, each coupler its CZ.
+    durations = {gates.RZ: 0, gates.RX: 40, (gates.RX, 3): 48}
+    durations.update({(gates.CZ, edge): time for edge, time in zip(chain, [220, 250, 230])})
+    spacing = {gates.CZ: 20}
+
+    noise = NoiseModel()
+    for a, b in chain:
+        noise.add(CoherentError("Z", 0.0), gates.CZ, qubits=(a, b), on=a,
+                  parameter=f"z{a}_{a}{b}")
+        noise.add(CoherentError("Z", 0.0), gates.CZ, qubits=(a, b), on=b,
+                  parameter=f"z{b}_{a}{b}")
+        noise.add(DepolarizingError(0.02), gates.CZ, qubits=(a, b),
+                  parameter=f"p{a}{b}")
+        noise.add_crosstalk(CoherentError("ZZ", 0.01), coupling=[(a, b)],
+                            gate=gates.CZ, parameter=f"phi{a}{b}")
+        # Always-on ZZ of 50 kHz: exp(-i pi xi t ZZ / 2), angle pi xi per ns.
+        noise.add_timed(CoherentError("ZZ", np.pi * 50e3 * 1e-9), durations=durations,
+                        reference=1.0, coupling=[(a, b)], spacing=spacing,
+                        parameter=f"xi{a}{b}")
+    for q, (t1, t2) in enumerate([(80e3, 60e3), (90e3, 70e3), (70e3, 50e3), (85e3, 90e3)]):
+        noise.add_timed(ThermalRelaxationError(t1=t1, t2=t2, time=1.0),
+                        durations=durations, reference=1.0, qubits=q,
+                        spacing=spacing, parameter="relax")
+
+    surrogate = HSMPO(circuit)
+    gradients = surrogate.noisy_gradient(observable=["ZIII", "ZZII"], noise=noise)
+    jacobian = np.array([
+        [gradient.parameter_derivatives[name] for name in noise.parameters()]
+        for gradient in gradients
+    ])
+    print(jacobian.shape)  # (2, 16)
+
+    # One step of a fit, then the model stored next to its data.
+    fitted = noise.with_parameters({"relax": 1.1, "xi12": np.pi * 60e3 * 1e-9})
+    stored = json.dumps(fitted.to_dict())
+    print(NoiseModel.from_dict(json.loads(stored)).parameters()["relax"])  # 1.1
 
 .. automodule:: mpstab.models.noise.model
    :members: NoiseModel, PauliError, DepolarizingError, CoherentError, KrausError,

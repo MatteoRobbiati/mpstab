@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 import numpy as np
@@ -346,6 +346,32 @@ class NoiseGradient:
             this observable's MPO.
         operator_fidelity: product of the squared-norm fractions their
             truncations kept.
+        rule_derivatives: from :meth:`~mpstab.HSMPO.noisy_gradient`, the
+            derivative of ``mean`` with respect to the parameter of each rule
+            of the :class:`~mpstab.models.noise.NoiseModel`, keyed by the
+            rule's index in ``noise.rules``: the angle of a
+            :class:`~mpstab.models.noise.CoherentError`, ``lam`` of a
+            :class:`~mpstab.models.noise.DepolarizingError`, ``gamma`` of an
+            :class:`~mpstab.models.noise.AmplitudeDampingError`, ``p`` of a
+            :class:`~mpstab.models.noise.StatePreparationError`, the scale of
+            the time of a
+            :class:`~mpstab.models.noise.ThermalRelaxationError`, and
+            ``{label: derivative}`` for the probabilities of a
+            :class:`~mpstab.models.noise.PauliError`. The events of a rule
+            depend on its parameter through the error's ``scaled``, so a
+            timed rule's events add up with the weight of their moments.
+            ``KrausError`` and ``ReadoutError`` rules have no parameter and no
+            entry. Without named parameters, a rule at zero strength has no
+            entry either (a :class:`PauliError` label at probability zero
+            none in its dict), since its faults are not compiled; with them,
+            the zero-probability faults are kept for their derivatives. Empty
+            from :func:`noise_gradient`, which has no rules.
+        parameter_derivatives: from :meth:`~mpstab.HSMPO.noisy_gradient`, the
+            derivative of ``mean`` with respect to each named parameter of the
+            noise model (:meth:`~mpstab.models.noise.NoiseModel.parameters`):
+            the sum of :attr:`rule_derivatives` over the rules sharing it,
+            in the order of ``parameters()``: one row of the Jacobian of a
+            fit.
     """
 
     mean: float
@@ -355,6 +381,8 @@ class NoiseGradient:
     term_values: dict[str, float]
     operator_bond: int
     operator_fidelity: float
+    rule_derivatives: dict[int, float | dict[str, float]] = field(default_factory=dict)
+    parameter_derivatives: dict[str, float] = field(default_factory=dict)
 
 
 def noise_gradient(
