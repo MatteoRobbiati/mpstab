@@ -228,6 +228,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/using_ansatze.html">Using Ansätze</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/ansatze_catalogue.html">Ansatz Catalogue</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../user_guide/dmrg_optimization.html">DMRG Optimization of Quantum Hamiltonians</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../user_guide/many_observables.html">Many Observables in One Call</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Tutorials</span></p>
 <ul>
@@ -295,15 +296,48 @@
           <h1>Source code for mpstab.hamiltonians</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;Observables, normalised into the one form mpstab works with.</span>
 
-<span class="sd">Everything downstream -- MPO construction, Clifford backpropagation,</span>
-<span class="sd">measurement planning -- consumes a constant offset plus a</span>
-<span class="sd">``{pauli_string: coefficient}`` map. :func:`pauli_terms` is the single place</span>
-<span class="sd">that produces it, from any of the observable formats the public API accepts.</span>
+<span class="sd">The expectation and gradient methods of :class:`~mpstab.HSMPO`, with and</span>
+<span class="sd">without noise, take their ``observable`` argument in one of three forms:</span>
+
+<span class="sd">- a Pauli string, such as ``&quot;ZZII&quot;``: one observable, one result;</span>
+<span class="sd">- a ``{pauli_string: coefficient}`` dict, such as</span>
+<span class="sd">  ``{&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}``, or a qibo ``SymbolicHamiltonian``: one</span>
+<span class="sd">  observable, the weighted sum of its terms, one result;</span>
+<span class="sd">- a list of observables, each a Pauli string, a dict or a</span>
+<span class="sd">  ``SymbolicHamiltonian``, such as</span>
+<span class="sd">  ``[&quot;ZZII&quot;, &quot;IXXI&quot;, {&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}]``: several observables, one</span>
+<span class="sd">  result per entry, in the same order.</span>
+
+<span class="sd">A dict is a sum, a list is several observables. Methods about one observable</span>
+<span class="sd">only, such as :meth:`~mpstab.HSMPO.minimize_expectation`, take the first two</span>
+<span class="sd">forms. :func:`observable_list` reads the argument by this rule, and</span>
+<span class="sd">:func:`pauli_terms` turns one observable into</span>
+<span class="sd">the ``{pauli_string: coefficient}`` map plus constant that everything</span>
+<span class="sd">downstream -- MPO construction, Clifford backpropagation, measurement planning</span>
+<span class="sd">-- works with.</span>
+
+<span class="sd">Example::</span>
+
+<span class="sd">    from mpstab import HSMPO</span>
+<span class="sd">    from mpstab.models.ansatze import KickedIsing</span>
+
+<span class="sd">    hsmpo = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))</span>
+
+<span class="sd">    # A Pauli string: one value.</span>
+<span class="sd">    value = hsmpo.expectation(observable=&quot;ZZII&quot;)</span>
+
+<span class="sd">    # A dict: one value, 0.5 &lt;ZZII&gt; - &lt;IXXI&gt;.</span>
+<span class="sd">    value = hsmpo.expectation(observable={&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0})</span>
+
+<span class="sd">    # A list: an array, [&lt;ZZII&gt;, &lt;IXXI&gt;, 0.5 &lt;ZZII&gt; - &lt;IXXI&gt;].</span>
+<span class="sd">    values = hsmpo.expectation(</span>
+<span class="sd">        observable=[&quot;ZZII&quot;, &quot;IXXI&quot;, {&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0}]</span>
+<span class="sd">    )</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Union</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo</span><span class="w"> </span><span class="kn">import</span> <span class="n">symbols</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">qibo.backends</span><span class="w"> </span><span class="kn">import</span> <span class="n">Backend</span>
@@ -311,25 +345,80 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mpstab.pauli</span><span class="w"> </span><span class="kn">import</span> <span class="n">validate_pauli_string</span>
 
-<span class="n">Observable</span> <span class="o">=</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">,</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">SymbolicHamiltonian</span><span class="p">]</span>
+<span class="c1">#: One observable: a Pauli string, a ``{pauli_string: coefficient}`` dict or a</span>
+<span class="c1">#: qibo ``SymbolicHamiltonian``.</span>
+<span class="n">Observable</span> <span class="o">=</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">SymbolicHamiltonian</span><span class="p">]</span>
+
+<span class="c1">#: What an ``observable=`` argument takes: one :data:`Observable`, or a list of</span>
+<span class="c1">#: them for one result per entry.</span>
+<span class="n">Observables</span> <span class="o">=</span> <span class="n">Union</span><span class="p">[</span><span class="n">Observable</span><span class="p">,</span> <span class="n">List</span><span class="p">[</span><span class="n">Observable</span><span class="p">]]</span>
+
+
+<div class="viewcode-block" id="observable_list">
+<a class="viewcode-back" href="../../api/pauli.html#mpstab.hamiltonians.observable_list">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">observable_list</span><span class="p">(</span><span class="n">observable</span><span class="p">:</span> <span class="n">Observables</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    The observables an ``observable=`` argument stands for, and whether it is a</span>
+<span class="sd">    list of them.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        observable: one observable, a Pauli string, a</span>
+<span class="sd">            ``{pauli_string: coefficient}`` dict or a qibo</span>
+<span class="sd">            ``SymbolicHamiltonian``; or a list of them.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``([observable], False)`` for one observable, and</span>
+<span class="sd">        ``(list(observable), True)`` for a list, so that a method can compute</span>
+<span class="sd">        one result per entry and return the only one, or all of them.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: for an empty list, or a list with an entry that is not one</span>
+<span class="sd">            observable, such as a list inside the list: a sum of Pauli</span>
+<span class="sd">            strings is one observable, a dict.</span>
+
+<span class="sd">    Example::</span>
+
+<span class="sd">        from mpstab.hamiltonians import observable_list</span>
+
+<span class="sd">        observable_list(&quot;ZZII&quot;)                        # ([&quot;ZZII&quot;], False)</span>
+<span class="sd">        observable_list({&quot;ZZII&quot;: 0.5, &quot;IXXI&quot;: -1.0})   # ([{...}], False)</span>
+<span class="sd">        observable_list([&quot;ZZII&quot;, &quot;IXXI&quot;])              # ([&quot;ZZII&quot;, &quot;IXXI&quot;], True)</span>
+<span class="sd">        observable_list([&quot;ZZII&quot;, {&quot;IXXI&quot;: -1.0}])      # ([&quot;ZZII&quot;, {...}], True)</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)):</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">observable</span><span class="p">],</span> <span class="kc">False</span>
+    <span class="n">single_types</span> <span class="o">=</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">SymbolicHamiltonian</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">observable</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">one</span><span class="p">,</span> <span class="n">single_types</span><span class="p">)</span> <span class="k">for</span> <span class="n">one</span> <span class="ow">in</span> <span class="n">observable</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">&quot;A list of observables takes one observable per entry: a Pauli &quot;</span>
+            <span class="s2">&quot;string, a {pauli_string: coefficient} dict or a qibo &quot;</span>
+            <span class="s2">&quot;SymbolicHamiltonian, such as [&#39;ZZII&#39;, {&#39;ZZII&#39;: 0.5, &#39;IXXI&#39;: -1.0}], &quot;</span>
+            <span class="s2">&quot;and gives one result per entry. A sum of Pauli strings is one &quot;</span>
+            <span class="s2">&quot;observable, a dict, not a list.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">observable</span><span class="p">),</span> <span class="kc">True</span></div>
+
 
 
 <div class="viewcode-block" id="pauli_terms">
 <a class="viewcode-back" href="../../api/pauli.html#mpstab.hamiltonians.pauli_terms">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">pauli_terms</span><span class="p">(</span><span class="n">observable</span><span class="p">:</span> <span class="n">Observable</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">dict</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
-<span class="sd">    Normalise an observable into ``(constant, {pauli_string: coefficient})``.</span>
+<span class="sd">    Normalise one observable into ``(constant, {pauli_string: coefficient})``.</span>
 
 <span class="sd">    Accepted formats:</span>
 
 <span class="sd">    - a Pauli string, e.g. ``&quot;XZIZ&quot;``, taken with coefficient 1;</span>
-<span class="sd">    - a list of Pauli strings, each taken with coefficient 1;</span>
 <span class="sd">    - a ``{pauli_string: coefficient}`` mapping, returned as given;</span>
 <span class="sd">    - a qibo ``SymbolicHamiltonian``, whose terms are padded with identities to</span>
 <span class="sd">      the full width and summed when two terms share a string.</span>
 
 <span class="sd">    The constant offset is returned separately rather than as an all-identity</span>
 <span class="sd">    term, so callers add it once instead of measuring it.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: for a list, which is several observables</span>
+<span class="sd">            (:func:`observable_list`), or any other type.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
         <span class="n">validate_pauli_string</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
@@ -339,11 +428,6 @@
         <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">observable</span><span class="p">:</span>
             <span class="n">validate_pauli_string</span><span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
         <span class="k">return</span> <span class="mf">0.0</span><span class="p">,</span> <span class="nb">dict</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span>
-
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)):</span>
-        <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">observable</span><span class="p">:</span>
-            <span class="n">validate_pauli_string</span><span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="n">nqubits</span><span class="p">)</span>
-        <span class="k">return</span> <span class="mf">0.0</span><span class="p">,</span> <span class="p">{</span><span class="n">pauli</span><span class="p">:</span> <span class="mf">1.0</span> <span class="k">for</span> <span class="n">pauli</span> <span class="ow">in</span> <span class="n">observable</span><span class="p">}</span>
 
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="n">SymbolicHamiltonian</span><span class="p">):</span>
         <span class="n">terms</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="p">{}</span>
@@ -356,10 +440,16 @@
             <span class="n">terms</span><span class="p">[</span><span class="n">pauli</span><span class="p">]</span> <span class="o">=</span> <span class="n">terms</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">pauli</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">+</span> <span class="n">coefficient</span><span class="o">.</span><span class="n">real</span>
         <span class="k">return</span> <span class="n">observable</span><span class="o">.</span><span class="n">constant</span><span class="o">.</span><span class="n">real</span><span class="p">,</span> <span class="n">terms</span>
 
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">observable</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">&quot;A list is several observables, one result each, which this function &quot;</span>
+            <span class="s2">&quot;does not take. For a sum of Pauli strings, pass a {pauli_string: &quot;</span>
+            <span class="s2">&quot;coefficient} dict, such as {&#39;ZZII&#39;: 0.5, &#39;IXXI&#39;: -1.0}.&quot;</span>
+        <span class="p">)</span>
+
     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
         <span class="sa">f</span><span class="s2">&quot;Unsupported observable type </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">observable</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">. Pass a Pauli &quot;</span>
-        <span class="s2">&quot;string, a list of Pauli strings, a {pauli: coefficient} dict or a qibo &quot;</span>
-        <span class="s2">&quot;SymbolicHamiltonian.&quot;</span>
+        <span class="s2">&quot;string, a {pauli_string: coefficient} dict or a qibo SymbolicHamiltonian.&quot;</span>
     <span class="p">)</span></div>
 
 
