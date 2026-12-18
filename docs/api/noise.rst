@@ -85,7 +85,12 @@ which is ``3 lam / 4`` on one qubit and ``15 lam / 16`` on two. From the
 average gate fidelity ``F`` that randomized benchmarking reports, build it with
 :meth:`~mpstab.models.noise.DepolarizingError.from_average_gate_fidelity`,
 which sets ``lam = 2 (1 - F)`` for one qubit and ``lam = 4 (1 - F) / 3`` for
-two.
+two, equivalently ``lam = 1 - p`` with ``p`` the decay parameter. ``F`` must
+be the fidelity of the gate, as interleaved randomized benchmarking measures
+it, not the fidelity per Clifford of standard randomized benchmarking. It
+already includes relaxation, dephasing and coherent errors, so adding
+:class:`~mpstab.models.noise.ThermalRelaxationError` or other errors to the
+same gates counts them twice.
 
 Readout noise flips a measured ``0`` with probability ``p0`` and a ``1`` with
 probability ``p1``: every non-identity factor of a Pauli term on that qubit
