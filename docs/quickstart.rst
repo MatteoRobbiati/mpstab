@@ -81,6 +81,31 @@ one of three forms: a dict is a sum, a list is several observables::
         observable=["ZZII", "IXXI", {"ZZII": 0.5, "IXXI": -1.0}]
     )
 
+Expectation Values from Shots
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+By default ``expectation`` is exact. With ``nshots=``, it is estimated the way
+a device measures it: the Pauli terms are grouped into settings measured
+together, and each setting is sampled ``nshots`` times, exactly, from the
+simulated state. ``seed=`` fixes the shots, and ``mpstab.set_seed`` fixes every
+random number mpstab and its dependencies draw. The ``mpstab`` logger says
+which of the two you get::
+
+    import mpstab
+    from mpstab import HSMPO
+    from mpstab.models.ansatze import HardwareEfficient
+
+    mpstab.set_seed(seed=42)
+    simulator = HSMPO(ansatz=HardwareEfficient(nqubits=4, nlayers=2))
+
+    # 🎯 exact, no shot noise
+    exact = simulator.expectation(observable={"ZZII": 0.5, "IXXI": -1.0})
+
+    # 🎲 from 1000 shots per setting, with shot noise
+    estimate = simulator.expectation(
+        observable={"ZZII": 0.5, "IXXI": -1.0}, nshots=1000, seed=7
+    )
+
 Measure Complex Observables
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
