@@ -56,6 +56,7 @@ CIRCUITS = {
         nqubits=NQUBITS, n_steps=3, theta_h=0.7
     ).circuit,
     "hardware_efficient": lambda: hardware_efficient_circuit(NQUBITS, seed=3),
+    "wide_clifford_t": lambda: clifford_t_circuit(10, 3, seed=4),
 }
 
 
@@ -81,6 +82,16 @@ def test_measurement_frame_leaves_a_relabelling(nqubits):
         assert round(determinant) % 2 == 1
 
 
+@pytest.mark.parametrize("nqubits", [5, 30])
+def test_frame_rotations_grow_linearly_with_the_hadamards(nqubits):
+    """At most nine rotations per qubit of T, however many CZs the graph has."""
+    frame = measurement_frame(
+        random_clifford_circuit(nqubits, np.random.default_rng(nqubits)),
+        stab_engine=StimEngine(),
+    )
+    assert len(frame.rotations) <= 9 * len(frame.hadamard_qubits)
+
+
 @pytest.mark.parametrize("name", CIRCUITS)
 def test_distribution_is_the_born_distribution(name):
     """Every outcome's probability matches the statevector's, to machine precision."""
@@ -90,10 +101,11 @@ def test_distribution_is_the_born_distribution(name):
     state = hsmpo.tn_engine.copy_state(hsmpo.original_circuit_mps)
     hsmpo.tn_engine.pauli_rots(state, frame.rotations, None)
     amplitudes = np.asarray(state.to_dense()).ravel()
+    nqubits = circuit.nqubits
     every_z = (
-        (np.arange(2**NQUBITS)[:, None] >> np.arange(NQUBITS - 1, -1, -1)) & 1
+        (np.arange(2**nqubits)[:, None] >> np.arange(nqubits - 1, -1, -1)) & 1
     ).astype(np.uint8)
-    probabilities = np.zeros(2**NQUBITS)
+    probabilities = np.zeros(2**nqubits)
     probabilities[bitstring_index(frame.relabel(every_z))] = np.abs(amplitudes) ** 2
     np.testing.assert_allclose(probabilities, born_distribution(circuit), atol=1e-12)
 

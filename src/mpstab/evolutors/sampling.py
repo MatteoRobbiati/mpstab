@@ -49,9 +49,10 @@ class MeasurementFrame:
         rotations: ``(generator, angle)`` Pauli rotations, ``exp(-i angle/2
             generator)``, that apply ``H_T F2`` to ``|phi>``, in order.
         hadamard_qubits: the subset ``T`` of qubits with a Hadamard.
-        n_cnots: CNOTs in ``F2``, each a rotation about a two-qubit
-            ``Z X`` string, plus two one-qubit rotations.
-        n_controlled_z: CZ gates in ``F2``.
+        n_cnots: CNOTs in ``F2``; those from one control are three rotations
+            together.
+        n_controlled_z: CZ gates in ``F2``; those from one vertex are three
+            rotations together.
         relabel_matrix: the invertible matrix ``A`` over GF(2) with
             ``x = A z + b``.
         relabel_offset: the bit vector ``b``.
@@ -109,21 +110,31 @@ def _letters(nqubits: int, letters: dict) -> str:
     return "".join(chars)
 
 
-def _cnot_rotations(control: int, target: int, nqubits: int) -> list:
-    """``CNOT = exp(i pi/4 (1 - Z_c)(1 - X_t))`` as three Pauli rotations."""
+def _controlled_pauli_rotations(control: int, letters: dict, nqubits: int) -> list:
+    """
+    The controlled Pauli string ``P`` of ``letters``, applied when ``control``
+    is ``|1>``, as three Pauli rotations.
+
+    ``(1 - Z_c)/2`` projects the control on ``|1>`` and ``(1 - P)/2`` on the
+    ``-1`` eigenspace of ``P``, so ``exp(i pi/4 (1 - Z_c)(1 - P))`` is ``P``
+    on ``|1>`` and the identity on ``|0>``. Expanded, it is a rotation about
+    ``Z_c``, one about ``P`` and one about ``Z_c P``, up to a global phase. A
+    CNOT is the case of one ``X``, a CZ that of one ``Z``; every CNOT from one
+    control, or every CZ from one vertex, is a single string, so three
+    rotations whatever the number of targets.
+
+    Args:
+        control: the control qubit.
+        letters: the Pauli letter of each target qubit.
+        nqubits: width of the generators.
+
+    Returns:
+        ``(generator, angle)`` pairs, in the order applied.
+    """
     return [
         (_letters(nqubits, {control: "Z"}), HALF_PI),
-        (_letters(nqubits, {target: "X"}), HALF_PI),
-        (_letters(nqubits, {control: "Z", target: "X"}), -HALF_PI),
-    ]
-
-
-def _controlled_z_rotations(first: int, second: int, nqubits: int) -> list:
-    """``CZ = exp(i pi/4 (1 - Z_a)(1 - Z_b))`` as three Pauli rotations."""
-    return [
-        (_letters(nqubits, {first: "Z"}), HALF_PI),
-        (_letters(nqubits, {second: "Z"}), HALF_PI),
-        (_letters(nqubits, {first: "Z", second: "Z"}), -HALF_PI),
+        (_letters(nqubits, letters), HALF_PI),
+        (_letters(nqubits, {**letters, control: "Z"}), -HALF_PI),
     ]
 
 
@@ -171,6 +182,11 @@ def measurement_frame(
     L`` maps the measured group onto the pulled-back one, and ``F1 = U
     R^dag`` maps Z strings to Z strings: it is free of Hadamards.
 
+    ``W`` is dense for a scrambling ``U``, ``|T|^2 / 4`` CZs, but the CNOTs of
+    one pivot and the CZs of one vertex are each one controlled Pauli string
+    (:func:`_controlled_pauli_rotations`), so ``R`` is at most nine rotations
+    per qubit of ``T``.
+
     ``F1`` sends ``|z>`` to ``|A z + b>`` up to a phase, so
     ``F1^dag Z_j F1 = (-1)^{b_j} Z^{A_j}``: row ``j`` of ``A`` and bit ``j``
     of ``b`` are read off the measured Paulis of ``F1``.
@@ -193,11 +209,14 @@ def measurement_frame(
     # L: from each pivot, a CNOT onto every other qubit of its row. The
     # targets are never pivots and the controls always are, so they commute
     # and L is its own inverse.
-    cnots = [
-        (pivot, int(target))
+    cnot_targets = {
+        pivot: [
+            int(target) for target in np.flatnonzero(reduced[row]) if target != pivot
+        ]
         for row, pivot in enumerate(hadamard_qubits)
-        for target in np.flatnonzero(reduced[row])
-        if target != pivot
+    }
+    cnots = [
+        (pivot, target) for pivot, targets in cnot_targets.items() for target in targets
     ]
     linear = Circuit(nqubits)
     linear.add([gates.CNOT(control, target) for control, target in cnots])
@@ -221,12 +240,15 @@ def measurement_frame(
         raise RuntimeError("the graph-state adjacency is not symmetric")
 
     # R = H_T . D^dag . L as Pauli rotations on |phi>, and R^dag = L . D . H_T
-    # as a circuit, which runs H_T first.
-    rotations = [
-        rotation
-        for control, target in cnots
-        for rotation in _cnot_rotations(control, target, nqubits)
-    ]
+    # as a circuit, which runs H_T first. The CNOTs of one pivot, and the CZs
+    # of one vertex, are one controlled Pauli string: R takes three rotations
+    # per qubit of T for each, not three per gate.
+    rotations = []
+    for pivot, targets in cnot_targets.items():
+        if targets:
+            rotations += _controlled_pauli_rotations(
+                pivot, dict.fromkeys(targets, "X"), nqubits
+            )
     split_inverse = Circuit(nqubits)
     split_inverse.add([gates.H(qubit) for qubit in hadamard_qubits])
     controlled_z = []
@@ -234,12 +256,17 @@ def measurement_frame(
         if adjacency[i, i]:
             split_inverse.add(gates.S(first))
             rotations.append((_letters(nqubits, {first: "Z"}), -HALF_PI))
-        for j in range(i + 1, len(hadamard_qubits)):
-            if adjacency[i, j]:
-                second = hadamard_qubits[j]
-                controlled_z.append((first, second))
-                split_inverse.add(gates.CZ(first, second))
-                rotations += _controlled_z_rotations(first, second, nqubits)
+        neighbours = [
+            hadamard_qubits[j]
+            for j in range(i + 1, len(hadamard_qubits))
+            if adjacency[i, j]
+        ]
+        if neighbours:
+            controlled_z += [(first, second) for second in neighbours]
+            split_inverse.add([gates.CZ(first, second) for second in neighbours])
+            rotations += _controlled_pauli_rotations(
+                first, dict.fromkeys(neighbours, "Z"), nqubits
+            )
     split_inverse.add([gates.CNOT(control, target) for control, target in cnots])
     for qubit in hadamard_qubits:
         # H = X . exp(-i pi/4 Y), up to a phase.
