@@ -792,6 +792,44 @@ def test_depolarizing_from_average_gate_fidelity_rejects(fidelity, nqubits, mess
         DepolarizingError.from_average_gate_fidelity(fidelity=fidelity, nqubits=nqubits)
 
 
+def _cz_and_rx_circuit():
+    circuit = Circuit(2)
+    circuit.add(gates.CZ(0, 1))
+    circuit.add(gates.RX(1, theta=0.5))
+    return circuit
+
+
+def test_depolarizing_bound_depends_on_the_gate_width():
+    circuit = _cz_and_rx_circuit()
+    # lam = 1.2 is a channel on one qubit, where lam <= 4/3, but not on two,
+    # where lam <= 16/15.
+    NoiseModel().add(DepolarizingError(1.2), gates.RX).events(circuit)
+    with pytest.raises(ValueError, match=r"lam=1\.2 on 2 qubit\(s\).*16/15"):
+        NoiseModel().add(DepolarizingError(1.2), gates.CZ).events(circuit)
+    NoiseModel().add(DepolarizingError(16 / 15), gates.CZ).events(circuit)
+
+
+def test_depolarizing_nqubits_ties_the_error_to_the_gate_width():
+    circuit = _cz_and_rx_circuit()
+    one_qubit = DepolarizingError.from_average_gate_fidelity(fidelity=0.999, nqubits=1)
+    two_qubit = DepolarizingError.from_average_gate_fidelity(fidelity=0.995, nqubits=2)
+    assert (one_qubit.nqubits, two_qubit.nqubits) == (1, 2)
+    NoiseModel().add(one_qubit, gates.RX).events(circuit)
+    with pytest.raises(ValueError, match="nqubits=1 added to a gate on 2 qubit"):
+        NoiseModel().add(one_qubit, gates.CZ).events(circuit)
+    NoiseModel().add(two_qubit, gates.CZ).events(circuit)
+    # Without nqubits the error goes on gates of any width, as before.
+    NoiseModel().add(DepolarizingError(0.01), (gates.RX, gates.CZ)).events(circuit)
+
+    with pytest.raises(ValueError, match=r"lam=1\.2 on 2 qubit\(s\).*16/15"):
+        DepolarizingError(1.2, nqubits=2)
+    with pytest.raises(ValueError, match="at least one qubit"):
+        DepolarizingError(0.1, nqubits=0)
+
+    scaled = NoiseModel().add(two_qubit, gates.CZ).scaled(2.0).rules[0].error
+    assert scaled == DepolarizingError(2 * two_qubit.lam, nqubits=2)
+
+
 def test_new_errors_scaled():
     noise = NoiseModel().add(AmplitudeDampingError(0.01))
     noise.add(ThermalRelaxationError(1.0, 1.0, 0.1)).add(ReadoutError(0.01, 0.03))
