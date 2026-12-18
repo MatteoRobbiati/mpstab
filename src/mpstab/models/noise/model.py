@@ -75,35 +75,140 @@ class DepolarizingError:
     the gate, with qibo's convention: probability ``lam / 4**k`` on each of the
     ``4**k - 1`` non-identity Paulis.
 
+    ``lam`` is not the probability of an error. Some non-identity Pauli acts
+    with probability ``lam (4**k - 1) / 4**k``, ``3 lam / 4`` after a
+    one-qubit gate and ``15 lam / 16`` after a two-qubit one, and the average
+    gate fidelity is ``F = 1 - lam (2**k - 1) / 2**k``. To build the error
+    from the fidelity that randomized benchmarking reports, use
+    :meth:`from_average_gate_fidelity`.
+
     For independent single-qubit depolarizing on every qubit of a multi-qubit
     gate, use ``PauliError({"X": p / 3, "Y": p / 3, "Z": p / 3})``. On idle
     qubits and spectators (:meth:`NoiseModel.add_idle`,
     :meth:`NoiseModel.add_crosstalk`) it acts on each qubit alone.
 
     Attributes:
-        lam: depolarizing strength, in ``[0, 4/3]``.
+        lam: depolarizing strength, in ``[0, 4/3]``. On a gate of ``k`` qubits
+            the channel needs ``lam <= 4**k / (4**k - 1)``, ``16/15`` on two:
+            above it the identity gets negative weight, and adding the error
+            to such a gate raises.
+        nqubits: number of qubits of the gates the error describes, or
+            ``None`` for any gate. :meth:`from_average_gate_fidelity` sets it,
+            since a fidelity belongs to a gate of a given width; then
+            ``lam <= 4**nqubits / (4**nqubits - 1)``, and adding the error to
+            a gate of another width raises.
 
     Example::
 
         from mpstab import DepolarizingError
 
         error = DepolarizingError(0.01)
+        # From the average gate fidelity of a CZ, e.g. by interleaved
+        # randomized benchmarking: lam = 4 (1 - F) / 3.
+        cz_error = DepolarizingError.from_average_gate_fidelity(
+            fidelity=0.995, nqubits=2
+        )
+        print(cz_error.lam)  # 0.00666...
     """
 
     lam: float
+    nqubits: int | None = None
 
     def __post_init__(self):
         if not 0 <= self.lam <= 4 / 3:
             raise ValueError(f"DepolarizingError lam={self.lam} outside [0, 4/3].")
+        if self.nqubits is not None:
+            if self.nqubits < 1:
+                raise ValueError(
+                    f"nqubits={self.nqubits}: a gate acts on at least one qubit."
+                )
+            self._check_bound(self.nqubits)
+
+    def _check_bound(self, k: int):
+        """Raise if ``lam`` puts negative weight on the identity on ``k`` qubits."""
+        if self.lam > 4**k / (4**k - 1):
+            raise ValueError(
+                f"DepolarizingError lam={self.lam} on {k} qubit(s): a channel "
+                f"needs lam <= {4**k}/{4**k - 1}, above which the identity gets "
+                "negative weight."
+            )
+
+    @classmethod
+    def from_average_gate_fidelity(
+        cls, fidelity: float, nqubits: int
+    ) -> DepolarizingError:
+        """
+        The depolarizing error of a gate on ``nqubits`` qubits whose average
+        gate fidelity is ``fidelity``.
+
+        With ``d = 2**nqubits``, the channel ``(1 - lam) rho + lam I / d`` has
+        average gate fidelity ``F = 1 - lam (d - 1) / d``, so ``lam = d (1 -
+        F) / (d - 1)``: ``2 (1 - F)`` for one qubit, ``4 (1 - F) / 3`` for
+        two. The error acts on all the qubits of the gate it is added to, and
+        keeps ``nqubits``: adding it to a gate of another width raises.
+
+        The fidelity must be the one of the gate, as interleaved randomized
+        benchmarking measures it, not the fidelity per Clifford of standard
+        randomized benchmarking; equivalently, ``lam = 1 - p`` with ``p`` the
+        decay parameter. It already includes relaxation, dephasing and
+        coherent errors, so adding :class:`ThermalRelaxationError` or other
+        errors to the same gates counts them twice.
+
+        Args:
+            fidelity: average gate fidelity, in ``[1 / (d + 1), 1]``. ``F = 1 / d``
+                is the completely depolarizing channel; below it the identity
+                gets less weight than each other Pauli, and none at ``1 / (d + 1)``.
+            nqubits: number of qubits of the gate.
+
+        Returns:
+            The :class:`DepolarizingError`.
+
+        Raises:
+            ValueError: on ``nqubits < 1`` or a fidelity outside the range.
+
+        Example::
+
+            from qibo import gates
+            from mpstab import DepolarizingError, NoiseModel
+
+            noise = NoiseModel()
+            # Fidelities per gate, e.g. from interleaved randomized benchmarking.
+            noise.add(
+                DepolarizingError.from_average_gate_fidelity(fidelity=0.999, nqubits=1),
+                gates.RX,
+            )
+            noise.add(
+                DepolarizingError.from_average_gate_fidelity(fidelity=0.995, nqubits=2),
+                gates.CZ,
+            )
+        """
+        if nqubits < 1:
+            raise ValueError(f"nqubits={nqubits}: a gate acts on at least one qubit.")
+        dimension = 2**nqubits
+        if not 1 / (dimension + 1) <= fidelity <= 1:
+            raise ValueError(
+                f"Average gate fidelity {fidelity} outside [1/{dimension + 1}, 1], "
+                f"the range of depolarizing channels on {nqubits} qubit(s)."
+            )
+        lam = dimension * (1 - fidelity) / (dimension - 1)
+        # At the lower end, rounding can put lam a hair above d^2 / (d^2 - 1).
+        return cls(min(lam, dimension**2 / (dimension**2 - 1)), nqubits=nqubits)
 
     #: Always acts on the whole gate.
     width = None
 
     def scaled(self, factor: float) -> DepolarizingError:
-        return DepolarizingError(factor * self.lam)
+        return replace(self, lam=factor * self.lam)
 
     def _event(self, index: int, support: tuple[int, ...], nqubits: int):
         k = len(support)
+        if self.nqubits is not None and k != self.nqubits:
+            raise ValueError(
+                f"DepolarizingError with nqubits={self.nqubits} added to a gate "
+                f"on {k} qubit(s): its fidelity describes gates on "
+                f"{self.nqubits} qubit(s)."
+            )
+        self._check_bound(k)
         labels = ("".join(p) for p in product(PAULI_LABELS, repeat=k))
         probs = {label: self.lam / 4**k for label in labels if set(label) != {"I"}}
         return PauliChannel(index, support, probs)

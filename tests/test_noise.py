@@ -810,6 +810,92 @@ def test_kraus_validation():
         NoiseModel().add(KrausError([np.eye(4)]), gates.H).events(_hand_circuit())
 
 
+@pytest.mark.parametrize("nqubits", [1, 2])
+def test_depolarizing_from_average_gate_fidelity(nqubits):
+    fidelity = 0.97
+    error = DepolarizingError.from_average_gate_fidelity(
+        fidelity=fidelity, nqubits=nqubits
+    )
+    assert error.lam == pytest.approx({1: 2 * 0.03, 2: 4 * 0.03 / 3}[nqubits])
+    # The average gate fidelity of the qibo channel, from its Choi state:
+    # half of a maximally entangled state goes through the noisy identity,
+    # and F = (d F_e + 1) / (d + 1) with F_e the overlap with the input.
+    circuit = Circuit(2 * nqubits)
+    for qubit in range(nqubits):
+        circuit.add(gates.H(qubit))
+        circuit.add(gates.CNOT(qubit, qubit + nqubits))
+    maximally_entangled = np.asarray(circuit.copy()().state())
+    circuit.add(gates.I(*range(nqubits)))
+    choi = np.asarray(NoiseModel().add(error, gates.I).apply(circuit)().state())
+    entanglement_fidelity = np.real(
+        maximally_entangled.conj() @ choi @ maximally_entangled
+    )
+    dimension = 2**nqubits
+    assert (dimension * entanglement_fidelity + 1) / (dimension + 1) == pytest.approx(
+        fidelity, abs=1e-12
+    )
+    # The ends of the range: no error, and lam = d^2 / (d^2 - 1), the channel
+    # with no weight on the identity.
+    assert DepolarizingError.from_average_gate_fidelity(
+        fidelity=1.0, nqubits=nqubits
+    ).lam == pytest.approx(0.0, abs=1e-15)
+    assert DepolarizingError.from_average_gate_fidelity(
+        fidelity=1 / (dimension + 1), nqubits=nqubits
+    ).lam == pytest.approx(dimension**2 / (dimension**2 - 1))
+
+
+@pytest.mark.parametrize(
+    "fidelity, nqubits, message",
+    [
+        (0.99, 0, "at least one qubit"),
+        (1.01, 1, "outside"),
+        (0.3, 1, "outside"),
+        (0.19, 2, "outside"),
+    ],
+)
+def test_depolarizing_from_average_gate_fidelity_rejects(fidelity, nqubits, message):
+    with pytest.raises(ValueError, match=message):
+        DepolarizingError.from_average_gate_fidelity(fidelity=fidelity, nqubits=nqubits)
+
+
+def _cz_and_rx_circuit():
+    circuit = Circuit(2)
+    circuit.add(gates.CZ(0, 1))
+    circuit.add(gates.RX(1, theta=0.5))
+    return circuit
+
+
+def test_depolarizing_bound_depends_on_the_gate_width():
+    circuit = _cz_and_rx_circuit()
+    # lam = 1.2 is a channel on one qubit, where lam <= 4/3, but not on two,
+    # where lam <= 16/15.
+    NoiseModel().add(DepolarizingError(1.2), gates.RX).events(circuit)
+    with pytest.raises(ValueError, match=r"lam=1\.2 on 2 qubit\(s\).*16/15"):
+        NoiseModel().add(DepolarizingError(1.2), gates.CZ).events(circuit)
+    NoiseModel().add(DepolarizingError(16 / 15), gates.CZ).events(circuit)
+
+
+def test_depolarizing_nqubits_ties_the_error_to_the_gate_width():
+    circuit = _cz_and_rx_circuit()
+    one_qubit = DepolarizingError.from_average_gate_fidelity(fidelity=0.999, nqubits=1)
+    two_qubit = DepolarizingError.from_average_gate_fidelity(fidelity=0.995, nqubits=2)
+    assert (one_qubit.nqubits, two_qubit.nqubits) == (1, 2)
+    NoiseModel().add(one_qubit, gates.RX).events(circuit)
+    with pytest.raises(ValueError, match="nqubits=1 added to a gate on 2 qubit"):
+        NoiseModel().add(one_qubit, gates.CZ).events(circuit)
+    NoiseModel().add(two_qubit, gates.CZ).events(circuit)
+    # Without nqubits the error goes on gates of any width, as before.
+    NoiseModel().add(DepolarizingError(0.01), (gates.RX, gates.CZ)).events(circuit)
+
+    with pytest.raises(ValueError, match=r"lam=1\.2 on 2 qubit\(s\).*16/15"):
+        DepolarizingError(1.2, nqubits=2)
+    with pytest.raises(ValueError, match="at least one qubit"):
+        DepolarizingError(0.1, nqubits=0)
+
+    scaled = NoiseModel().add(two_qubit, gates.CZ).scaled(2.0).rules[0].error
+    assert scaled == DepolarizingError(2 * two_qubit.lam, nqubits=2)
+
+
 def test_new_errors_scaled():
     noise = NoiseModel().add(AmplitudeDampingError(0.01))
     noise.add(ThermalRelaxationError(1.0, 1.0, 0.1)).add(ReadoutError(0.01, 0.03))
