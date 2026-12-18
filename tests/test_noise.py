@@ -46,7 +46,12 @@ from mpstab.models.noise.mc_noise_estimator import (
     monte_carlo_expectation,
 )
 from mpstab.models.noise.model import _depth, _moments, _qibo_gate
-from mpstab.models.noise.noise_mpo import noise_gradient, noise_mpo_expectation
+from mpstab.models.noise.noise_mpo import (
+    NoiseGradient,
+    noise_gradient,
+    noise_mpo_expectation,
+    noise_mpo_expectations,
+)
 from mpstab.pauli import _symplectic, anticommutation, pauli_light_cone, pauli_matrix
 
 OBSERVABLE = {"ZZIII": 0.7, "IXIXI": -0.4, "IIYZI": 0.3}
@@ -1531,6 +1536,237 @@ def test_hsmpo_noisy_gradient_with_readout():
     for pauli in OBSERVABLE:
         alone = hsmpo.noisy_expectation(pauli, noise)
         assert gradient.term_values[pauli] == pytest.approx(alone, abs=1e-7)
+
+
+def test_doubled_bond_error_estimate():
+    ansatz = KickedIsing(nqubits=6, n_steps=4, theta_h=0.8, theta_z=0.3, theta_j=0.4)
+    noise = (
+        NoiseModel()
+        .add(CoherentError("ZZ", 0.03), gates.CNOT)
+        .add(DepolarizingError(0.01), gates.CNOT)
+        .add(ThermalRelaxationError(t1=1.0, t2=0.8, time=0.01))
+    )
+    observables = ["ZZIIII", "IIXXII", "IIIZZI", "XIIIIX"]
+    rho = noise.apply(ansatz.circuit)().state()
+    exact = np.array(
+        [np.real(np.trace(rho @ pauli_matrix(pauli))) for pauli in observables]
+    )
+    bond = 4
+    hsmpo = HSMPO(ansatz, max_bond_dimension=bond)
+    values, norm_errors = hsmpo.noisy_expectation(
+        observable=observables, noise=noise, return_error=True
+    )
+    same_values, doubled_errors = hsmpo.noisy_expectation(
+        observable=observables,
+        noise=noise,
+        method=NoiseMPO(error_estimate="doubled_bond"),
+        return_error=True,
+    )
+    # The value stays the one at the cap; the error is the change at twice it.
+    assert np.array_equal(same_values, values)
+    values_at_twice = HSMPO(ansatz, max_bond_dimension=2 * bond).noisy_expectation(
+        observable=observables, noise=noise
+    )
+    assert doubled_errors == pytest.approx(np.abs(values - values_at_twice), abs=1e-12)
+    # Here the truncation matters, and the doubled bond sees about the true
+    # error while the norm estimate is far above it.
+    true_errors = np.abs(values - exact)
+    assert np.all(true_errors > 1e-5)
+    assert np.all(doubled_errors > true_errors / 3)
+    assert np.all(doubled_errors < 3 * true_errors)
+    assert np.all(norm_errors > doubled_errors)
+
+    with pytest.raises(ValueError, match="does not set"):
+        HSMPO(ansatz).noisy_expectation(
+            observable="ZZIIII",
+            noise=noise,
+            method=NoiseMPO(error_estimate="doubled_bond"),
+        )
+    with pytest.raises(ValueError, match="use 'norm' or 'doubled_bond'"):
+        hsmpo.noisy_expectation(
+            observable="ZZIIII", noise=noise, method=NoiseMPO(error_estimate="bond")
+        )
+
+
+@pytest.mark.parametrize("split", [0.0, 0.5, 1.0])
+def test_hsmpo_noisy_expectation_of_several_observables(split):
+    ansatz = _kicked_ising()
+    noise = (
+        NoiseModel()
+        .add(CoherentError("ZZ", 0.03), gates.CNOT)
+        .add(DepolarizingError(0.01), gates.CNOT)
+        .add(ThermalRelaxationError(t1=1.0, t2=0.8, time=0.01))
+        .add(ReadoutError(0.02, 0.05))
+    )
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    observables = ["ZZIII", "IXIXI", "IIYZI", "XIIII", "IIIXX", "IIIXZ"]
+    # Even at svd_cutoff=0 the MPO passes drop singular values below about
+    # sqrt(n * eps) of the largest, which their Gram-matrix splits cannot tell
+    # from zero: the values agree with the exact ones, and with each other, to
+    # about 1e-10, the digits depending on the BLAS.
+    tolerance = 1e-8
+    values, errors = hsmpo.noisy_expectation(
+        observable=observables,
+        noise=noise,
+        method=NoiseMPO(split=split),
+        return_error=True,
+    )
+    assert values.shape == errors.shape == (len(observables),)
+    rho = noise.apply(ansatz.circuit)().state()
+    for observable, value, error in zip(observables, values, errors):
+        alone, alone_error = hsmpo.noisy_expectation(
+            observable=observable,
+            noise=noise,
+            method=NoiseMPO(split=split),
+            return_error=True,
+        )
+        assert value == pytest.approx(alone, abs=tolerance)
+        assert error == pytest.approx(alone_error, abs=1e-6)
+        constant, terms = noise.readout_observable(observable, 5)
+        exact = constant + sum(
+            c * np.real(np.trace(rho @ pauli_matrix(p))) for p, c in terms.items()
+        )
+        assert value == pytest.approx(exact, abs=tolerance)
+
+    # A list is one value per Pauli string; a dict of the same strings is one
+    # value, their weighted sum.
+    summed = hsmpo.noisy_expectation(
+        observable=OBSERVABLE, noise=noise, method=NoiseMPO(split=split)
+    )
+    assert isinstance(summed, float)
+    assert summed == pytest.approx(
+        sum(c * values[observables.index(p)] for p, c in OBSERVABLE.items()),
+        abs=tolerance,
+    )
+    without_errors = hsmpo.noisy_expectation(
+        observable=observables, noise=noise, method=NoiseMPO(split=split)
+    )
+    np.testing.assert_allclose(without_errors, values, atol=tolerance)
+
+    # The low-level function takes one observable per entry, in any format.
+    compiled = compile_noise(hsmpo, noise.events(ansatz.circuit))
+    mixed = [OBSERVABLE, "ZZIII", {"IIIXZ": 1.0, "XIIII": 1.0}]
+    for observable, result in zip(
+        mixed, noise_mpo_expectations(compiled, mixed, split=split)
+    ):
+        alone = noise_mpo_expectation(compiled, observable, split=split)
+        assert result.mean == pytest.approx(alone.mean, abs=1e-10)
+        assert result.stratum_weights == pytest.approx(alone.stratum_weights)
+
+    sampled, sampled_errors = hsmpo.noisy_expectation(
+        observable=observables[:2],
+        noise=noise,
+        method=MonteCarloNoiseSampling(n_samples=200, seed=1),
+        return_error=True,
+    )
+    assert sampled.shape == sampled_errors.shape == (2,)
+    assert np.all(np.abs(sampled - values[:2]) < 5 * sampled_errors + 1e-12)
+
+
+def test_hsmpo_noisy_gradient_of_several_observables():
+    ansatz = _kicked_ising()
+
+    def noise_with(angle):
+        return (
+            NoiseModel()
+            .add(CoherentError("ZZ", angle), gates.CNOT)
+            .add(DepolarizingError(0.01), gates.CNOT)
+            .add(ReadoutError(0.02, 0.05))
+        )
+
+    noise = noise_with(0.03)
+    hsmpo = HSMPO(ansatz, tn_engine=QuimbEngine(svd_cutoff=0.0))
+    # Pauli strings and, as one entry, a weighted sum of them.
+    observables = ["ZZIII", "IXIXI", "IIYZI", "XIIIZ", OBSERVABLE]
+    values, gradients = hsmpo.noisy_gradient(
+        observable=observables,
+        noise=noise,
+        return_term_values=True,
+        return_value=True,
+    )
+    assert values.shape == (len(observables),)
+    assert len(gradients) == len(observables)
+    coherent = [
+        index
+        for index, event in enumerate(noise.events(ansatz.circuit))
+        if isinstance(event, CoherentRotation)
+    ]
+
+    def exact(observable, angle):
+        model = noise_with(angle)
+        constant, terms = model.readout_observable(observable, 5)
+        return constant + _model_expectation_exact(model, ansatz.circuit, terms)
+
+    step = 1e-4
+    for observable, value, gradient in zip(observables, values, gradients):
+        alone_value, alone = hsmpo.noisy_gradient(
+            observable=observable,
+            noise=noise,
+            return_term_values=True,
+            return_value=True,
+        )
+        # Equal up to the rounding of the SVDs, about 1e-10.
+        assert value == pytest.approx(alone_value, abs=1e-9)
+        assert gradient.gate_derivatives.keys() == alone.gate_derivatives.keys()
+        for gate, derivative in alone.gate_derivatives.items():
+            assert gradient.gate_derivatives[gate] == pytest.approx(
+                derivative, abs=1e-9
+            )
+        assert gradient.term_values == pytest.approx(alone.term_values, abs=1e-9)
+        # Against the exact density matrix, and its central differences in the
+        # angle of the ZZ error, shared by every CNOT.
+        assert value == pytest.approx(exact(observable, 0.03), abs=1e-10)
+        finite = (exact(observable, 0.03 + step) - exact(observable, 0.03 - step)) / (
+            2 * step
+        )
+        analytic = sum(gradient.event_derivatives.get(index, 0.0) for index in coherent)
+        assert analytic == pytest.approx(finite, rel=1e-6, abs=1e-9)
+
+    # A list is one gradient per Pauli string; a dict of the same strings is
+    # one gradient, of their weighted sum.
+    gradients = hsmpo.noisy_gradient(observable=list(OBSERVABLE), noise=noise)
+    assert all(isinstance(gradient, NoiseGradient) for gradient in gradients)
+    summed = hsmpo.noisy_gradient(observable=OBSERVABLE, noise=noise)
+    assert summed.mean == pytest.approx(
+        sum(
+            coefficient * gradient.mean
+            for coefficient, gradient in zip(OBSERVABLE.values(), gradients)
+        ),
+        abs=1e-10,
+    )
+
+
+@pytest.mark.parametrize("observable", [[], ["ZZIII", ["IXIXI", "IIYZI"]]])
+@pytest.mark.parametrize("method_name", ["noisy_expectation", "noisy_gradient"])
+def test_noisy_methods_reject_a_list_inside_a_list(method_name, observable):
+    noise = NoiseModel().add(DepolarizingError(0.01), gates.CNOT)
+    method = getattr(HSMPO(_kicked_ising()), method_name)
+    with pytest.raises(ValueError, match="one observable per entry"):
+        method(observable=observable, noise=noise)
+
+
+@pytest.mark.parametrize(
+    "method", [NoiseMPO(), MonteCarloNoiseSampling(n_samples=50, seed=1)]
+)
+def test_hsmpo_noisy_expectation_of_a_list(method):
+    """A list gives arrays, one value and one error per entry."""
+    noise = NoiseModel().add(DepolarizingError(0.01), gates.CNOT)
+    hsmpo = HSMPO(_kicked_ising())
+    paulis = ["ZZIII", "IXIXI", OBSERVABLE]
+    values, errors = hsmpo.noisy_expectation(
+        observable=paulis, noise=noise, method=method, return_error=True
+    )
+    assert values.shape == errors.shape == (3,)
+    for pauli, value, error in zip(paulis, values, errors):
+        alone, alone_error = hsmpo.noisy_expectation(
+            observable=pauli, noise=noise, method=method, return_error=True
+        )
+        assert value == pytest.approx(alone, abs=1e-12)
+        assert error == pytest.approx(alone_error, abs=1e-12)
+    without_errors = hsmpo.noisy_expectation(
+        observable=paulis, noise=noise, method=method
+    )
+    np.testing.assert_allclose(without_errors, values, atol=1e-12)
 
 
 # -- Gradients with respect to every noise parameter ------------------------------

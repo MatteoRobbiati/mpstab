@@ -22,7 +22,7 @@ from mpstab.evolutors.optimization import (
     minimize_expectation_dmrg,
 )
 from mpstab.gates import gate_angle, gate_generator
-from mpstab.hamiltonians import Observable, pauli_terms
+from mpstab.hamiltonians import Observable, Observables, observable_list, pauli_terms
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
 from mpstab.models.noise.compile import compile_noise
 from mpstab.models.noise.mc_noise_estimator import (
@@ -32,7 +32,7 @@ from mpstab.models.noise.mc_noise_estimator import (
 from mpstab.models.noise.noise_mpo import (
     NoiseMPO,
     noise_gradient,
-    noise_mpo_expectation,
+    noise_mpo_expectations,
 )
 from mpstab.pauli import pauli_light_cone
 
@@ -412,7 +412,7 @@ class HSMPO:
 
     def expectation(
         self,
-        observable: Observable,
+        observable: Observables,
         return_fidelity: bool = False,
         light_cone: bool = True,
     ):
@@ -422,8 +422,17 @@ class HSMPO:
         :meth:`minimize_expectation` left once it has run.
 
         Args:
-            observable: a Pauli string or any other format
-                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            observable: what to measure, in one of three forms
+                (:mod:`mpstab.hamiltonians`):
+
+                - a Pauli string, such as ``"ZZII"``, for ``<ZZII>``;
+                - a ``{pauli_string: coefficient}`` dict or a qibo
+                  ``SymbolicHamiltonian``, for the weighted sum of its terms:
+                  ``{"ZZII": 0.5, "IXXI": -1.0}`` gives
+                  ``0.5 <ZZII> - <IXXI>``;
+                - a list of observables, each in one of the two forms above,
+                  such as ``["ZZII", "IXXI", {"ZZII": 0.5, "IXXI": -1.0}]``,
+                  for one value per entry.
             return_fidelity: also return the MPS's squared norm, which truncation
                 pushes below 1.
             light_cone: on the circuit's state, evolve a fresh MPS through only
@@ -433,29 +442,68 @@ class HSMPO:
                 also spares the other rotations' truncation error. Without it,
                 or once :meth:`minimize_expectation` has replaced the state,
                 the cached MPS is measured.
+
+        Returns:
+            The expectation value, or ``(value, fidelity)`` with
+            ``return_fidelity``. For a list, an array with one value per
+            entry, in order, or ``(values, fidelities)``, two such arrays.
+
+        Raises:
+            ValueError: for an empty list, or a list with an entry that is
+                not one observable.
+
+        Example::
+
+            from mpstab import HSMPO
+            from mpstab.models.ansatze import KickedIsing
+
+            hsmpo = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))
+
+            # A Pauli string: one value.
+            value = hsmpo.expectation(observable="ZZII")
+
+            # A dict: one value, 0.5 <ZZII> - <IXXI>.
+            value = hsmpo.expectation(observable={"ZZII": 0.5, "IXXI": -1.0})
+
+            # A list: one value per entry, in order.
+            values = hsmpo.expectation(
+                observable=["ZZII", "IXXI", {"ZZII": 0.5, "IXXI": -1.0}]
+            )
+            print(values)  # [<ZZII>, <IXXI>, 0.5 <ZZII> - <IXXI>]
+        """
+        observables, several = observable_list(observable)
+        results = [
+            self._one_expectation(one_observable, return_fidelity, light_cone)
+            for one_observable in observables
+        ]
+        values = _one_or_array([value for value, _ in results], several)
+        if return_fidelity:
+            fidelities = [fidelity for _, fidelity in results]
+            return values, _one_or_array(fidelities, several)
+        return values
+
+    def _one_expectation(self, observable, return_fidelity: bool, light_cone: bool):
+        """
+        :meth:`expectation` of one observable, as ``(value, fidelity)``, with
+        the fidelity ``None`` unless ``return_fidelity``.
         """
         if light_cone and not self.__dict__.get("_state_replaced"):
-            expval, mps, _ = self._light_cone_expectation(
+            value, mps, _ = self._light_cone_expectation(
                 observable, self._cached_frames()
             )
-            if return_fidelity:
-                return expval, self.tn_engine.squared_norm(mps)
-            return expval
-        constant, terms = pauli_terms(observable, self.nqubits)
-        backpropagated = self.stab_engine.backpropagate_many(
-            terms, self.clifford_circuit
-        )
-        expval = constant + self._evaluate_terms(
-            terms, backpropagated, self.original_circuit_mps
-        )
-
-        if return_fidelity:
-            return expval, self.tn_engine.squared_norm(self.original_circuit_mps)
-        return expval
+        else:
+            constant, terms = pauli_terms(observable, self.nqubits)
+            backpropagated = self.stab_engine.backpropagate_many(
+                terms, self.clifford_circuit
+            )
+            mps = self.original_circuit_mps
+            value = constant + self._evaluate_terms(terms, backpropagated, mps)
+        fidelity = self.tn_engine.squared_norm(mps) if return_fidelity else None
+        return value, fidelity
 
     def gradient(
         self,
-        observable: Observable,
+        observable: Observables,
         parameters: List[int] | None = None,
         light_cone: bool = True,
         method: str = "adjoint",
@@ -473,8 +521,12 @@ class HSMPO:
         reports the rotations applied and the truncation fidelities.
 
         Args:
-            observable: a Pauli string or any other format
-                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            observable: what to differentiate, in one of three forms
+                (:mod:`mpstab.hamiltonians`): a Pauli string such as
+                ``"ZZII"``; a ``{pauli_string: coefficient}`` dict or a qibo
+                ``SymbolicHamiltonian``, for its weighted sum; or a list of
+                them, such as ``["ZZII", {"ZZII": 0.5, "IXXI": -1.0}]``, for one
+                gradient per entry.
             parameters: indices into :meth:`get_parameters` to differentiate,
                 all of them by default.
             light_cone: drop the rotations that cannot affect the observable
@@ -501,30 +553,58 @@ class HSMPO:
 
         Returns:
             One derivative per requested parameter, or ``(value, gradient)``
-            with ``return_value``.
+            with ``return_value``. For a list, an array of shape
+            ``(number of observables, number of parameters)``, one row per
+            entry, and the values as an array.
 
         Raises:
             ValueError: if a requested parameter's gate sits at a Clifford
                 angle, so that it was absorbed into the tableau and has no
-                rotation to differentiate.
+                rotation to differentiate; for an empty list, or a list with
+                an entry that is not one observable.
+
+        Example::
+
+            from mpstab import HSMPO
+            from mpstab.models.ansatze import HardwareEfficient
+
+            hsmpo = HSMPO(HardwareEfficient(nqubits=4, nlayers=2))
+
+            # A Pauli string: one derivative per parameter.
+            gradient = hsmpo.gradient(observable="ZZII")
+
+            # A dict: the gradient of 0.5 <ZZII> - <IXXI>.
+            gradient = hsmpo.gradient(observable={"ZZII": 0.5, "IXXI": -1.0})
+
+            # A list: one row per entry.
+            values, gradients = hsmpo.gradient(
+                observable=["ZZII", {"ZZII": 0.5, "IXXI": -1.0}], return_value=True
+            )
+            print(values.shape, gradients.shape)  # (2,) (2, hsmpo.nparams)
         """
-        result = analytic_gradient(
-            self,
-            observable,
-            parameters,
-            light_cone,
-            method,
-            costate_bond,
-            groups,
-            n_workers,
-        )
+        observables, several = observable_list(observable)
+        results = [
+            analytic_gradient(
+                self,
+                one_observable,
+                parameters,
+                light_cone,
+                method,
+                costate_bond,
+                groups,
+                n_workers,
+            )
+            for one_observable in observables
+        ]
+        gradients = _one_or_array([result.values for result in results], several)
         if return_value:
-            return result.value, result.values
-        return result.values
+            values = _one_or_array([result.value for result in results], several)
+            return values, gradients
+        return gradients
 
     def noisy_expectation(
         self,
-        observable: Observable,
+        observable: Observables,
         noise,
         method: NoiseMPO | MonteCarloNoiseSampling = NoiseMPO(),
         return_error: bool = False,
@@ -557,8 +637,26 @@ class HSMPO:
         terms.
 
         Args:
-            observable: a Pauli string or any other format
-                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            observable: what to measure, in one of three forms
+                (:mod:`mpstab.hamiltonians`):
+
+                - a Pauli string, such as ``"ZZII"``, for ``<ZZII>``;
+                - a ``{pauli_string: coefficient}`` dict or a qibo
+                  ``SymbolicHamiltonian``, for the weighted sum of its terms:
+                  ``{"ZZII": 0.5, "IXXI": -1.0}`` gives
+                  ``0.5 <ZZII> - <IXXI>``;
+                - a list of observables, each in one of the two forms above,
+                  such as ``["ZZII", "IXXI", {"ZZII": 0.5, "IXXI": -1.0}]``,
+                  for one value per entry. With
+                  :class:`~mpstab.models.noise.NoiseMPO` they share the
+                  compilation of the noise and, for ``split > 0``, the density
+                  matrix
+                  (:func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations`):
+                  for many observables of one circuit, ``split=1``, one
+                  density matrix for all of them, is the cheap choice, if its
+                  ``truncation_error`` is small enough.
+                  :class:`~mpstab.models.noise.MonteCarloNoiseSampling` takes
+                  them one by one.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
             method: :class:`~mpstab.models.noise.NoiseMPO` or
                 :class:`~mpstab.models.noise.MonteCarloNoiseSampling`, with
@@ -570,10 +668,19 @@ class HSMPO:
 
         Returns:
             The noisy expectation value, or ``(value, error)`` with
-            ``return_error``. The full report of each method, with the
-            statistical and truncation errors apart, comes from
-            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectation` and
+            ``return_error``. For a list, an array with one value per entry,
+            in order, or ``(values, errors)``, two such arrays. The full
+            report of each method, with the statistical and truncation errors
+            apart, comes from
+            :func:`~mpstab.models.noise.noise_mpo.noise_mpo_expectations` and
             :func:`~mpstab.models.noise.mc_noise_estimator.monte_carlo_expectation`.
+
+        Raises:
+            ValueError: for an empty list, or a list with an entry that is
+                not one observable.
+            TypeError: if ``method`` is neither
+                :class:`~mpstab.models.noise.NoiseMPO` nor
+                :class:`~mpstab.models.noise.MonteCarloNoiseSampling`.
 
         Example::
 
@@ -583,51 +690,82 @@ class HSMPO:
                 DepolarizingError,
                 MonteCarloNoiseSampling,
                 NoiseModel,
+                NoiseMPO,
             )
             from mpstab.models.ansatze import KickedIsing
 
-            hs = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))
+            hsmpo = HSMPO(KickedIsing(nqubits=4, n_steps=2, theta_h=0.7))
             noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
 
-            value = hs.noisy_expectation(observable="ZIIZ", noise=noise_model)
+            # A Pauli string: one value.
+            value = hsmpo.noisy_expectation(observable="ZIIZ", noise=noise_model)
 
-            value, error = hs.noisy_expectation(
-                observable="ZIIZ",
+            # A dict: one value, 0.5 <ZIIZ> - <IXXI>, here by Monte Carlo
+            # sampling, with its error.
+            value, error = hsmpo.noisy_expectation(
+                observable={"ZIIZ": 0.5, "IXXI": -1.0},
                 noise=noise_model,
                 method=MonteCarloNoiseSampling(n_samples=2000, seed=1),
                 return_error=True,
             )
+
+            # A list: one value and one error per entry, here from one
+            # density matrix for all of them.
+            values, errors = hsmpo.noisy_expectation(
+                observable=["ZIII", "ZZII", {"ZIIZ": 0.5, "IXXI": -1.0}],
+                noise=noise_model,
+                method=NoiseMPO(split=1.0),
+                return_error=True,
+            )
+            print(values)  # [<ZIII>, <ZZII>, 0.5 <ZIIZ> - <IXXI>]
         """
         if self.frame != "full":
             raise ValueError(
                 "noisy_expectation places the noise on the circuit's gates, so it "
                 "needs clifford_frame='full'."
             )
-        constant, terms = noise.readout_observable(observable, self.nqubits)
-        compiled = compile_noise(self, noise.events(self.ansatz.circuit))
-        if isinstance(method, NoiseMPO):
-            result = noise_mpo_expectation(compiled, terms, split=method.split)
-        elif isinstance(method, MonteCarloNoiseSampling):
-            result = monte_carlo_expectation(
-                compiled,
-                terms,
-                n_samples=method.n_samples,
-                seed=method.seed,
-                target_stderr=method.target_stderr,
-                n_workers=method.n_workers,
-            )
-        else:
+        if not isinstance(method, (NoiseMPO, MonteCarloNoiseSampling)):
             raise TypeError(
                 f"method={method!r}: use NoiseMPO(...) or MonteCarloNoiseSampling(...)."
             )
-        value = result.mean + constant
+        observables, several = observable_list(observable)
+        readout_observables = [
+            noise.readout_observable(one_observable, self.nqubits)
+            for one_observable in observables
+        ]
+        compiled = compile_noise(self, noise.events(self.ansatz.circuit))
+        if isinstance(method, NoiseMPO):
+            results = noise_mpo_expectations(
+                compiled,
+                [terms for _, terms in readout_observables],
+                split=method.split,
+                error_estimate=method.error_estimate,
+            )
+        else:
+            results = [
+                monte_carlo_expectation(
+                    compiled,
+                    terms,
+                    n_samples=method.n_samples,
+                    seed=method.seed,
+                    target_stderr=method.target_stderr,
+                    n_workers=method.n_workers,
+                )
+                for _, terms in readout_observables
+            ]
+        values = [
+            result.mean + constant
+            for result, (constant, _) in zip(results, readout_observables)
+        ]
+        values = _one_or_array(values, several)
         if return_error:
-            return value, result.total_error
-        return value
+            errors = [result.total_error for result in results]
+            return values, _one_or_array(errors, several)
+        return values
 
     def noisy_gradient(
         self,
-        observable: Observable,
+        observable: Observables,
         noise,
         return_term_values: bool = False,
         return_value: bool = False,
@@ -640,12 +778,22 @@ class HSMPO:
 
         One forward pass of the noisy density matrix and one backward pass of
         the observable, both as MPOs capped at :attr:`max_bond_dimension`
-        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`, which also
-        shares the forward pass among several observables).
+        (:func:`~mpstab.models.noise.noise_mpo.noise_gradient`).
 
         Args:
-            observable: a Pauli string or any other format
-                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            observable: what to differentiate, in one of three forms
+                (:mod:`mpstab.hamiltonians`):
+
+                - a Pauli string, such as ``"ZZII"``, for the gradient of
+                  ``<ZZII>``;
+                - a ``{pauli_string: coefficient}`` dict or a qibo
+                  ``SymbolicHamiltonian``, for the gradient of the weighted sum
+                  of its terms;
+                - a list of observables, each in one of the two forms above,
+                  such as ``["ZZII", {"ZZII": 0.5, "IXXI": -1.0}]``, for one
+                  gradient per entry. They share the forward pass and each has
+                  its own backward pass, which is cheaper than one call per
+                  observable.
             noise: a :class:`~mpstab.models.noise.NoiseModel`.
             return_term_values: also give the noisy value of each Pauli term
                 of the observable, readout errors included
@@ -655,11 +803,17 @@ class HSMPO:
 
         Returns:
             A :class:`~mpstab.models.noise.noise_mpo.NoiseGradient`, or
-            ``(value, gradient)`` with ``return_value``. Its
-            ``gate_derivatives`` are keyed by the index of the gate in
-            ``ansatz.circuit.queue``, its ``event_derivatives`` and
+            ``(value, gradient)`` with ``return_value``. For a list, a list
+            with one gradient per entry, in order, or
+            ``(values, gradients)``, with the values as an array. The
+            ``gate_derivatives`` of a gradient are keyed by the index of the
+            gate in ``ansatz.circuit.queue``, its ``event_derivatives`` and
             ``removal_changes`` by the index of the event in
             ``noise.events(ansatz.circuit)``.
+
+        Raises:
+            ValueError: for an empty list, or a list with an entry that is
+                not one observable.
 
         Example::
 
@@ -669,42 +823,74 @@ class HSMPO:
 
             ansatz = KickedIsing(nqubits=4, n_steps=2, theta_h=0.7)
             noise_model = NoiseModel().add(DepolarizingError(1e-3), gates.CNOT)
+            hsmpo = HSMPO(ansatz)
 
-            value, gradient = HSMPO(ansatz).noisy_gradient(
+            # A Pauli string: one gradient.
+            value, gradient = hsmpo.noisy_gradient(
                 observable="ZIIZ", noise=noise_model, return_value=True
             )
+            # The single error that changes the value most when removed.
             events = noise_model.events(ansatz.circuit)
             changes = gradient.removal_changes
             worst = max(changes, key=lambda event: abs(changes[event]))
             print(value, events[worst], changes[worst])
+
+            # A dict: one gradient, of 0.5 <ZIIZ> - <IXXI>.
+            gradient = hsmpo.noisy_gradient(
+                observable={"ZIIZ": 0.5, "IXXI": -1.0}, noise=noise_model
+            )
+
+            # A list: one gradient per entry, in order.
+            gradients = hsmpo.noisy_gradient(
+                observable=["ZIII", "ZZII", {"ZIIZ": 0.5, "IXXI": -1.0}],
+                noise=noise_model,
+            )
+            print([gradient.mean for gradient in gradients])
         """
         if self.frame != "full":
             raise ValueError(
                 "noisy_gradient places the noise on the circuit's gates, so it "
                 "needs clifford_frame='full'."
             )
-        constant, terms = noise.readout_observable(observable, self.nqubits)
+        observables, several = observable_list(observable)
+        readout_observables = [
+            noise.readout_observable(one_observable, self.nqubits)
+            for one_observable in observables
+        ]
         compiled = compile_noise(self, noise.events(self.ansatz.circuit))
-        (gradient,) = noise_gradient(
-            compiled, [terms], return_term_values=return_term_values
+        raw_gradients = noise_gradient(
+            compiled,
+            [terms for _, terms in readout_observables],
+            return_term_values=return_term_values,
         )
-        term_values = gradient.term_values
-        if return_term_values:
-            # Readout maps each Pauli term of the observable to a sum of
-            # subterms, whose noisy values the passes gave.
-            term_values = {}
-            for pauli in pauli_terms(observable, self.nqubits)[1]:
-                offset, subterms = noise.readout_observable({pauli: 1.0}, self.nqubits)
-                term_values[pauli] = offset + sum(
-                    coefficient * gradient.term_values[subterm]
-                    for subterm, coefficient in subterms.items()
+        gradients = []
+        for one_observable, (constant, _), gradient in zip(
+            observables, readout_observables, raw_gradients
+        ):
+            term_values = gradient.term_values
+            if return_term_values:
+                # Readout maps each Pauli term of the observable to a sum of
+                # subterms, whose noisy values the passes gave.
+                term_values = {}
+                for pauli in pauli_terms(one_observable, self.nqubits)[1]:
+                    offset, subterms = noise.readout_observable(
+                        {pauli: 1.0}, self.nqubits
+                    )
+                    term_values[pauli] = offset + sum(
+                        coefficient * gradient.term_values[subterm]
+                        for subterm, coefficient in subterms.items()
+                    )
+            gradients.append(
+                replace(
+                    gradient, mean=gradient.mean + constant, term_values=term_values
                 )
-        gradient = replace(
-            gradient, mean=gradient.mean + constant, term_values=term_values
-        )
+            )
+        values = _one_or_array([gradient.mean for gradient in gradients], several)
+        if not several:
+            gradients = gradients[0]
         if return_value:
-            return gradient.mean, gradient
-        return gradient
+            return values, gradients
+        return gradients
 
     def _evaluate_terms(self, terms: dict, backpropagated: list, state_mps) -> float:
         """
@@ -880,7 +1066,7 @@ class HSMPO:
 
     def minimize_expectation(
         self,
-        observables: Observable,
+        observable: Observable,
         method: str = "dmrg",
         bond_dims: Union[int, list] = None,
         cutoff: float = DMRG_CUTOFF,
@@ -894,8 +1080,10 @@ class HSMPO:
         measures it from then on.
 
         Args:
-            observables: the Hamiltonian to minimize, in any format
-                :func:`~mpstab.hamiltonians.pauli_terms` accepts.
+            observable: the Hamiltonian to minimize, one observable: a Pauli
+                string, a ``{pauli_string: coefficient}`` dict or a qibo
+                ``SymbolicHamiltonian``. A list is several observables, which
+                DMRG cannot minimize together.
             method: only ``"dmrg"`` is implemented.
             bond_dims: max bond dimension per sweep, or one value for all.
             cutoff: SVD truncation cutoff.
@@ -916,7 +1104,7 @@ class HSMPO:
 
         return minimize_expectation_dmrg(
             self,
-            observables=observables,
+            observable=observable,
             bond_dims=bond_dims,
             cutoff=cutoff,
             tol=tol,
@@ -937,6 +1125,14 @@ _EXACT_TOLERANCE = 1e-12
 #: Rounds a race of trial runs takes, each advancing every frame by this
 #: fraction of its rotations.
 _RACE_STEPS = 64
+
+
+def _one_or_array(results: list, several: bool):
+    """
+    The results of a list of observables as an array, or the only result of
+    one observable.
+    """
+    return np.array(results) if several else results[0]
 
 
 def _localize_cliffords(magic_gates, clifford_circuit):

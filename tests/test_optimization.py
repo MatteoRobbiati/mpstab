@@ -14,7 +14,7 @@ from qibo.symbols import X, Y, Z
 
 from mpstab import HSMPO
 from mpstab.engines import QuimbEngine
-from mpstab.hamiltonians import pauli_terms
+from mpstab.hamiltonians import observable_list, pauli_terms
 from mpstab.models.ansatze import HardwareEfficient
 
 
@@ -81,7 +81,7 @@ class TestDMRGOptimization:
 
         # Optimize ZZZZ (should reach -1.0 ground state)
         result = hsmpo.minimize_expectation(
-            observables="ZZZZ",
+            observable="ZZZZ",
             method="dmrg",
             bond_dims=[10, 20],
             max_sweeps=10,
@@ -107,7 +107,7 @@ class TestDMRGOptimization:
         hamiltonian = {"ZZZZ": 1.0, "XXXX": 0.5}
 
         result = hsmpo.minimize_expectation(
-            observables=hamiltonian,
+            observable=hamiltonian,
             method="dmrg",
             bond_dims=[10, 20, 50],
             max_sweeps=10,
@@ -131,22 +131,22 @@ class TestDMRGOptimization:
         """The identity term / constant shifts the reported energy, not the state."""
         hsmpo = HSMPO(ansatz=HardwareEfficient(nqubits=4, nlayers=2))
         result = hsmpo.minimize_expectation(
-            observables=hamiltonian, bond_dims=[8], max_sweeps=10, verbosity=0
+            observable=hamiltonian, bond_dims=[8], max_sweeps=10, verbosity=0
         )
         # Ground state of ZZ + 0.5 XX on disjoint pairs is -1.5; the offset is +2.
         assert result["energy"] == pytest.approx(0.5, abs=1e-6)
         assert result["energy_history"][-1] == pytest.approx(result["energy"])
 
-    def test_list_hamiltonian_optimization(self):
-        """Test optimization with list Hamiltonian format (equal weights)."""
+    def test_dict_hamiltonian_optimization(self):
+        """Test optimization with a dict Hamiltonian of equal weights."""
         ansatz = HardwareEfficient(nqubits=4, nlayers=2)
         hsmpo = HSMPO(ansatz=ansatz)
 
-        # H = ZZZZ + XXXX + YYYY (all equally weighted)
-        observables = ["ZZZZ", "XXXX", "YYYY"]
+        # H = ZZZZ + XXXX + YYYY
+        observables = {"ZZZZ": 1.0, "XXXX": 1.0, "YYYY": 1.0}
 
         result = hsmpo.minimize_expectation(
-            observables=observables,
+            observable=observables,
             method="dmrg",
             bond_dims=[10, 20],
             max_sweeps=10,
@@ -167,6 +167,12 @@ class TestDMRGOptimization:
             total_expectation, result["energy"], atol=1e-10
         ), f"Sum of observables {total_expectation} should match {result['energy']}"
 
+    def test_list_is_not_a_hamiltonian(self):
+        """A list is several observables, so DMRG, which minimizes one, refuses it."""
+        hsmpo = HSMPO(ansatz=HardwareEfficient(nqubits=4, nlayers=1))
+        with pytest.raises(ValueError, match="dict"):
+            hsmpo.minimize_expectation(observable=["ZZZZ", "XXXX"], verbosity=0)
+
     def test_symbolic_hamiltonian_optimization(self):
         """Test optimization with SymbolicHamiltonian."""
         ansatz = HardwareEfficient(nqubits=4, nlayers=2)
@@ -182,7 +188,7 @@ class TestDMRGOptimization:
         H_symbolic = SymbolicHamiltonian(nqubits=4, form=ham_form)
 
         result = hsmpo.minimize_expectation(
-            observables=H_symbolic,
+            observable=H_symbolic,
             method="dmrg",
             bond_dims=[10, 20, 50],
             max_sweeps=10,
@@ -201,7 +207,7 @@ class TestDMRGOptimization:
 
         # First optimization
         result1 = hsmpo.minimize_expectation(
-            observables="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
+            observable="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
         )
         energy1 = result1["energy"]
 
@@ -211,7 +217,7 @@ class TestDMRGOptimization:
 
         # Re-optimize (should start from different initial MPS)
         result2 = hsmpo.minimize_expectation(
-            observables="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
+            observable="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
         )
         energy2 = result2["energy"]
 
@@ -231,7 +237,7 @@ class TestDMRGOptimization:
 
         # Optimize
         result = hsmpo.minimize_expectation(
-            observables="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
+            observable="ZZZZ", method="dmrg", bond_dims=[10], max_sweeps=5, verbosity=0
         )
 
         # Get optimized MPS expectation
@@ -260,10 +266,10 @@ class TestHamiltonianConversion:
         assert constant == 0.0
         assert terms == {"ZZZZ": 1.0}
 
-    def test_pauli_terms_from_list(self):
-        constant, terms = pauli_terms(["ZZZZ", "XXXX", "YYYY"], nqubits=4)
-        assert constant == 0.0
-        assert terms == {"ZZZZ": 1.0, "XXXX": 1.0, "YYYY": 1.0}
+    def test_pauli_terms_rejects_a_list(self):
+        # A list is several observables, a sum is a dict.
+        with pytest.raises(ValueError, match="several observables"):
+            pauli_terms(["ZZZZ", "XXXX", "YYYY"], nqubits=4)
 
     def test_pauli_terms_from_dict(self):
         input_dict = {"ZZZZ": 1.0, "XXXX": 0.5}
@@ -314,6 +320,44 @@ class TestHamiltonianConversion:
         assert terms == {"ZZ": pytest.approx(1.0)}
 
 
+class TestObservableList:
+    """`mpstab.hamiltonians.observable_list`: one observable, or a list of them."""
+
+    @pytest.mark.parametrize(
+        "observable",
+        [
+            "ZZZZ",
+            {"ZZZZ": 0.5, "XXII": -1.0},
+            SymbolicHamiltonian(nqubits=2, form=Z(0) * Z(1)),
+        ],
+    )
+    def test_one_observable(self, observable):
+        observables, several = observable_list(observable)
+        assert observables == [observable]
+        assert several is False
+
+    @pytest.mark.parametrize(
+        "observable",
+        [
+            ["ZZZZ", "XXII"],
+            ("ZZZZ",),
+            ["ZZZZ", {"XXII": 1.0, "YYII": -0.5}],
+            [SymbolicHamiltonian(nqubits=2, form=Z(0) * Z(1)), "ZZZZ"],
+        ],
+    )
+    def test_a_list_of_observables(self, observable):
+        observables, several = observable_list(observable)
+        assert observables == list(observable)
+        assert several is True
+
+    @pytest.mark.parametrize(
+        "observable", [[], ["ZZZZ", ["XXII", "YYII"]], ["ZZZZ", 42]]
+    )
+    def test_rejects_a_list_with_an_entry_that_is_not_one_observable(self, observable):
+        with pytest.raises(ValueError, match="one observable per entry"):
+            observable_list(observable)
+
+
 class TestEngineSupportValidation:
     """Test native engine support and graceful degradation."""
 
@@ -333,7 +377,7 @@ class TestEngineSupportValidation:
 
         # Should work without error
         result = hsmpo.minimize_expectation(
-            observables={"ZZZZ": 1.0},
+            observable={"ZZZZ": 1.0},
             method="dmrg",
             bond_dims=[8],
             max_sweeps=2,

@@ -146,6 +146,34 @@ def test_expectation_from_partition_light_cone_is_exact(observable):
     assert cut == pytest.approx(exact, abs=1e-10)
 
 
+@pytest.mark.parametrize("light_cone", [True, False])
+def test_expectation_of_a_list(light_cone):
+    """A list gives one value per entry, in order; a dict, the weighted sum."""
+    ans = HardwareEfficient(nqubits=6, nlayers=3)
+    hs = HSMPO(ansatz=ans)
+    paulis = ["ZIIIII", "IIXYII", "ZZIIII", "IIIIXX"]
+    values, fidelities = hs.expectation(
+        observable=paulis, return_fidelity=True, light_cone=light_cone
+    )
+    assert values.shape == fidelities.shape == (len(paulis),)
+    for pauli, value, fidelity in zip(paulis, values, fidelities):
+        alone, alone_fidelity = hs.expectation(
+            observable=pauli, return_fidelity=True, light_cone=light_cone
+        )
+        assert value == pytest.approx(alone, abs=1e-12)
+        assert fidelity == pytest.approx(alone_fidelity, abs=1e-12)
+        assert value == pytest.approx(expectation_with_qibo(ans, pauli), abs=1e-10)
+    weights = {"ZIIIII": 0.5, "IIXYII": -1.2, "IIIIXX": 0.3}
+    summed = hs.expectation(observable=weights, light_cone=light_cone)
+    assert summed == pytest.approx(
+        sum(c * values[paulis.index(p)] for p, c in weights.items()), abs=1e-10
+    )
+    again = hs.expectation(observable=paulis, light_cone=light_cone)
+    np.testing.assert_allclose(again, values, atol=1e-12)
+    mixed = hs.expectation(observable=[weights, "ZZIIII"], light_cone=light_cone)
+    assert mixed == pytest.approx([summed, values[2]], abs=1e-12)
+
+
 def test_progress_bar_shows_and_can_be_disabled(capsys):
     rotations = [("ZI", 0.1), ("IX", 0.2), ("XX", 0.3)]
     for enabled in (True, False):

@@ -330,6 +330,36 @@ def test_gradient_return_value(method):
 
 
 @pytest.mark.parametrize("method", METHODS)
+def test_gradient_of_a_list(method):
+    """One row per Pauli string, in order, and the rows weighted give a dict's."""
+    circuit = _generic_circuit(nlayers=2, seed=6)
+    hsmpo = HSMPO(circuit)
+    paulis = list(OBSERVABLE)
+    values, gradients = hsmpo.gradient(paulis, method=method, return_value=True)
+    assert values.shape == (len(paulis),)
+    assert gradients.shape == (len(paulis), len(circuit.get_parameters()))
+    for pauli, value, gradient in zip(paulis, values, gradients):
+        np.testing.assert_allclose(
+            gradient, _exact_gradient(circuit, {pauli: 1.0}), atol=1e-10
+        )
+        assert value == pytest.approx(hsmpo.expectation(pauli), abs=1e-10)
+    np.testing.assert_allclose(
+        np.array(list(OBSERVABLE.values())) @ gradients,
+        hsmpo.gradient(OBSERVABLE, method=method),
+        atol=1e-10,
+    )
+    np.testing.assert_allclose(
+        hsmpo.gradient(paulis, method=method), gradients, atol=1e-12
+    )
+    # A dict is one entry of the list, its weighted sum.
+    mixed = hsmpo.gradient([OBSERVABLE, paulis[0]], method=method)
+    np.testing.assert_allclose(
+        mixed[0], hsmpo.gradient(OBSERVABLE, method=method), atol=1e-10
+    )
+    np.testing.assert_allclose(mixed[1], gradients[0], atol=1e-10)
+
+
+@pytest.mark.parametrize("method", METHODS)
 @pytest.mark.parametrize("groups", [2, 3, 100])
 def test_gradient_groups(method, groups):
     """Blocks of terms on their own light cones sum to the union's gradient."""

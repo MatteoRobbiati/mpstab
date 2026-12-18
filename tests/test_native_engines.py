@@ -137,7 +137,7 @@ def test_native_tensor_network_has_no_dmrg():
         NotImplementedError, match="NativeTensorNetworkEngine does not implement"
     ):
         hsmpo.minimize_expectation(
-            observables={"ZZZZ": 1.0}, bond_dims=[8], max_sweeps=2
+            observable={"ZZZZ": 1.0}, bond_dims=[8], max_sweeps=2
         )
 
 
