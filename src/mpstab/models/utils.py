@@ -1,6 +1,5 @@
 """Circuit transpilation and Clifford-replacement helpers."""
 
-import copy
 import random
 from copy import deepcopy
 from typing import List, Optional
@@ -26,9 +25,28 @@ _GPI2_CLIFFORD_ANGLES = np.arange(4) * np.pi / 2.0
 #: Attribute values a gate copy may share with the original: immutable.
 _IMMUTABLE = (str, bytes, bool, int, float, complex, type(None), type)
 
+#: The same types, for an exact-type lookup that skips ``isinstance``.
+_IMMUTABLE_TYPES = frozenset(_IMMUTABLE)
+
+#: Containers a gate copy duplicates, one level deep.
+_CONTAINERS = (list, set, dict)
+
 
 def _plain(value) -> bool:
     """Whether ``value`` is immutable all the way down, or one container deep."""
+    kind = type(value)
+    # exact types first, checked in C: what every standard gate holds
+    if kind in _IMMUTABLE_TYPES:
+        return True
+    if kind in (tuple, list, set, frozenset):
+        if _IMMUTABLE_TYPES.issuperset(map(type, value)):
+            return True
+    elif kind is dict:
+        if _IMMUTABLE_TYPES.issuperset(
+            map(type, value)
+        ) and _IMMUTABLE_TYPES.issuperset(map(type, value.values())):
+            return True
+    # subclasses of the immutable types, and containers nested one level
     if isinstance(value, _IMMUTABLE):
         return True
     if isinstance(value, tuple):
@@ -38,6 +56,35 @@ def _plain(value) -> bool:
     if isinstance(value, dict):
         return all(_plain(k) and _plain(v) for k, v in value.items())
     return False
+
+
+def _plain_twin(gate):
+    """
+    A copy of ``gate`` with its list, set and dict attributes duplicated, or
+    ``None`` if an attribute is not :func:`_plain`.
+
+    It is what ``copy.copy`` does for a class with no copy hooks, as qibo's
+    gates are, without the generic ``__reduce_ex__`` round trip.
+    """
+    gate_class = type(gate)
+    if hasattr(gate_class, "__copy__") or hasattr(gate_class, "__slots__"):
+        return None
+    attributes = {}
+    for name, value in vars(gate).items():
+        kind = type(value)
+        if kind in _IMMUTABLE_TYPES:
+            attributes[name] = value
+        elif kind in _CONTAINERS:
+            if value and not _plain(value):
+                return None
+            attributes[name] = value.copy()
+        elif _plain(value):
+            attributes[name] = value
+        else:
+            return None
+    twin = gate_class.__new__(gate_class)
+    twin.__dict__.update(attributes)
+    return twin
 
 
 def copy_circuit(circuit: Circuit) -> Circuit:
@@ -57,20 +104,18 @@ def copy_circuit(circuit: Circuit) -> Circuit:
         and circuit._final_state is None
         and all(_plain(v) for v in circuit.init_kwargs.values())
     )
-    if not plain_circuit or not all(
-        all(_plain(v) for v in vars(gate).values()) for gate in circuit.queue
-    ):
+    if not plain_circuit:
         return deepcopy(circuit)
-    new = circuit.__class__(**circuit.init_kwargs)
-    copies = {}
+    twins = {}
     for gate in circuit.queue:
-        if id(gate) not in copies:
-            twin = copy.copy(gate)
-            for name, value in vars(gate).items():
-                if isinstance(value, (list, set, dict)):
-                    setattr(twin, name, copy.copy(value))
-            copies[id(gate)] = twin
-        new.add(copies[id(gate)])
+        if id(gate) not in twins:
+            twin = _plain_twin(gate)
+            if twin is None:
+                return deepcopy(circuit)
+            twins[id(gate)] = twin
+    new = circuit.__class__(**circuit.init_kwargs)
+    for gate in circuit.queue:
+        new.add(twins[id(gate)])
     return new
 
 

@@ -1,4 +1,4 @@
-"""Exact measurement sampling through the Bruhat split of the Clifford frame."""
+"""Exact measurement sampling: measurement frame, gauged replay, shots."""
 
 import logging
 
@@ -8,8 +8,9 @@ from qibo import Circuit, gates
 
 from mpstab import HSMPO
 from mpstab.engines import QuimbEngine, StimEngine
+from mpstab.engines.stabilizers._core.conjugation import conjugate_through
 from mpstab.evolutors import sampling
-from mpstab.evolutors.sampling import measurement_frame, sample_in_basis
+from mpstab.evolutors.sampling import product_state_rotations, sample_in_basis
 from mpstab.models.ansatze import HardwareEfficient, KickedIsing
 
 NQUBITS = 6
@@ -70,14 +71,50 @@ def born_distribution(circuit: Circuit) -> np.ndarray:
     return np.asarray(circuit.copy(deep=True)().probabilities())
 
 
+def all_bitstrings(nqubits: int) -> np.ndarray:
+    return (
+        (np.arange(2**nqubits)[:, None] >> np.arange(nqubits - 1, -1, -1)) & 1
+    ).astype(np.uint8)
+
+
+def sampled_distribution(hsmpo, setting: str) -> np.ndarray:
+    """
+    The exact distribution :func:`sample_in_basis` samples: the gauged MPS's
+    probabilities, every bitstring relabelled as the shots are.
+    """
+    engine = hsmpo.tn_engine
+    frame = hsmpo.stab_engine.measurement_frame(hsmpo.clifford_circuit, setting)
+    plus = Circuit(hsmpo.nqubits)
+    plus.add([gates.H(qubit) for qubit in frame.hadamard_qubits])
+    state = engine.build_circuit_mps(
+        n=hsmpo.nqubits, initial_state_circuit=plus, max_bond_dimension=None
+    )
+    rotations = frame.replayed(
+        product_state_rotations(hsmpo.initial_state) + list(hsmpo._dressed_rotations())
+    )
+    gauge, kept_fraction = engine.gauged_replay(state, rotations, None)
+    assert kept_fraction == pytest.approx(1.0)
+    amplitudes = np.asarray(state.to_dense()).ravel()
+    outcomes = frame.relabel(gauge.relabel(all_bitstrings(hsmpo.nqubits)))
+    probabilities = np.zeros(2**hsmpo.nqubits)
+    probabilities[bitstring_index(outcomes)] = np.abs(amplitudes) ** 2
+    return probabilities
+
+
+def measured_born_distribution(circuit: Circuit, setting: str) -> np.ndarray:
+    """Born distribution of ``circuit`` measured in the bases of ``setting``."""
+    measured = circuit.copy(deep=True)
+    for qubit, letter in enumerate(setting):
+        measured.add([gate(qubit) for gate in sampling.BASIS_CHANGES[letter]])
+    return born_distribution(measured)
+
+
 @pytest.mark.parametrize("nqubits", [1, 2, 5, 12])
-def test_measurement_frame_leaves_a_relabelling(nqubits):
+def test_measurement_frame_leaves_a_relabelling(nqubits, stab_engine):
     """For random Cliffords the split passes its own checks and A is invertible."""
     rng = np.random.default_rng(nqubits)
     for _ in range(5):
-        frame = measurement_frame(
-            random_clifford_circuit(nqubits, rng), stab_engine=StimEngine()
-        )
+        frame = stab_engine.measurement_frame(random_clifford_circuit(nqubits, rng))
         determinant = np.linalg.det(frame.relabel_matrix.astype(float))
         assert round(determinant) % 2 == 1
 
@@ -85,29 +122,113 @@ def test_measurement_frame_leaves_a_relabelling(nqubits):
 @pytest.mark.parametrize("nqubits", [5, 30])
 def test_frame_rotations_grow_linearly_with_the_hadamards(nqubits):
     """At most nine rotations per qubit of T, however many CZs the graph has."""
-    frame = measurement_frame(
-        random_clifford_circuit(nqubits, np.random.default_rng(nqubits)),
-        stab_engine=StimEngine(),
+    frame = StimEngine().measurement_frame(
+        random_clifford_circuit(nqubits, np.random.default_rng(nqubits))
     )
     assert len(frame.rotations) <= 9 * len(frame.hadamard_qubits)
 
 
+def test_conjugation_kernel_matches_the_engine(stab_engine):
+    """The bit-sliced kernel conjugates as the stabilizers engines do."""
+    rng = np.random.default_rng(5)
+    nqubits = 7
+    names = ["H", "S", "SDG", "CZ", "CNOT"]
+    qibo_gates = {
+        "H": gates.H,
+        "S": gates.S,
+        "SDG": gates.SDG,
+        "CZ": gates.CZ,
+        "CNOT": gates.CNOT,
+    }
+    gate_list, circuit = [], Circuit(nqubits)
+    for _ in range(60):
+        name = names[int(rng.integers(len(names)))]
+        qubits = tuple(
+            int(q)
+            for q in rng.choice(
+                nqubits, 2 if name in ("CZ", "CNOT") else 1, replace=False
+            )
+        )
+        gate_list.append((name, qubits))
+        circuit.add(qibo_gates[name](*qubits))
+    paulis = ["".join(rng.choice(list("IXYZ"), nqubits)) for _ in range(100)]
+    # backpropagation through the circuit is conjugation by its inverse gates,
+    # last gate first
+    inverse = [
+        ({"S": "SDG", "SDG": "S"}.get(name, name), qubits)
+        for name, qubits in reversed(gate_list)
+    ]
+    expected = [
+        (pauli, int(sign))
+        for pauli, sign in stab_engine.backpropagate_many(paulis, circuit)
+    ]
+    assert conjugate_through(paulis, np.ones(len(paulis)), inverse) == expected
+
+
+def test_gauge_moves_on_entangling_circuits():
+    """The distribution tests exercise the gauge: it picks gates on them."""
+    hsmpo = HSMPO(CIRCUITS["kicked_ising"](), progress=False)
+    frame = hsmpo.stab_engine.measurement_frame(hsmpo.clifford_circuit)
+    state = hsmpo.tn_engine.build_circuit_mps(
+        n=NQUBITS, initial_state_circuit=Circuit(NQUBITS), max_bond_dimension=None
+    )
+    gauge, _ = hsmpo.tn_engine.gauged_replay(
+        state, frame.replayed(hsmpo._dressed_rotations()), None
+    )
+    assert len(gauge) > 0
+
+
 @pytest.mark.parametrize("name", CIRCUITS)
-def test_distribution_is_the_born_distribution(name):
+def test_distribution_is_the_born_distribution(name, stab_engine):
     """Every outcome's probability matches the statevector's, to machine precision."""
     circuit = CIRCUITS[name]()
+    hsmpo = HSMPO(
+        circuit,
+        tn_engine=QuimbEngine(svd_cutoff=0.0),
+        stab_engine=stab_engine,
+        progress=False,
+    )
+    setting = "Z" * circuit.nqubits
+    np.testing.assert_allclose(
+        sampled_distribution(hsmpo, setting), born_distribution(circuit), atol=1e-12
+    )
+
+
+@pytest.mark.parametrize("setting", ["XXXXXX", "YZXIYX", "IYYZXZ"])
+def test_distribution_in_other_bases(setting):
+    circuit = CIRCUITS["clifford_t"]()
     hsmpo = HSMPO(circuit, tn_engine=QuimbEngine(svd_cutoff=0.0), progress=False)
-    frame = measurement_frame(hsmpo.clifford_circuit, stab_engine=hsmpo.stab_engine)
-    state = hsmpo.tn_engine.copy_state(hsmpo.original_circuit_mps)
-    hsmpo.tn_engine.pauli_rots(state, frame.rotations, None)
-    amplitudes = np.asarray(state.to_dense()).ravel()
-    nqubits = circuit.nqubits
-    every_z = (
-        (np.arange(2**nqubits)[:, None] >> np.arange(nqubits - 1, -1, -1)) & 1
-    ).astype(np.uint8)
-    probabilities = np.zeros(2**nqubits)
-    probabilities[bitstring_index(frame.relabel(every_z))] = np.abs(amplitudes) ** 2
-    np.testing.assert_allclose(probabilities, born_distribution(circuit), atol=1e-12)
+    np.testing.assert_allclose(
+        sampled_distribution(hsmpo, setting),
+        measured_born_distribution(circuit, setting),
+        atol=1e-12,
+    )
+
+
+def test_distribution_from_a_product_initial_state():
+    """A product initial state joins the replay as rotations."""
+    circuit = CIRCUITS["clifford_t"]()
+    initial_state = Circuit(NQUBITS)
+    initial_state.add(
+        [
+            gates.RY(0, 0.4),
+            gates.RZ(0, 1.1),
+            gates.X(2),
+            gates.H(3),
+            gates.U3(5, 0.3, 0.8, -0.5),
+        ]
+    )
+    hsmpo = HSMPO(
+        circuit,
+        tn_engine=QuimbEngine(svd_cutoff=0.0),
+        initial_state=initial_state,
+        progress=False,
+    )
+    np.testing.assert_allclose(
+        sampled_distribution(hsmpo, "Z" * NQUBITS),
+        born_distribution(initial_state + circuit),
+        atol=1e-12,
+    )
 
 
 def test_sampled_frequencies_converge(tn_engine):
@@ -115,7 +236,7 @@ def test_sampled_frequencies_converge(tn_engine):
     circuit = CIRCUITS["clifford_t"]()
     hsmpo = HSMPO(circuit, tn_engine=tn_engine, progress=False)
     if not tn_engine.has_site_view:
-        with pytest.raises(NotImplementedError, match="bitstring sampling"):
+        with pytest.raises(NotImplementedError, match="gauged replay"):
             sample_in_basis(hsmpo, "Z" * NQUBITS, 10, np.random.default_rng(7))
         return
     outcomes, fidelity = sample_in_basis(
