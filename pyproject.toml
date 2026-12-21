@@ -39,6 +39,7 @@ dependencies = [
 pytorch = ["torch"]
 jax = ["jax"]
 cutensornet = ["cupy-cuda12x", "cuquantum-python-cu12"]
+tenpy = ["physics-tenpy>=1.0"]
 
 [project.urls]
 Documentation = "https://matteorobbiati.github.io/mpstab/"

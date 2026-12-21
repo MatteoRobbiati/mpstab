@@ -768,6 +768,95 @@ class CircuitAnsatz(Ansatz):
         self._circuit = copy_circuit(self.qibo_circuit)
 
 
+@dataclass(kw_only=True)
+class ToricCode(Ansatz):
+    r"""
+    Prepare the toric code on the links of an ``nx`` x ``ny`` grid of vertices.
+
+    Every link of the grid, with open boundaries, is a qubit. Around every face
+    sits a plaquette :math:`B_p = ZZZZ` on its four links, and on every vertex
+    a star :math:`A_v = \prod X` on the two to four links that meet there. They
+    all commute, and the toric code is the only state with every
+    :math:`B_p = A_v = +1`. It is a stabilizer state, so the circuit is
+    Clifford and an HSMPO stores it as an MPS of bond dimension 1.
+
+    Each face gets a qubit, its left link. Every other link belongs to a
+    vertex, the one at its left or bottom end: each vertex but the top-right
+    one owns the link on its right, or the link above it on the last column.
+    The circuit puts a Hadamard on every vertex link, then three CNOTs into
+    the left link of each face from its other three links. Through it, a
+    plaquette becomes :math:`Z` on the left link of its face, and a star
+    becomes :math:`Z` on its vertex links. In this frame the :math:`\mathbb{Z}_2` lattice
+    gauge theory becomes an Ising model on the face qubits, while Gauss's law
+    holds the vertex qubits in :math:`|0\rangle`: the electric field
+    :math:`X` of a link is :math:`X X` on the two faces next to it (:math:`X`
+    on the one face of an edge link), times at most one :math:`Z` on a vertex
+    qubit.
+
+    Links are numbered row by row: the horizontal links of a row of vertices,
+    then the vertical links above it.
+
+    Args:
+        nx: number of vertices along x, at least 2.
+        ny: number of vertices along y, at least 2.
+
+    Attributes:
+        links: the two vertices ``(x, y)`` at the ends of each link.
+        plaquettes: the four links around each face, row by row.
+        stars: the links that meet at each vertex, row by row.
+    """
+
+    nx: int
+    ny: int
+    nqubits: int = field(init=False)
+
+    entanglement_parameters: ClassVar[Tuple[str, ...]] = ("nx", "ny")
+
+    def __post_init__(self):
+        if self.nx < 2 or self.ny < 2:
+            raise ValueError("The toric code needs at least 2 x 2 vertices.")
+        self.links = []
+        for y in range(self.ny):
+            self.links += [((x, y), (x + 1, y)) for x in range(self.nx - 1)]
+            if y < self.ny - 1:
+                self.links += [((x, y), (x, y + 1)) for x in range(self.nx)]
+        self.nqubits = len(self.links)
+        super().__post_init__()
+        link = {ends: qubit for qubit, ends in enumerate(self.links)}
+        self.plaquettes = [
+            (
+                link[(x, y), (x + 1, y)],
+                link[(x, y), (x, y + 1)],
+                link[(x + 1, y), (x + 1, y + 1)],
+                link[(x, y + 1), (x + 1, y + 1)],
+            )
+            for y in range(self.ny - 1)
+            for x in range(self.nx - 1)
+        ]
+        self.stars = [
+            tuple(qubit for qubit, ends in enumerate(self.links) if (x, y) in ends)
+            for y in range(self.ny)
+            for x in range(self.nx)
+        ]
+        self._circuit = self._build_circuit()
+
+    def _build_circuit(self) -> Circuit:
+        """
+        Hadamards on the vertex links, then three CNOTs into the left link of
+        each face. A control must not change afterwards, and the right link of
+        a face is the left link of the next one, so the faces go from right to
+        left.
+        """
+        face_links = {face[1] for face in self.plaquettes}
+        circuit = Circuit(self.nqubits)
+        circuit.add(
+            gates.H(qubit) for qubit in range(self.nqubits) if qubit not in face_links
+        )
+        for bottom, left, right, top in reversed(self.plaquettes):
+            circuit.add(gates.CNOT(edge, left) for edge in (bottom, right, top))
+        return circuit
+
+
 # ---------------------------------------------------------------------------
 # Circuit-library ansatze: textbook algorithms (QFT, Grover, QPE, QAE, Trotter)
 # to benchmark HSMPO and HQSMPO against.

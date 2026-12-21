@@ -56,6 +56,14 @@ Install with ``pip install "mpstab[cutensornet]"``. No DMRG and no adjoint
 gradient (``method="flips"`` works), and initial states
 must be product states.
 
+.. automodule:: mpstab.engines.tensor_networks.tenpy
+   :members: TenpyEngine
+   :show-inheritance:
+
+**TeNPy Engine**: numpy site arrays and the shared algorithms, with
+`TeNPy <https://tenpy.readthedocs.io/>`_'s MPO construction and two-site DMRG
+with a mixer. Install with ``pip install "mpstab[tenpy]"``.
+
 Native Engines
 --------------
 
