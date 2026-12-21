@@ -435,6 +435,21 @@
 <span class="sd">        &quot;&quot;&quot;</span></div>
 
 
+<div class="viewcode-block" id="Linalg.eigvalsh">
+<a class="viewcode-back" href="../../../../../../api/engines.html#mpstab.engines.Linalg.eigvalsh">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">eigvalsh</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">hermitian</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Eigenvalues of Hermitian matrices, ascending.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            hermitian: array of shape ``(..., n, n)``, Hermitian in its last</span>
+<span class="sd">                two axes; a stack is decomposed matrix by matrix.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            Real array of shape ``(..., n)``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">xp</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">eigvalsh</span><span class="p">(</span><span class="n">hermitian</span><span class="p">)</span></div>
+
+
 <div class="viewcode-block" id="Linalg.split_left_isometry">
 <a class="viewcode-back" href="../../../../../../api/engines.html#mpstab.engines.Linalg.split_left_isometry">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">split_left_isometry</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">matrix</span><span class="p">,</span> <span class="n">cutoff</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">max_bond</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">):</span>

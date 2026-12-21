@@ -995,6 +995,21 @@ route to the same result.</p>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="mpstab.engines.Linalg.eigvalsh">
+<span class="sig-name descname"><span class="pre">eigvalsh</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hermitian</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/engines/tensor_networks/_core/linalg/base.html#Linalg.eigvalsh"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.engines.Linalg.eigvalsh" title="Link to this definition">¶</a></dt>
+<dd><p>Eigenvalues of Hermitian matrices, ascending.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>hermitian</strong> – array of shape <code class="docutils literal notranslate"><span class="pre">(...,</span> <span class="pre">n,</span> <span class="pre">n)</span></code>, Hermitian in its last
+two axes; a stack is decomposed matrix by matrix.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Real array of shape <code class="docutils literal notranslate"><span class="pre">(...,</span> <span class="pre">n)</span></code>.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="mpstab.engines.Linalg.qr">
 <span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">qr</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">matrix</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/mpstab/engines/tensor_networks/_core/linalg/base.html#Linalg.qr"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#mpstab.engines.Linalg.qr" title="Link to this definition">¶</a></dt>
 <dd><p>Compute the thin QR decomposition <code class="docutils literal notranslate"><span class="pre">matrix</span> <span class="pre">=</span> <span class="pre">matrix_q</span> <span class="pre">&#64;</span> <span class="pre">matrix_r</span></code>.</p>
@@ -1855,6 +1870,7 @@ trivial.</p></td>
 </li>
 <li><a class="reference internal" href="#mpstab.engines.Linalg"><code class="docutils literal notranslate"><span class="pre">Linalg</span></code></a><ul>
 <li><a class="reference internal" href="#mpstab.engines.Linalg.asarray"><code class="docutils literal notranslate"><span class="pre">Linalg.asarray()</span></code></a></li>
+<li><a class="reference internal" href="#mpstab.engines.Linalg.eigvalsh"><code class="docutils literal notranslate"><span class="pre">Linalg.eigvalsh()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.engines.Linalg.qr"><code class="docutils literal notranslate"><span class="pre">Linalg.qr()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.engines.Linalg.split_left_isometry"><code class="docutils literal notranslate"><span class="pre">Linalg.split_left_isometry()</span></code></a></li>
 <li><a class="reference internal" href="#mpstab.engines.Linalg.split_right_isometry"><code class="docutils literal notranslate"><span class="pre">Linalg.split_right_isometry()</span></code></a></li>
