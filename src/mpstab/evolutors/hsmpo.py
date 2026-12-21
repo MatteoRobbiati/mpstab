@@ -21,6 +21,7 @@ from mpstab.evolutors.optimization import (
     DMRG_TOLERANCE,
     minimize_expectation_dmrg,
 )
+from mpstab.evolutors.sampling import announce_shot_noise, sampled_expectation
 from mpstab.gates import gate_angle, gate_generator
 from mpstab.hamiltonians import Observable, Observables, observable_list, pauli_terms
 from mpstab.models.ansatze import Ansatz, CircuitAnsatz
@@ -35,6 +36,7 @@ from mpstab.models.noise.noise_mpo import (
     noise_mpo_expectations,
 )
 from mpstab.pauli import pauli_light_cone
+from mpstab.randomness import random_generator
 
 
 @dataclass
@@ -415,11 +417,21 @@ class HSMPO:
         observable: Observables,
         return_fidelity: bool = False,
         light_cone: bool = True,
+        nshots: int | None = None,
+        seed: int | None = None,
     ):
         """
         Expectation value of ``observable`` on the simulator's state: the full
         circuit, with no magic-gate replacement, or the state
         :meth:`minimize_expectation` left once it has run.
+
+        By default the value is exact, with no shot noise. With ``nshots`` it
+        is estimated as a quantum computer would: the observable's Pauli terms
+        are grouped into qubit-wise-commuting measurement settings, and each
+        setting is measured ``nshots`` times on bitstrings sampled exactly
+        from the state (:mod:`mpstab.evolutors.sampling`). The ``mpstab``
+        logger says which of the two a call returns, once each time that
+        changes.
 
         Args:
             observable: what to measure, in one of three forms
@@ -441,16 +453,26 @@ class HSMPO:
                 ``clifford_frame`` picks. This is exact, and with a bond cap
                 also spares the other rotations' truncation error. Without it,
                 or once :meth:`minimize_expectation` has replaced the state,
-                the cached MPS is measured.
+                the cached MPS is measured. With ``nshots`` the whole state is
+                sampled and this has no effect.
+            nshots: shots per measurement setting, or ``None`` (default) for
+                the exact value. Each Pauli term then carries a statistical
+                error of at most ``1/sqrt(nshots)``.
+            seed: seed of the random generator that draws the shots, for
+                reproducible estimates. ``None`` draws from mpstab's shared
+                generator, which :func:`mpstab.set_seed` controls.
 
         Returns:
             The expectation value, or ``(value, fidelity)`` with
             ``return_fidelity``. For a list, an array with one value per
             entry, in order, or ``(values, fidelities)``, two such arrays.
+            With ``nshots`` the fidelity is that of the sampled states, the
+            lowest over the measurement settings.
 
         Raises:
             ValueError: for an empty list, or a list with an entry that is
-                not one observable.
+                not one observable; for ``nshots`` that is not a positive
+                integer.
 
         Example::
 
@@ -470,12 +492,35 @@ class HSMPO:
                 observable=["ZZII", "IXXI", {"ZZII": 0.5, "IXXI": -1.0}]
             )
             print(values)  # [<ZZII>, <IXXI>, 0.5 <ZZII> - <IXXI>]
+
+            # The same dict from 1000 shots per measurement setting, with
+            # shot noise, as a quantum computer would estimate it.
+            value = hsmpo.expectation(
+                observable={"ZZII": 0.5, "IXXI": -1.0}, nshots=1000, seed=7
+            )
         """
+        if nshots is not None and (
+            isinstance(nshots, bool)
+            or not isinstance(nshots, (int, np.integer))
+            or nshots < 1
+        ):
+            raise ValueError(
+                f"nshots={nshots!r}: pass a positive integer, the number of "
+                "shots per measurement setting, or None for the exact value."
+            )
+        announce_shot_noise(nshots)
         observables, several = observable_list(observable)
-        results = [
-            self._one_expectation(one_observable, return_fidelity, light_cone)
-            for one_observable in observables
-        ]
+        if nshots is None:
+            results = [
+                self._one_expectation(one_observable, return_fidelity, light_cone)
+                for one_observable in observables
+            ]
+        else:
+            rng = random_generator(seed)
+            results = [
+                sampled_expectation(self, one_observable, int(nshots), rng)
+                for one_observable in observables
+            ]
         values = _one_or_array([value for value, _ in results], several)
         if return_fidelity:
             fidelities = [fidelity for _, fidelity in results]

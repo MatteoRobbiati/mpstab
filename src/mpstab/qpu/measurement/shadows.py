@@ -37,6 +37,7 @@ from mpstab.qpu.measurement.pauli_expansion import (
     shadow_variance_from_mpo,
 )
 from mpstab.qpu.synthesis.utils import head_to_qibo_circuit
+from mpstab.randomness import random_generator
 
 #: Outcome index ``0..5`` of each (basis, bit).
 _BASIS_TO_OUTCOME_PAIR = {"Z": (0, 1), "X": (2, 3), "Y": (4, 5)}
@@ -311,7 +312,7 @@ class ClassicalShadows(MeasurementMethod):
             n_shots = int(np.ceil(variance / epsilon**2))
 
         n_settings = int(np.ceil(n_shots / self.shots_per_setting))
-        rng = np.random.default_rng(seed)
+        rng = random_generator(seed)
         basis_indices = rng.integers(0, 3, size=(n_settings, nqubits), dtype=np.uint8)
         bases = ["".join("XYZ"[b] for b in row) for row in basis_indices]
         shots = [self.shots_per_setting] * n_settings

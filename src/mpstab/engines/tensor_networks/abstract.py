@@ -18,7 +18,8 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from mpstab.engines.tensor_networks._core import kernels
+from mpstab.engines.tensor_networks._core import kernels, replay, sampling
+from mpstab.engines.tensor_networks._core.gauge import HadamardFreeGauge
 from mpstab.engines.tensor_networks._core.linalg import (
     DEFAULT_SVD_CUTOFF,
     NUMPY,
@@ -408,6 +409,89 @@ class TensorNetworkEngine(ABC):
     # ------------------------------------------------------------------
     # Algorithms: shared by every engine through the site view.
     # ------------------------------------------------------------------
+
+    def sample_bitstrings(self, state_circuit: Any, nshots: int, rng) -> np.ndarray:
+        """
+        Computational-basis measurements of the state, all shots at once.
+
+        The chain rule of Ferris and Vidal (:func:`~._core.sampling.sample_bitstrings`):
+        with the orthogonality center on the first site, every site to its
+        right is a right isometry, so the probability of each outcome on a
+        site, given the outcomes before it, is the squared norm of the chain
+        contracted up to that site. Every shot advances one site at a time
+        together with the others, so a shot costs ``O(n chi^2)``. The state
+        need not be normalised: each conditional distribution is.
+
+        Args:
+            state_circuit: the engine's state object; moving its center is a
+                gauge change that leaves the state itself untouched.
+            nshots: number of bitstrings.
+            rng: a numpy ``Generator``.
+
+        Returns:
+            A ``(nshots, n)`` numpy array of 0/1 outcomes, qubit 0 first.
+
+        Raises:
+            NotImplementedError: if the engine has no site view.
+        """
+        if not self.has_site_view:
+            raise self._unsupported("bitstring sampling (sample_bitstrings)")
+        linalg = self.linalg
+        view = self.state_sites(state_circuit)
+        view.center = kernels.move_center(view, view.center, 0, linalg)
+        mps_sites = [linalg.to_numpy(view[site]) for site in range(len(view))]
+        view.commit()
+        return sampling.sample_bitstrings(mps_sites, nshots, rng)
+
+    def gauged_replay(
+        self,
+        state_circuit: Any,
+        rotations: Iterable,
+        max_bond_dimension: int | None,
+    ) -> tuple[HadamardFreeGauge, float]:
+        """
+        Apply the rotations in order, in place, keeping the state in the
+        Hadamard-free gauge.
+
+        After every rotation a greedy disentangler applies, bond by bond, the
+        two-qubit Hadamard-free gate (one of the twelve products of CNOTs and
+        swaps with or without a CZ) that leaves the least entanglement across it
+        (:func:`~._core.replay.gauged_replay`); later rotations are conjugated
+        through the gates chosen so far. The state ends as ``G |psi>``, with
+        ``|psi>`` the rotated state and ``G`` the returned gauge. ``G`` maps
+        basis states to basis states, so a computational-basis sample ``z'``
+        of ``G |psi>`` is the sample ``z = gauge.relabel(z')`` of ``|psi>``:
+        sampling needs the gauged state only, whose bonds are often far
+        smaller.
+
+        Args:
+            state_circuit: the engine's state object, modified in place.
+            rotations: ``(generator, angle)`` pairs, each ``exp(-i angle/2
+                generator)``, in the order applied.
+            max_bond_dimension: bond cap after every truncation, or ``None``.
+
+        Returns:
+            ``(gauge, kept_fraction)``: the
+            :class:`~._core.gauge.HadamardFreeGauge` ``G``, and the fraction of
+            the squared norm the truncations kept, ``1`` when nothing was
+            discarded.
+
+        Raises:
+            NotImplementedError: if the engine has no site view.
+        """
+        if not self.has_site_view:
+            raise self._unsupported("the gauged replay (gauged_replay)")
+        view = self.state_sites(state_circuit)
+        view.center, gauge, kept_fraction = replay.gauged_replay(
+            view,
+            view.center,
+            rotations,
+            max_bond_dimension,
+            self.truncation_cutoff,
+            self.linalg,
+        )
+        view.commit()
+        return gauge, kept_fraction
 
     def squared_norm(self, state_circuit: Any):
         """

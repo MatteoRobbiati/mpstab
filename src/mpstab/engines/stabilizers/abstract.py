@@ -6,6 +6,7 @@ from typing import Optional, Sequence
 import numpy as np
 from qibo import Circuit
 
+from mpstab.engines.stabilizers._core.frame import MeasurementFrame, split_measured
 from mpstab.engines.stabilizers.local import GateTable, LocalFrames
 from mpstab.pauli import PAULI_LABELS
 
@@ -155,6 +156,45 @@ class StabilizersEngine(ABC):
                 prefix.add(gate)
             results.append(self.backpropagate(observable, prefix))
         return results
+
+    def measurement_frame(
+        self, clifford_circuit: Circuit, setting: Optional[str] = None
+    ) -> MeasurementFrame:
+        """
+        The measurement frame of the Clifford ``U`` of ``clifford_circuit``:
+        its split ``U = F1 . R`` for a measurement of ``U |phi>``.
+
+        A measurement in the computational basis does not see ``F1``, which
+        only relabels outcomes, so it samples ``R |phi>`` instead, with ``R =
+        H_T F2`` a layer of Hadamards after a Hadamard-free Clifford
+        (:func:`~mpstab.engines.stabilizers._core.frame.split_measured`). A
+        measurement of qubit ``j`` in the eigenbasis of the Pauli
+        ``setting[j]`` (outcome 0 for the ``+1`` eigenvalue) is that of the
+        Pauli ``setting[j]`` itself, ``Z`` for ``I``.
+
+        The engine's part is one pass through ``U``: the measured Paulis pulled
+        back with :meth:`backpropagate_many`. The split works on those alone,
+        so every engine shares it.
+
+        Args:
+            clifford_circuit: circuit made only of Clifford gates.
+            setting: one Pauli letter per qubit, or ``None`` for the
+                computational basis everywhere.
+
+        Returns:
+            The :class:`~mpstab.engines.stabilizers._core.frame.MeasurementFrame`
+            of ``U`` in that basis.
+        """
+        nqubits = clifford_circuit.nqubits
+        setting = (setting or "Z" * nqubits).upper().replace("I", "Z")
+        measured = [
+            "I" * qubit + letter + "I" * (nqubits - qubit - 1)
+            for qubit, letter in enumerate(setting)
+        ]
+        pulled_back = self.backpropagate_many(measured, clifford_circuit)
+        return split_measured(
+            [(pauli, int(np.sign(np.real(sign)))) for pauli, sign in pulled_back]
+        )
 
     def clifford_images(self, clifford_circuit: Circuit) -> list:
         """

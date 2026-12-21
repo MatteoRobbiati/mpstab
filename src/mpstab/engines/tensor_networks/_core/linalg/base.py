@@ -125,6 +125,18 @@ class Linalg(ABC):
             descending order.
         """
 
+    def eigvalsh(self, hermitian):
+        """Eigenvalues of Hermitian matrices, ascending.
+
+        Args:
+            hermitian: array of shape ``(..., n, n)``, Hermitian in its last
+                two axes; a stack is decomposed matrix by matrix.
+
+        Returns:
+            Real array of shape ``(..., n)``.
+        """
+        return self.xp.linalg.eigvalsh(hermitian)
+
     def split_left_isometry(self, matrix, cutoff: float, max_bond: int | None):
         """Truncated factorization ``matrix ~ isometry @ remainder``.
 
